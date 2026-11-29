@@ -99,7 +99,7 @@ const lwOf = (room: number) => (room === 2 ? { x0: 9.3, x1: 10.45, z: LW.z } : L
 const lwX = (room: number) => (lwOf(room).x0 + lwOf(room).x1) / 2;
 /** one trip of the lift: call the cabin (A), doors open / walk in / doors close (B), travel (C), doors open / walk out / doors close (D) */
 type Ride = { from: number; to: number; start: number; t0: number; dA: number; dB: number; dC: number; dD: number; dur: number };
-const LIFTCTL: { busyUntil: number; ride: Ride | null; who: string } = { busyUntil: 0, ride: null, who: '' };
+const LIFTCTL: { busyUntil: number; ride: Ride | null; who: string; extra: string[] } = { busyUntil: 0, ride: null, who: '', extra: [] };
 
 const S0: Array<Omit<Spot, 'room'>> = [
   { id: 'safe', x: 8.37, y: 1.45, face: 'ny', pose: 'stand', label: 'BUKA BRANKAS', zone: 'boss' },
@@ -2008,6 +2008,7 @@ interface Agent {
   room: number; pending: Spot | null; hiddenUntil: number; fx?: number; sit?: number; lt?: number; fidget?: number; arms?: Record<string, [number, number]>;
   x: number; y: number; vx: number; vy: number; face: Face; path: Array<[number, number]>; act: Spot; until: number; dist: number; speed: number;
   carry: Prop | null; carryUntil: number; patrol: number; last: string; run: boolean;
+  liftWait?: number;                     // waiting at the lift doors since (the lift is busy)
   scoldUntil: number; scoldBy: string; bubble: { text: string; until: number; color: string } | null; chase: number; celebrated: string; angryAt: number; sadFor?: string; whipKey?: string; whipT?: number;
   queue?: Array<{ act: Spot; dwell: number }>; kick?: boolean; talkAt?: number; radarSeen?: string; whistleAt?: number;
   ride?: Ride;      // riding the glass lift
@@ -3121,20 +3122,31 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
         }
         if (a.pending && !a.path.length && a.act.id.startsWith('lift-')) {
           if (SHAPE === 'tower' && wall < LIFTCTL.busyUntil) {
-            // the lift is busy (29 Nov 2026, owner: no queue): step in with the others — several people ride together,
-            // the cabin shows one of them; everyone else steps out on their floor when the trip is done
-            const nx = a.pending; a.pending = null;
-            const R0 = LIFTCTL.ride, boarding = !!R0 && R0.from === a.room && wall < R0.t0 + R0.dA + R0.dB;
-            const dur = boarding && R0 ? R0.t0 + R0.dur - wall + Math.abs(nx.room - R0.to) * 1400 : 1700 + Math.abs(nx.room - a.room) * 1400 + 1700;
+            // the lift is busy (owner 29 Nov 2026: no vanishing): people going the same way step in together while the doors open
+            // (up to 3 in the cabin); anyone else waits in front of the doors, visible, until the cabin is free
+            const nx = a.pending, R0 = LIFTCTL.ride;
+            const join = !!R0 && R0.from === a.room && nx.room === R0.to && wall < R0.t0 + R0.dA + R0.dB * 0.25 && LIFTCTL.extra.length < 2;
+            if (join && R0) {
+              const dur = R0.t0 + R0.dur - wall; a.pending = null; a.liftWait = undefined; LIFTCTL.extra.push(p.id); a.ride = R0;
+              a.room = nx.room; a.x = lwX(nx.room); a.y = LIFT_WAIT; a.vx = a.vy = 0; a.hiddenUntil = wall + dur; a.face = 'py';
+              a.act = nx; a.until = Math.max(a.until, wall + dur); a.path = findPath(grids[a.room], a.x, a.y, nx.x, nx.y);
+              continue;
+            }
+            a.liftWait ??= wall;
+            if (wall - a.liftWait < 30_000) { a.vx = a.vy = 0; a.face = 'ny'; continue; }
+            // stuck far too long (should not happen): ride along unseen, as before
+            a.pending = null; a.liftWait = undefined;
+            const dur = 1700 + Math.abs(nx.room - a.room) * 1400 + 1700;
             a.room = nx.room; a.x = lwX(nx.room); a.y = LIFT_WAIT; a.vx = a.vy = 0; a.hiddenUntil = wall + dur; a.face = 'py';
             a.act = nx; a.until = Math.max(a.until, wall + dur); a.path = findPath(grids[a.room], a.x, a.y, nx.x, nx.y);
             continue;
           }
+          a.liftWait = undefined;
           const nx = a.pending; a.pending = null;
           const from = a.room, dA = Math.abs(LIFTPOS.r - from) * 1100, dB = 1700, dC = Math.abs(nx.room - from) * 1400, dD = 1700;
           const ride: Ride = { from, to: nx.room, start: LIFTPOS.r, t0: wall, dA, dB, dC, dD, dur: dA + dB + dC + dD };
           const dur = ride.dur;
-          a.ride = ride; LIFTCTL.busyUntil = wall + dur; LIFTCTL.ride = ride; LIFTCTL.who = p.id; window.setTimeout(() => sfx('ding'), dA + dB + dC);
+          a.ride = ride; LIFTCTL.busyUntil = wall + dur; LIFTCTL.ride = ride; LIFTCTL.who = p.id; LIFTCTL.extra = []; window.setTimeout(() => sfx('ding'), dA + dB + dC);
           a.room = nx.room; a.x = lwX(nx.room); a.y = LIFT_WAIT; a.vx = a.vy = 0; a.hiddenUntil = wall + dur; a.face = 'py';
           a.act = nx; a.until = Math.max(a.until, wall + dur); a.path = findPath(grids[a.room], a.x, a.y, nx.x, nx.y);
           continue;
@@ -3283,9 +3295,11 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
         if (top !== skyCol) { skyCol = top; document.documentElement.style.setProperty('--office-sky', top); document.documentElement.style.setProperty('--office-ground', nightNow ? '#16231b' : '#86b96f'); document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', top)); }
       }
       // the glass lift: the cabin comes, the doors open, the rider walks in, rides, walks out
-      let liftPos = LIFTPOS.r, liftDoor = 0, rider: { p: Person; a: Agent; room: number; y: number; walk: number; inCab: boolean; out: boolean } | null = null;
+      let liftPos = LIFTPOS.r, liftDoor = 0;
+      type Rider = { p: Person; a: Agent; room: number; y: number; walk: number; inCab: boolean; out: boolean; xo: number };
+      const riders: Rider[] = [];
       const ez = (x: number) => { const m = Math.min(1, Math.max(0, x)); return m * m * (3 - 2 * m); };
-      const R0 = LIFTCTL.ride, who = LIFTCTL.who && agents[LIFTCTL.who];
+      const R0 = LIFTCTL.ride;
       if (R0 && wall < R0.t0 + R0.dur) {
         const tt = wall - R0.t0, door = (b: number) => (b < 0.25 ? b / 0.25 : b > 0.75 ? (1 - b) / 0.25 : 1), walkIn = (b: number) => ez((b - 0.25) / 0.5);
         let ry = LIFT_WAIT, room = R0.from, walk = 0;
@@ -3295,11 +3309,11 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
         else { const b = (tt - R0.dA - R0.dB - R0.dC) / R0.dD; liftPos = R0.to; room = R0.to; liftDoor = door(b); ry = CAB_Y + (LIFT_WAIT - CAB_Y) * walkIn(b); walk = b > 0.25 && b < 0.75 ? 1 : 0; }
         if (tt >= R0.dA + R0.dB) room = tt < R0.dA + R0.dB + R0.dC ? Math.round(liftPos) : R0.to;
         LIFTPOS.r = liftPos;
-        const pp = PEOPLE.find((q) => q.id === LIFTCTL.who);
-        if (who && pp) rider = { p: pp, a: who, room, y: ry, walk, inCab: ry < 0.05, out: tt >= R0.dA + R0.dB + R0.dC };
+        const ids = [LIFTCTL.who, ...LIFTCTL.extra], XO = [0, -0.2, 0.2];
+        ids.forEach((id, k) => { const pp = PEOPLE.find((q) => q.id === id), ag = agents[id]; if (pp && ag) riders.push({ p: pp, a: ag, room, y: ry + (k ? 0.08 : 0), walk, inCab: ry < 0.05, out: tt >= R0.dA + R0.dB + R0.dC, xo: XO[k] ?? 0 }); });
       }
-      const ghostOf = (rd: NonNullable<typeof rider>, rm = rd.room): Agent => ({ ...rd.a, arms: undefined, x: lwX(rm), y: rd.y, path: rd.walk ? [[LIFT.x, 0]] : [], vx: 0, vy: rd.walk ? 1.2 : 0, dist: wall / 700, face: rd.walk && !rd.out ? 'ny' : 'py', act: { ...rd.a.act, pose: 'stand', prop: undefined, face: 'py', whip: undefined }, scoldUntil: 0, bubble: null, carry: null });
-      const drawRiders = (cc: C, tt: number, rm: number) => { if (rider && rider.inCab) drawPerson(cc, rider.p, ghostOf(rider, rm), tt, S[rider.p.id] ?? { label: '', color: '#58a6ff', sleep: false, tag: null }, null); };
+      const ghostOf = (rd: Rider, rm = rd.room): Agent => ({ ...rd.a, arms: undefined, x: lwX(rm) + rd.xo, y: rd.y, path: rd.walk ? [[LIFT.x, 0]] : [], vx: 0, vy: rd.walk ? 1.2 : 0, dist: wall / 700, face: rd.walk && !rd.out ? 'ny' : 'py', act: { ...rd.a.act, pose: 'stand', prop: undefined, face: 'py', whip: undefined }, scoldUntil: 0, bubble: null, carry: null });
+      const drawRiders = (cc: C, tt: number, rm: number) => { for (const rd of riders) if (rd.inCab) drawPerson(cc, rd.p, ghostOf(rd, rm), tt, S[rd.p.id] ?? { label: '', color: '#58a6ff', sleep: false, tag: null }, null); };
       for (const r of ORDER()) {
         c.setTransform(k * V.z, 0, 0, k * V.z, k * (V.tx + roomX(r) * V.z), k * (V.ty + roomY(r) * V.z));
         if (r === 2) { drawParking(c, wall, nightNow); drawCars(c, t, nightNow); }
@@ -3309,13 +3323,13 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
         drawWeather(c, r, t);
         if (!nightNow && !WEATHER.kind) { drawBirds(c, r, t); if (r === 1 && Math.random() < 0.002) sfx('chirp'); }
         if (SEASON) drawSeason(c, r, t);
-        if (SHAPE === 'tower') drawLift(c, r, Math.abs(r - liftPos) < 0.999 ? liftPos : null, liftDoor, nightNow, t, rider?.inCab ? drawRiders : null);
+        if (SHAPE === 'tower') drawLift(c, r, Math.abs(r - liftPos) < 0.999 ? liftPos : null, liftDoor, nightNow, t, riders.some((q) => q.inCab) ? drawRiders : null);
         for (const m of MOPS) if (m.room === r) { const k = 1 - (wall - m.t) / 25_000; ell(c, m.x, m.y, 0.2, 0.32, `rgba(205,232,255,${0.22 * k})`); ell(c, m.x - 0.08, m.y - 0.05, 0.25, 0.1, `rgba(255,255,255,${0.35 * k})`); }
         const list: Item[] = items[r].slice();
         if (EV.cur?.items && wall < EV.cur.until) list.push(...EV.cur.items(r, wall));
         for (const e of CELEB) if (e.room === r && wall < e.until) list.push(celebItem(e, wall));
         if (r === 2) list.push(robovac(t));
-        if (SHAPE === 'tower' && rider && !rider.inCab && rider.room === r) { const rd = rider, g = ghostOf(rd); list.push({ x0: g.x - 0.2, y0: g.y - 0.2, x1: g.x + 0.2, y1: g.y + 0.2, draw: (cc, tt) => drawPerson(cc, rd.p, g, tt, S[rd.p.id] ?? { label: '', color: '#58a6ff', sleep: false, tag: null }, null) }); }
+        if (SHAPE === 'tower') for (const rd of riders) if (!rd.inCab && rd.room === r) { const g = ghostOf(rd); list.push({ x0: g.x - 0.2, y0: g.y - 0.2, x1: g.x + 0.2, y1: g.y + 0.2, draw: (cc, tt) => drawPerson(cc, rd.p, g, tt, S[rd.p.id] ?? { label: '', color: '#58a6ff', sleep: false, tag: null }, null) }); }
         for (const p of PEOPLE) {
           const a = agents[p.id]; if (!a || a.room !== r || wall < a.hiddenUntil) continue;
           if (!a.path.length && a.act.prop === 'vanish') continue;          // in the toilet
