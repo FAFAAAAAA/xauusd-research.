@@ -79,7 +79,7 @@ STOP_FILE = os.path.join(HERE, 'stop.flag')
 RESET_FILE = os.path.join(HERE, 'reset.flag')
 BAT_FILE = os.path.join(HERE, 'start_bot.bat')
 TASK = 'SNR Bot'
-BOT_VERSION = '2026.11.28.3'
+BOT_VERSION = '2026.11.29.1'
 LOCK_PORT = 47219
 
 DEFAULT_CONFIG = {
@@ -110,7 +110,7 @@ DEFAULT_CONFIG = {
     "margin_isolated": True,         # true = margin Isolated per posisi (lebih aman), false = Cross
     "daily_summary": True,           # ringkasan ke Telegram
     "summary_hours_kst": [8, 23],    # jam ringkasan (waktu Korea): 08:00 pagi dan 23:00 malam
-    "coins": "default",              # "default" = 26 koin terbaik, "all" = semua koin USDT likuid, atau daftar ["SANDUSDT", ...]
+    "coins": "default",              # "default" = 30 koin ALT, "all" = semua koin USDT likuid, atau daftar ["SANDUSDT", ...]
     "exclude": [],                   # koin yang tidak mau ditradingkan
     "min_volume_usdt": 20000000,     # likuiditas: rata-rata volume 30 hari (USDT) minimal
     "report_url": "https://xauusd-research.vercel.app/api/ea/report",   # laporan ke jurnal website + Telegram ("" = mati)
@@ -118,7 +118,10 @@ DEFAULT_CONFIG = {
 }
 DEFAULT_COINS = ['GMTUSDT', 'FILUSDT', '1000SHIBUSDT', 'SANDUSDT', 'DOTUSDT', 'GALAUSDT', 'ATOMUSDT', 'APTUSDT', 'AVAXUSDT', 'ALGOUSDT',
                  'WLDUSDT', 'AAVEUSDT', 'NEOUSDT', '1000PEPEUSDT', 'LUNA2USDT', 'ARBUSDT', 'IMXUSDT', 'THETAUSDT', 'FTMUSDT', 'KSMUSDT',
-                 '1000LUNCUSDT', '1INCHUSDT', 'ROSEUSDT', 'ARKMUSDT', 'ANKRUSDT', 'HOTUSDT']   # FTMUSDT is skipped automatically when delisted
+                 '1000LUNCUSDT', '1INCHUSDT', 'ROSEUSDT', 'ARKMUSDT', 'ANKRUSDT',
+                 'ADAUSDT', 'HBARUSDT', 'TRXUSDT', 'UNIUSDT', 'OPUSDT']   # FTMUSDT is skipped automatically when delisted
+# 29 Nov 2026: HOTUSDT out (owner), ADA / HBAR / TRX / UNI / OP in (ALT SELL plus in 2021-23 AND 2024-26; portfolio 2021-Okt26
+# 94.5R/yr DD 29.4 -> 113.0R DD 29.1, 288 -> 339 ALT trades/yr; coins picked on the same data = optimistic)
 PV, KEEP, SLK, RR, H4_LIMIT, D1_LIMIT = 5, 10, 0.5, 2.0, 600, 400
 BUY_N, BUY_SLK, BUY_D1_LIMIT, BUY_H4_LIMIT, BUY_BRK = 50, 1.0, 400, 1000, 0.5
 MB_TOL, MB_EXT, MB_H4_LIMIT, MB_RISK_MIN, MB_RISK_MAX = 8.0, 2.0, 1000, 0.003, 0.25

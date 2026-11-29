@@ -12,7 +12,7 @@ const pct = (x: number) => `${Math.round(x * 100)}%`;
 const r1 = (x: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toLocaleString('id-ID', { maximumFractionDigits: 2 })}R`;
 export const STRATEGY_INFO: Record<string, Info> = {
   snr: {
-    name: 'ALT', side: 'SELL', coins: '26 alt pilihan',
+    name: 'ALT', side: 'SELL', coins: '30 alt pilihan',
     rules: ['Koin sedang turun: close D1 di bawah EMA50 D1', 'Volume 30 hari rata-rata ≥ $20 jt', 'Candle H4 tutup menembus support (low terendah 5 candle kiri-kanan)',
       'Dilewati bila BTC sudah turun > 4% dalam 24 jam (sejak 22 Nov 2026)', 'SL di atas support + 0,5 × ATR H4 · TP 2 × risiko', 'Keluar hanya di TP atau SL'],
     facts: [['Win', '41%'], ['Trade/bulan', '±27'], ['Rata-rata', '+0,21R'], ['Per tahun', '±+77R'], ['Turun terdalam', '36R'], ['Tahun rugi', '0']],
