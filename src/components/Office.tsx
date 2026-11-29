@@ -34,7 +34,7 @@ const NX = 15, NY = 12, TW = 15, TH = 7.5, WALL = 82;
 const OX = 12 + NY * TW, OY = WALL + 12;
 const iso = (x: number, y: number, z = 0): [number, number] => [OX + (x - y) * TW, OY + (x + y) * TH - z];
 const SILENT = 35 * 60_000;
-const TV = { x0: 4.4, x1: 10.3, z0: 39, z1: 96 };      // a little above the wood panel (owner, 29 Nov 2026)
+const TV = { x0: 4.4, x1: 10.3, z0: 38, z1: 93 };      // a little above the wood panel (owner, 29 Nov 2026)
 const PS = 1.14;                                     // character scale
 const RH = 290, ROOMS = 3;         // three rooms stacked (one scene height each)
 /* building shape: 'tower' (3 floors in one glass tower), 'zigzag' (cantilevered floors around a glass lift tube), 'rooftop' (tower + roof deck) */
@@ -3503,7 +3503,7 @@ export function openPositions(data: OfficeData): Pos[] {
 }
 function drawPositions(c: C, list: Pos[], t: number) {
   const usd = (n: number) => `${n < 0 ? '−' : '+'}$${Math.abs(n).toFixed(2)}`;
-  const x0 = 6.2, x1 = TV.x1, z0 = TV.z1 + 5, z1 = TV.z1 + 50;      // right above the LIVE TV, kept under the floor above
+  const x0 = 6.2, x1 = TV.x1, z0 = TV.z1 + 11, z1 = TV.z1 + 52;      // right above the LIVE TV, kept under the floor above
   const [ox, oy] = iso(x0, 0, z1), w = (x1 - x0) * TW, h = z1 - z0;
   const mono = (wt: number, px: number) => `${wt} ${px}px ui-monospace, Menlo, monospace`;
   c.save(); c.translate(ox, oy); c.transform(1, 0.5, 0, 1, 0, 0);
@@ -3543,7 +3543,7 @@ function drawPositions(c: C, list: Pos[], t: number) {
 /** the RADAR board (29 Nov 2026) on the back wall of the trading floor, left of the TV: the coins closest to a bot signal,
  *  same line as on the Trade page (red under half way, yellow from half way, green = through the level, waiting for the H4 close) */
 function drawRadarBoard(c: C, t: number) {
-  const x0 = 0.45, x1 = 3.85, z0 = 39, z1 = 96;      // left of the LIVE TV (x 4.4) with a gap, same height as the TV
+  const x0 = 0.45, x1 = 3.85, z0 = 38, z1 = 93;      // left of the LIVE TV (x 4.4) with a gap, same height as the TV
   const [ox, oy] = iso(x0, 0, z1), w = (x1 - x0) * TW, h = z1 - z0;
   const mono = (wt: number, px: number) => `${wt} ${px}px ui-monospace, Menlo, monospace`;
   const fillOf = (x: { strat: string; dist: number | null }) => x.strat === 'mb' ? 0.5 : x.dist == null ? 0.25 : x.dist <= 0 ? 1 : x.dist <= 0.33 ? 0.75 : x.dist <= 0.66 ? 0.5 : 0.25;
