@@ -49,7 +49,7 @@ export default function OfficeDock({ full = false, onSwipe }: { full?: boolean; 
     let off = false;
     const load = () => { if (document.visibilityState === 'visible') fetch('/api/radar', { signal: AbortSignal.timeout(20_000) }).then((r) => (r.ok ? r.json() : null)).then((x) => {
       if (off || !x?.ok) return;
-      setRadar((x.data?.items ?? []).filter((i: { strat: string }) => i.strat !== 'lst').map((i: { sym: string; strat: string; side: string; dist: number | null }) => ({ sym: i.sym, strat: i.strat, side: i.side, dist: i.dist })));
+      setRadar((x.data?.items ?? []).map((i: { sym: string; strat: string; side: string; dist: number | null }) => ({ sym: i.sym, strat: i.strat, side: i.side, dist: i.dist })));
     }).catch(() => {}); };
     load(); const id = window.setInterval(load, 120_000);
     return () => { off = true; window.clearInterval(id); };
