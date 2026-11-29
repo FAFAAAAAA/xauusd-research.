@@ -43,16 +43,29 @@ export default function OfficeDock({ full = false, onSwipe }: { full?: boolean; 
     tick(); const id = window.setInterval(tick, 60_000);
     return () => { off = true; window.clearInterval(id); };
   }, []);
-  // Radar (coins close to a bot signal) for the office: ALT / BIG go on alert (every 2 minutes; the server caches it)
+  // Radar (coins close to a bot signal) for the office: ALT / BIG go on alert, the wall board lists them.
+  // Every 2 minutes; sooner (10-20 s) while the server is still building it or the call failed, and again when the app comes back
   const [radar, setRadar] = useState<OfficeData['radar']>([]);
   useEffect(() => {
-    let off = false;
-    const load = () => { if (document.visibilityState === 'visible') fetch('/api/radar', { signal: AbortSignal.timeout(20_000) }).then((r) => (r.ok ? r.json() : null)).then((x) => {
-      if (off || !x?.ok) return;
-      setRadar((x.data?.items ?? []).map((i: { sym: string; strat: string; side: string; dist: number | null }) => ({ sym: i.sym, strat: i.strat, side: i.side, dist: i.dist })));
-    }).catch(() => {}); };
-    load(); const id = window.setInterval(load, 120_000);
-    return () => { off = true; window.clearInterval(id); };
+    let off = false, timer = 0;
+    const load = async () => {
+      window.clearTimeout(timer);
+      let next = 120_000;
+      if (document.visibilityState === 'visible') {
+        try {
+          const r = await fetch('/api/radar', { signal: AbortSignal.timeout(20_000) }); const x = r.ok ? await r.json() : null; if (off) return;
+          if (x?.ok) {
+            const items = (x.data?.items ?? []).map((i: { sym: string; strat: string; side: string; dist: number | null }) => ({ sym: i.sym, strat: i.strat, side: i.side, dist: i.dist }));
+            setRadar(items); if (x.data?.building && !items.length) next = 10_000;
+          } else next = 20_000;
+        } catch { if (off) return; next = 20_000; }
+      } else next = 5_000;
+      if (!off) timer = window.setTimeout(load, next);
+    };
+    load();
+    const vis = () => { if (document.visibilityState === 'visible') load(); };
+    document.addEventListener('visibilitychange', vis);
+    return () => { off = true; window.clearTimeout(timer); document.removeEventListener('visibilitychange', vis); };
   }, []);
   // big US news coming up (CPI, FOMC, NFP…) for the countdown board in the lobby (every 30 minutes)
   const [cal, setCal] = useState<Array<{ title: string; at: number }>>([]);
