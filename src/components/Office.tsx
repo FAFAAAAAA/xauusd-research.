@@ -11,6 +11,8 @@ import { idrT, costIdrIn, usdT, type CashMove } from '@/lib/core/company';
  *  - Na (ALT) and Ni (BTC / BIG): at the desk with open positions, otherwise normal office life
  *    (coffee, water, snacks, window, phone, beanbag, sofa nap, meeting, exercise, toilet …), asleep when the bot is silent.
  *  - Nu (XAU) and Ne (NASDAQ): same for the MT5 EA, off on weekends (MT5 closed).
+ *  - MACD and LISTING (29 Nov 2026): their own desk against the back wall of the trading floor, same rules.
+ *  - On every app open most people are already up and about; a take profit throws confetti and the floor claps.
  *  - Noel (Telegram): at his desk sending messages when a trade opened / closed in the last 3 minutes.
  *  - Pentoel (security = watchdog) patrols, ALARM when something is silent.
  *  - Marcel (owner): a grumpy boss with a whip who chases slackers and yells at whoever just hit a stop loss.
@@ -72,6 +74,9 @@ const PEOPLE: Person[] = [
   { id: 'big', name: 'BTC', role: 'BTC', seat: seat('big', 1, 2.35, 3.75, 'nx'), hair: '#1b1b1b', skin: '#d9a477', shirt: '#2fb67c', pants: '#34363c', style: 'cap', cap: '#1f2024' },
   { id: 'xau', name: 'XAU', role: 'XAU', seat: seat('xau', 1, 2.35, 5.95, 'nx'), hair: '#b8692b', skin: '#f5d2b3', shirt: '#f2c230', pants: '#4b4038', style: 'long' },
   { id: 'nas', name: 'NASDAQ', role: 'NASDAQ', seat: seat('nas', 1, 2.35, 8.15, 'nx'), hair: '#3e2a1e', skin: '#ebbd94', shirt: '#4c7dff', pants: '#26272b', style: 'bun' },
+  // MACD and LISTING (29 Nov 2026): their own desk against the back wall of the trading floor
+  { id: 'mb', name: 'MACD', role: 'MACD', seat: seat('mb', 1, 4.35, 1.7, 'ny'), hair: '#2a2a2a', skin: '#e3b088', shirt: '#14b8a6', pants: '#2b3440', style: 'slick', glasses: true },
+  { id: 'lst', name: 'LISTING', role: 'LISTING', seat: seat('lst', 1, 5.95, 1.7, 'ny'), hair: '#7a3b2a', skin: '#f6d1b4', shirt: '#ec4899', pants: '#3a2f45', style: 'bun', lips: '#d0606a' },
   { id: 'tg', name: 'Admin Telegram', role: 'TELEGRAM', seat: seat('tg', 1, 2.35, 10.35, 'nx', 'BALAS CHAT'), hair: '#6b3e26', skin: '#f0c49c', shirt: '#229ed9', pants: '#2c2f36', style: 'curly', headset: true },
   { id: 'risk', name: 'Manajer Risiko', role: 'RISIKO', seat: seat('risk', 1, 8.15, 4.2, 'py', 'CEK RISIKO'), hair: '#2b1d16', skin: '#f1c7a3', shirt: '#7b5cd6', pants: '#2a2b30', style: 'bun', glasses: true, lips: '#c06a62' },
   { id: 'akun', name: 'Akuntan', role: 'AKUNTAN', seat: seat('akun', 1, 6.95, 4.2, 'py', 'PEMBUKUAN'), hair: '#4a2c1c', skin: '#efc39f', shirt: '#f08a3c', pants: '#3a3f4a', style: 'long', lips: '#c9615a' },
@@ -81,7 +86,7 @@ const PEOPLE: Person[] = [
   { id: 'tamu', name: 'Klien', role: 'KLIEN', seat: { ...seat('tamu', 2, 13.5, 0.95, 'py', 'DATANG'), pose: 'stand' }, hair: '#3a2a20', skin: '#efc9a4', shirt: '#3b4a6b', pants: '#2a2f3a', style: 'slick', tie: true, glasses: true },
   { id: 'kurir', name: 'Kurir', role: 'KURIR', seat: { ...seat('kurir', 2, 11.65, 0.95, 'py', 'DATANG'), pose: 'stand' }, hair: '#222', skin: '#e2b48a', shirt: '#e5484d', pants: '#2a2b30', style: 'cap', cap: '#c0392b' },
 ];
-const WORKERS = ['alt', 'big', 'xau', 'nas', 'tg'];
+const WORKERS = ['alt', 'big', 'mb', 'lst', 'xau', 'nas', 'tg'];
 /** pastel bubble behind each cat-menu icon */
 const MENU_TINT: Record<string, string> = { perusahaan: '#dbeafe', dadakan: '#ffe4e6', laporan: '#dcfce7', galeri: '#fef3c7', foto: '#e0e7ff', kopi: '#fde68a', pizza: '#fecaca', senam: '#cffafe', kucing: '#bae6fd', ultah: '#fbcfe8', trade: '#d1fae5' };
 const LIFT = { x: 11.65, y: 0.6 };
@@ -156,7 +161,7 @@ const PACE: Array<[number, number, number]> = [[0, 4.0, 3.2], [0, 9.0, 3.6], [0,
 /** Ny. Vetrycia's face while she watches a drama: changes every few seconds */
 const vetMood = (t: number) => (['SEDIH', 'MAKAN POPCORN', 'NANGIS', 'KETAWA'] as const)[Math.floor(t / 4.5) % 4];
 const VET_SORRY = ['Ampun bu!', 'Siap bu!', 'Maaf bu…', 'Iya bu bos!'];
-const PARTNER: Record<string, string> = { alt: 'big', big: 'alt', xau: 'nas', nas: 'xau', tg: 'alt' };
+const PARTNER: Record<string, string> = { alt: 'big', big: 'alt', mb: 'lst', lst: 'mb', xau: 'nas', nas: 'xau', tg: 'alt' };
 const YELL = ['KERJA!!', 'PROFIT MANA?!', 'JANGAN SANTAI!', 'CEPAT!!', 'GAJI POTONG!', 'BALIK KE MEJA!', 'LEMBUR KAMU!'];
 const SL_YELL = ['KENA SL LAGI?!', 'RUGI TERUS!', 'MAU DIPECAT?!'];
 const SORRY = ['Ampun bos!', 'Iya bos!', 'Siap bos!', 'Maaf bos…'];
@@ -211,8 +216,32 @@ function confetti(c: C, x: number, y: number, t: number) {
   const cols = ['#e5484d', '#f2c230', '#2ee59d', '#4c7dff', '#c792ea'];
   for (let k = 0; k < 26; k++) { const ph = (t * 0.35 + hash(`cf${k}`)) % 1, dx = (hash(`cx${k}`) - 0.5) * 70 + Math.sin(t * 2 + k) * 3; c.fillStyle = cols[k % 5]; c.fillRect(cx + dx, cy - 30 + ph * 60, 1.6, 1); }
 }
+/** take-profit parties (29 Nov 2026): where, the profit text, and for how long */
+const CELEB: Array<{ room: number; x: number; y: number; text: string; t0: number; until: number }> = [];
+function celebItem(e: (typeof CELEB)[number], wall: number): Item {
+  return { x0: e.x + 0.3, y0: e.y + 0.3, x1: e.x + 0.4, y1: e.y + 0.4, draw: (c, t) => {
+    const el = (wall - e.t0) / 1000, left = (e.until - wall) / 1000; if (left <= 0) return;
+    const fade = Math.min(1, left / 1.5);
+    const [cx, cy] = iso(e.x, e.y, 34), cols = ['#e5484d', '#f2c230', '#2ee59d', '#4c7dff', '#c792ea', '#ff8ad8'];
+    c.globalAlpha = fade;
+    // a burst first, then the pieces flutter down around the desk
+    for (let k = 0; k < 44; k++) {
+      const an = hash(`ca${k}`) * Math.PI * 2, sp0 = 14 + hash(`cs${k}`) * 22, f = Math.min(1, el / 0.6);
+      const floor = iso(e.x, e.y, 0)[1] + (hash(`cf${k}`) - 0.5) * 14;          // pieces settle on the floor around the spot
+      const fall = cy - 8 + Math.sin(an) * sp0 * 0.55 * f - 10 * f + Math.max(0, el - 0.6) * (9 + hash(`cv${k}`) * 7), down = fall >= floor;
+      const px = cx + Math.cos(an) * sp0 * f + (down ? 0 : Math.sin(t * 3 + k) * 2.2), py = down ? floor : fall;
+      c.fillStyle = cols[k % cols.length]; c.save(); c.translate(px, py); c.rotate(down ? k : t * (2 + hash(`cr${k}`) * 4) + k); c.fillRect(-1, -0.6, 2, 1.2); c.restore();
+    }
+    // the profit floats up from the desk
+    const rise = Math.min(1, el / 2.2), ty = cy - 22 - rise * 26, pop = el < 0.35 ? 0.6 + el : 1;
+    c.font = `900 ${Math.round(10 * pop)}px system-ui, sans-serif`; c.textAlign = 'center'; c.lineWidth = 2.4; c.strokeStyle = 'rgba(20,60,40,.85)'; c.fillStyle = '#2ee59d';
+    c.strokeText(e.text, cx, ty); c.fillText(e.text, cx, ty);
+    if (el < 1.2) { const g = c.createRadialGradient(cx, cy - 6, 0, cx, cy - 6, 40); g.addColorStop(0, `rgba(255,230,120,${0.45 * (1 - el / 1.2)})`); g.addColorStop(1, 'rgba(255,230,120,0)'); c.fillStyle = g; c.fillRect(cx - 40, cy - 46, 80, 80); }
+    c.textAlign = 'start'; c.globalAlpha = 1;
+  } };
+}
 function makeEvent(kind: string, ctx: EvCtx): Ev | null {
-  const { wall } = ctx, W5 = ['alt', 'big', 'xau', 'nas', 'tg'];
+  const { wall } = ctx, W5 = WORKERS;
   const ev = (plans: Record<string, Step[]>, dur: number, more: Partial<Ev> = {}): Ev => ({ kind, start: wall, until: wall + dur * 1000, plans, ids: Object.keys(plans), random: true, ...more });
   const workers = (busyOk = false) => shuffle(W5.filter((id) => freeFor(ctx, id, busyOk)));
   const S = (sec: number) => sec * 1000;
@@ -519,7 +548,7 @@ function makeEvent(kind: string, ctx: EvCtx): Ev | null {
     const plans: Record<string, Step[]> = { ob: [{ act: { ...SPOTS.find((q) => q.id === 'coffee')!, id: 'ev-kopi-buat', label: 'BIKIN KOPI', prop: 'cup', say: ['Kopi buat semua!', '#1e1f23'] }, dwell: S(6) }] };
     for (const id of at) {
       const q = PEOPLE.find((x) => x.id === id)!.seat;
-      plans.ob.push({ act: sp(`ev-kopi-${id}`, 1, 3.15, q.y + 0.6, 'nx', 'ANTAR KOPI', { prop: 'cup', say: ['Kopinya, mas/mbak', '#1e1f23'] }), dwell: S(4) });
+      plans.ob.push({ act: q.x < 3 ? sp(`ev-kopi-${id}`, 1, 3.15, q.y + 0.6, 'nx', 'ANTAR KOPI', { prop: 'cup', say: ['Kopinya, mas/mbak', '#1e1f23'] }) : sp(`ev-kopi-${id}`, 1, q.x + 0.75, q.y + 0.6, 'ny', 'ANTAR KOPI', { prop: 'cup', say: ['Kopinya, mas/mbak', '#1e1f23'] }), dwell: S(4) });
       const k = plans.ob.length;
       plans[id] = [{ act: { ...q, id: `seat-${id}`, label: 'NUNGGU KOPI' }, dwell: S(12 + k * 6) }, { act: { ...q, id: `seat-${id}`, label: 'MINUM KOPI', prop: 'cup', say: [any1(['Makasih Mas OB!', 'Mantap, pas ngantuk', 'OB terbaik!']), '#2e9e5b'] }, dwell: S(15) }];
     }
@@ -662,6 +691,35 @@ const SCRIPTS: Script[] = [
     [0, 'Mbak, belanja online saya masuk biaya kantor ya', PK, { label: 'SENANG' }], [1, 'Ehm… bu…', BK, { label: 'GUGUP' }], [0, 'Bercanda! Hihi', PK, { label: 'KETAWA' }], [1, 'Fiuh…', BK, { label: 'LEGA' }]] },
   { key: 'naksir2', roles: ['jaga', 'akun'], label: 'NGOBROL', lines: [
     [0, 'Mbak Akuntan, pulang bareng?', BK, { label: 'NAKSIR' }], [1, 'Bapak kan jaga malam', BK], [0, 'Oh iya… lupa', BK, { label: 'MALU' }], [1, 'Hihi', PK, { label: 'KETAWA' }]] },
+  // more drama (29 Nov 2026)
+  { key: 'lembah', roles: ['mb', 'w'], label: 'NGOBROL', lines: [
+    [0, 'Sstt… MACD-nya bikin lembah kedua', BK, { label: 'DEG-DEGAN' }], [1, 'Terus? Masuk?', BK], [0, 'Tunggu H4 tutup dulu dong', BK], [1, 'Lama amat!', RD, { label: 'KESAL' }], [0, 'Sabar itu bagian dari sistem', GR, { label: 'SENANG' }]] },
+  { key: 'listing', roles: ['lst', 'w'], label: 'NGOBROL', lines: [
+    [0, 'Ada koin baru listing!', GR, { label: 'SEMANGAT', pose: 'jump' }], [1, 'Beli sekarang?!', BK, { label: 'SEMANGAT' }], [0, 'Enggak! Tunggu 24 jam, terus SELL', BK, { label: 'MENJELASKAN', pose: 'stand' }], [1, 'Kok jual?', BK, { label: 'BINGUNG' }], [0, 'Biasanya hype-nya kempes', GR], [1, 'Ooh… pinter juga', BK, { label: 'KAGUM' }]] },
+  { key: 'rebutmeja', roles: ['mb', 'lst'], label: 'REBUTAN', fight: true, exit: [null, 'NGAMBEK'], lines: [
+    [1, 'MACD! Monitormu nyenggol monitorku!', RD, { label: 'KESAL' }], [0, 'Mejaku cuma segini…', BK, { label: 'GUGUP' }], [1, 'Geser dikit!', RD], [0, 'Udah mentok tembok!', RD, { label: 'KESAL' }], [1, 'Hmph!', RD, { label: 'NGAMBEK' }]] },
+  { key: 'pendatang', roles: ['w', 'mb'], label: 'NGOBROL', lines: [
+    [0, 'Eh, kamu anak baru ya?', BK], [1, 'Iya, MACD. Salam kenal!', GR, { label: 'SENYUM' }], [0, 'Kerjanya apa?', BK], [1, 'Nunggu dua lembah yang mirip', BK], [0, 'Kayak nunggu jodoh ya', BK, { label: 'KETAWA' }], [1, 'Wkwk, persis', BK, { label: 'KETAWA' }]] },
+  { key: 'fomo', roles: ['w', 'w'], label: 'DEBAT', fight: true, exit: ['NGAMBEK', null], lines: [
+    [0, 'Koin itu terbang 40%! Kok kita nggak masuk?!', RD, { label: 'FOMO' }], [1, 'Nggak ada sinyal, ya nggak masuk', BK], [0, 'Tapi kan…', RD], [1, 'FOMO itu musuh, bro', GR, { label: 'SABAR' }], [0, 'Iya, iya… nyesel aja', BK, { label: 'NGAMBEK' }]] },
+  { key: 'mimpi', roles: ['w', 'w'], label: 'NGOBROL', lines: [
+    [0, 'Semalam aku mimpi BTC 200 ribu', GR, { label: 'MELAMUN' }], [1, 'Terus?', BK], [0, 'Pas bangun… saldo tetap segini', BK, { label: 'SEDIH' }], [1, 'Wkwkwk, bangun bro!', BK, { label: 'KETAWA' }]] },
+  { key: 'rapikan', roles: ['ob', 'w'], label: 'NGOBROL', lines: [
+    [0, 'Mas, mejanya rapiin dong. Bungkus mie di mana-mana', BK, { label: 'NEGUR' }], [1, 'Itu bukan punyaku!', RD, { label: 'MEMBELA DIRI' }], [0, 'Ada namanya loh di sendoknya', BK], [1, '…oke, oke', BK, { label: 'MALU' }]] },
+  { key: 'wifi', roles: ['w', 'it'], label: 'PANIK', fight: true, lines: [
+    [0, 'WIFI MATI?!', RD, { label: 'PANIK', pose: 'jump' }], [1, 'Tenang, bot-nya di VPS', GR], [0, 'Oh iya…', BK, { label: 'LEGA', pose: 'stand' }], [1, 'Yang mati cuma YouTube-mu', BK, { label: 'KETAWA' }], [0, 'Hehe ketahuan', BK, { label: 'MALU' }]] },
+  { key: 'surprise', roles: ['w', 'w', 'w'], label: 'NGOBROL', lines: [
+    [0, 'Ssst, nanti sore kita kasih kejutan buat Mbak Akuntan', BK, { label: 'BISIK-BISIK' }], [1, 'Kue apa?', BK], [2, 'Martabak aja!', GR, { label: 'SEMANGAT' }], [0, 'Pelan-pelan, nanti dia dengar!', RD, { label: 'PANIK' }], [2, 'Oops', BK, { label: 'MALU' }]] },
+  { key: 'diet', roles: ['w', 'w'], label: 'NGOBROL', lines: [
+    [0, 'Mulai hari ini aku diet!', GR, { label: 'SEMANGAT' }], [1, 'Terus itu gorengan di tanganmu?', BK], [0, 'Ini… cheating day', BK, { label: 'MALU' }], [1, 'Tiap hari cheating day', BK, { label: 'KETAWA' }]] },
+  { key: 'bosdatang', roles: ['w', 'w'], label: 'NGOBROL', lines: [
+    [0, 'Main game satu ronde lagi…', BK, { label: 'MAIN HP' }], [1, 'BOS DATANG!', RD, { label: 'PANIK', pose: 'jump' }], [0, 'HAH?!', RD, { label: 'PANIK', pose: 'jump' }], [1, 'Bercanda~', BK, { label: 'KETAWA', pose: 'stand' }], [0, 'Awas kamu ya!', RD, { label: 'KESAL', pose: 'stand' }]] },
+  { key: 'naksir3', roles: ['lst', 'w'], label: 'NGOBROL', lines: [
+    [1, 'LISTING, mau kopi? Aku bikinin', PK, { label: 'NAKSIR' }], [0, 'Boleh… gulanya dikit ya', PK, { label: 'MALU' }], [1, 'Kamu udah manis soalnya', PK], [0, 'Iiih, gombal!', PK, { label: 'MALU', pose: 'jump' }]] },
+  { key: 'bosbaik', roles: ['bos', 'w'], label: 'NGOBROL', hours: [8, 22], lines: [
+    [0, 'Kamu… kerja bagus minggu ini', GR, { label: 'MEMUJI' }], [1, 'Hah? Bos muji aku?', BK, { label: 'KAGET' }], [0, 'Jangan dibiasain!', RD, { label: 'MALU' }], [1, 'Siap bos! Hehe', GR, { label: 'SENANG', pose: 'jump' }]] },
+  { key: 'catatan', roles: ['akun', 'lst'], label: 'NGOBROL', lines: [
+    [0, 'LISTING, kenapa SL kamu 10%? Lebar banget', BK, { label: 'TANYA' }], [1, 'Koin baru goyangnya liar, Mbak', BK], [0, 'TP-nya?', BK], [1, '20%. Tetap RR 1:2', GR], [0, 'Oke, saya catat', GR, { label: 'MENCATAT' }]] },
   { key: 'telpon', roles: ['w'], label: 'TELPON MAMA', lines: [
     [0, 'Halo ma… iya udah makan', BK], [0, 'Iya, kerjanya lancar kok', BK], [0, 'Nanti pulang ma. Dah!', GR, { label: 'SENANG' }]] },
 ];
@@ -675,7 +733,7 @@ const MEET: Record<number, Array<Array<[number, number, Face]>>> = {
 };
 type Scene = { s: Script; who: string[]; spots: Spot[]; t0: number; talking: boolean; i: number; next: number; meet: string };
 const SC: { list: Scene[]; next: number; grudge: Record<string, number> } = { list: [], next: 0, grudge: {} };
-const shortName = (id: string) => ({ ob: 'Mas OB', jaga: 'Pak Satpam', bos: 'Marcel', vet: 'Bu', akun: 'Mbak Akuntan', risk: 'Bu Risk', alt: 'ALT', big: 'BTC', xau: 'XAU', nas: 'NASDAQ', tg: 'Admin' } as Record<string, string>)[id] ?? PEOPLE.find((p) => p.id === id)?.name ?? '';
+const shortName = (id: string) => ({ ob: 'Mas OB', jaga: 'Pak Satpam', bos: 'Marcel', vet: 'Bu', akun: 'Mbak Akuntan', risk: 'Bu Risk', alt: 'ALT', big: 'BTC', mb: 'MACD', lst: 'LISTING', xau: 'XAU', nas: 'NASDAQ', tg: 'Admin' } as Record<string, string>)[id] ?? PEOPLE.find((p) => p.id === id)?.name ?? '';
 const pairKey = (a: string, b: string) => [a, b].sort().join('|');
 function sceneFree(ctx: EvCtx, id: string) {
   const a = ctx.agents[id]; if (!a || !freeFor(ctx, id)) return false;
@@ -752,7 +810,7 @@ function runScenes(ctx: EvCtx) {
     return true;
   });
   if (!SC.next) SC.next = wall + 12_000;
-  if (wall >= SC.next && SC.list.length < 2) { const ok = startScene(ctx); SC.next = wall + (ok ? 16_000 + Math.random() * 18_000 : 8_000); }
+  if (wall >= SC.next && SC.list.length < 3) { const ok = startScene(ctx); SC.next = wall + (ok ? 11_000 + Math.random() * 14_000 : 6_000); }
 }
 /** starts / ends office events: real-data ones (SL streak, NFP night, payday, bonus) first, otherwise a random one every few minutes */
 function scheduleEvents(ctx: EvCtx) {
@@ -865,8 +923,10 @@ export function statuses(data: OfficeData, now: number): Record<string, Status> 
   const silent = (data.binance && !bOn) || (data.mt5 && !mOn && !wk);
   const lastMsg = data.trades.map((t) => ({ t, at: Math.max(t.openedAt ?? 0, t.closedAt ?? 0) })).filter((x) => now - x.at < 3 * 60_000).sort((a, b) => b.at - a.at)[0];
   return {
-    alt: one('snr|lst|bz', bOn, data.binance, false, (t) => `${coin(t)}USDT`),   // leftover BZ positions (BZ retired) show under ALT
-    big: one('btc|mb', bOn, data.binance, false, (t) => `${coin(t)}USDT`),
+    alt: one('snr|bz|z7', bOn, data.binance, false, (t) => `${coin(t)}USDT`),   // leftover BZ / Z7 positions show under ALT
+    big: one('btc', bOn, data.binance, false, (t) => `${coin(t)}USDT`),
+    mb: one('mb', bOn, data.binance, false, (t) => `${coin(t)}USDT`),
+    lst: one('lst', bOn, data.binance, false, (t) => `${coin(t)}USDT`),
     xau: one('v2|v1', mOn, data.mt5, wk, () => 'xau'),
     nas: one('nas', mOn, data.mt5, wk, () => 'nas'),
     tg: !data.binance && !data.mt5 ? { label: 'BELUM AKTIF', color: '#8a8f98', sleep: false, tag: null }
@@ -1615,6 +1675,7 @@ const moved = (it: Item, dx: number, dy: number): Item => ({
 });
 const near = (it: Item, x: number, y: number) => Math.abs(it.x0 - x) < 0.06 && Math.abs(it.y0 - y) < 0.06;
 /** the three rooms: 0 = boss office (top), 1 = trading floor (middle), 2 = lobby / pantry / gym / lounge (bottom) */
+const id2col = (id: string) => PEOPLE.find((p) => p.id === id)?.shirt ?? '#ffffff';
 function furniture(theme = 'modern'): Item[][] {
   const all = baseItems(), R: Item[][] = [[], [], []];
   const take = (x: number, y: number) => all.filter((it) => near(it, x, y));
@@ -1698,6 +1759,25 @@ function furniture(theme = 'modern'): Item[][] {
     const [a0, a1] = iso(11.9, 5.3, 0), [b0, b1] = iso(11.9, 5.3, 20); c.strokeStyle = '#e9e9e7'; c.lineWidth = 0.8; c.beginPath(); c.moveTo(a0, a1); c.lineTo(b0, b1); c.stroke();
     const wv = Math.sin(t * 3) * 1; c.fillStyle = '#e5484d'; c.beginPath(); c.moveTo(b0, b1); c.lineTo(b0 + 7, b1 + 2 + wv); c.lineTo(b0, b1 + 4.5); c.closePath(); c.fill();
   } });
+  // trading floor (29 Nov 2026): MACD and LISTING share a long desk against the back wall, screens towards us
+  R[1].push({ x0: 3.6, y0: 0.2, x1: 6.7, y1: 1.05, draw: (c, t) => {
+    shadow(c, 3.6, 0.2, 3.1, 0.85);
+    box(c, 3.64, 0.25, 0.08, 0.75, 0, 15, '#1e1f23'); box(c, 6.58, 0.25, 0.08, 0.75, 0, 15, '#1e1f23'); box(c, 5.11, 0.25, 0.08, 0.75, 0, 15, '#1e1f23');
+    box(c, 3.75, 0.25, 0.55, 0.7, 0, 15, '#24252a', '#1b1c20', '#2d2e34');
+    if (THEME.paint) box(c, 3.6, 0.2, 3.1, 0.85, 15, 2.2, '#d9ac7a', '#a8774c', '#bf8d5f'); else box(c, 3.6, 0.2, 3.1, 0.85, 15, 2.2, '#f7f7f5', '#d6d5d1', '#e7e6e2');
+    for (const [id, cx] of [['mb', 4.35], ['lst', 5.95]] as const) {
+      for (const [xa, xb] of [[cx - 0.62, cx - 0.04], [cx + 0.04, cx + 0.62]]) {
+        box(c, (xa + xb) / 2 - 0.05, 0.32, 0.1, 0.1, 17.2, 4, '#1e1f23');
+        box(c, xa, 0.38, xb - xa, 0.07, 20, 12, '#1e1f23', '#141518', '#1e1f23');
+        const A = xa + 0.04, B = xb - 0.04;
+        screenPlane(c, (u, z) => iso(A + u * (B - A), 0.455, 21 + z * 10), MODES[id] ?? 'idle', t, Math.floor(xa * 10));
+      }
+      box(c, cx - 0.3, 0.62, 0.6, 0.2, 17.2, 0.8, '#e3e3e1');        // keyboard
+    }
+    cyl(c, 3.85, 0.85, 17.2, 0.06, 3, id2col('mb'), '#0f8f83'); cyl(c, 6.5, 0.85, 17.2, 0.06, 3, id2col('lst'), '#be3a7d');   // their mugs
+    lamp(c, 5.15, 0.4);
+  } });
+  R[1].push(...chair(4.35, 1.7, 'ny'), ...chair(5.95, 1.7, 'ny'));
   // trading floor: shared hot desk with laptops, whiteboard
   R[1].push({ x0: 6.45, y0: 4.65, x1: 8.55, y1: 5.55, draw: (c) => {
     shadow(c, 6.45, 4.65, 2.1, 0.9);
@@ -2429,7 +2509,27 @@ function choose(p: Person, S: Record<string, Status>, a: Agent, taken: Set<strin
     return { act: pick(SPOTS.filter((q) => ['golf', 'safe', 'trophy', 'tv', 'coffee', 'bwin'].includes(q.id))), dwell: rnd(6, 11) };
   }
   if (s.sleep || s.label === 'KIRIM PESAN') return { act: p.seat, dwell: 4000 };
-  if (s.tp && a.celebrated !== (s.tag?.text ?? '')) { a.celebrated = s.tag?.text ?? ''; return { act: { ...p.seat, pose: 'jump', label: 'SELEBRASI TP' }, dwell: 7000 }; }
+  if (s.tp && a.celebrated !== (s.tag?.text ?? '')) {
+    // a take profit (29 Nov 2026): confetti over the desk, the profit floats up, colleagues on the floor come over and clap
+    a.celebrated = s.tag?.text ?? '';
+    const amt = /[+−-]\$[0-9.,]+/.exec(s.tag?.text ?? '')?.[0] ?? 'TP!';
+    // where they are right now (at the desk, or wherever the news reached them: no walk back first)
+    const atDesk = a.room === p.seat.room && Math.hypot(a.x - p.seat.x, a.y - p.seat.y) < 0.6;
+    const here: Spot = atDesk ? { ...p.seat } : sp(`tp-${p.id}`, a.room, a.x, a.y, a.face, 'SELEBRASI TP');
+    CELEB.push({ room: here.room, x: here.x, y: here.y, text: amt, t0: now, until: now + 11_000 });
+    while (CELEB.length > 6) CELEB.shift();
+    const base = atDesk ? near(p.id, 'TEPUK TANGAN') : sp(`near-tp-${p.id}`, a.room, a.x + 0.8, a.y + 0.5, 'nx', 'TEPUK TANGAN');
+    const fans = shuffle(Object.keys(all).filter((id) => id !== p.id && !['vet', 'tamu', 'kurir', 'jaga'].includes(id) && all[id].room === here.room && !all[id].queue?.length
+      && !inEvent(id, now) && !S[id]?.sleep && !S[id]?.sl && !all[id].act.whip && !all[id].pending && !SC.list.some((x) => x.who.includes(id)))).slice(0, 3);
+    fans.forEach((id, i) => {
+      const v = all[id], off: Array<[number, number]> = [[0, 0], [0.55, 0.45], [0.55, -0.45]];
+      const at = { ...base, id: `clap-${p.id}-${id}`, x: base.x + off[i][0], y: base.y + off[i][1], label: 'TEPUK TANGAN', pose: 'jump' as Pose };
+      v.queue = [{ act: { ...at, say: [any1(['Mantap!', 'TP lagi!', 'Traktir dong!', 'Gacor!', 'Sesuai rencana!', 'Keren!']), GR] }, dwell: rnd(5, 7) }, { act: { ...at, label: 'NGOBROL', pose: 'stand' }, dwell: rnd(3, 5) }];
+      v.kick = true;
+    });
+    a.queue = [{ act: { ...here, label: 'SENYUM PUAS', pose: here.pose === 'sit' ? 'sit' : 'stand', say: [any1(['Disiplin itu cuan!', 'RR 1:2 bekerja!', 'Makasih semua!']), GR] }, dwell: rnd(8, 12) }];
+    return { act: { ...here, pose: 'jump', label: 'SELEBRASI TP', say: [any1(['TP! Sesuai rencana!', 'Yes! Kena TP!', 'Cuan masuk!', `${amt}! Mantap!`]), GR] }, dwell: 7000 };
+  }
   if (s.sl && a.sadFor !== (s.tag?.text ?? '')) { a.sadFor = s.tag?.text ?? ''; return { act: { ...p.seat, label: 'LESU KENA SL', say: [any1(['Yah… kena SL', 'Aduh, SL…', 'Huft…']), '#1e1f23'] }, dwell: 9000 }; }
   if (a.run) { a.run = false; return { act: p.seat, dwell: rnd(25, 45) }; }
   // a colleague just hit a stop loss: go and cheer them up (one person per stop loss, the desk partner first if free)
@@ -2551,7 +2651,7 @@ function selfie(key: string, title: string, when: string, pid: string): string {
       c.textAlign = 'left'; c.textBaseline = 'alphabetic';
     }
     // who: two neat rows, nobody hiding anybody; the TP trader in the middle in front, biggest
-    const others = ['alt', 'big', 'xau', 'nas', 'tg', 'bos', 'vet', 'ob', 'jaga', 'risk'].filter((id) => id !== pid).sort((a, b) => R(`o${a}`) - R(`o${b}`));
+    const others = ['alt', 'big', 'mb', 'lst', 'xau', 'nas', 'tg', 'bos', 'vet', 'ob', 'jaga', 'risk'].filter((id) => id !== pid).sort((a, b) => R(`o${a}`) - R(`o${b}`));
     const back = others.slice(0, 4), front = others.slice(4, 8);
     const draw = (id: string, X: number, Y: number, k: number, face: Face) => {
       const p = PEOPLE.find((q) => q.id === id); if (!p) return;
@@ -2642,7 +2742,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
     const coin = (t: JournalTrade) => (/Bot Binance ([0-9A-Z]+)/.exec(t.note ?? '')?.[1] ?? '').replace(/USDT$/, '');
     return data.trades.filter((t) => t.result === 'tp' && t.closedAt).map((t) => {
       const pnl = Number(t.pnl ?? 0), name = t.strategy === 'v2' || t.strategy === 'v1' ? 'XAU' : t.strategy === 'nas' ? 'NAS' : coin(t) || 'TP';
-      const pid = ({ snr: 'alt', btc: 'big', mb: 'big', lst: 'alt', z7: 'alt', bz: 'alt', v2: 'xau', v1: 'xau', nas: 'nas' } as Record<string, string>)[t.strategy] ?? 'alt';
+      const pid = ({ snr: 'alt', btc: 'big', mb: 'mb', lst: 'lst', z7: 'alt', bz: 'alt', v2: 'xau', v1: 'xau', nas: 'nas' } as Record<string, string>)[t.strategy] ?? 'alt';
       const who = PEOPLE.find((q) => q.id === pid)?.name ?? '';
       return { id: `tp-${t.id}`, at: Number(t.closedAt), text: `TP ${name} ${pnl >= 0 ? '+' : '−'}$${Math.abs(pnl).toFixed(2)}`, who, side: String(t.side ?? ''), pid };
     }).sort((a, b) => b.at - a.at);
@@ -2854,17 +2954,26 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
         let a = agents[p.id];
         const fresh = !a;
         if (!a) a = agents[p.id] = { room: p.seat.room, pending: null, hiddenUntil: 0, x: p.seat.x, y: p.seat.y, vx: 0, vy: 0, face: p.seat.face, path: [], act: p.id === 'vet' ? { ...p.seat, prop: 'tablet' } : p.seat, until: wall + 2000 + Math.random() * 9000, dist: 0, speed: 1.45, carry: null, carryUntil: 0, patrol: 0, last: s.label, run: false, scoldUntil: 0, scoldBy: '', bubble: null, chase: 0, celebrated: s.tp ? s.tag?.text ?? '' : '', angryAt: wall - 6000 };
-        // every app open looks different: about half of the staff start somewhere else in the office doing something, and nobody gets up at the same moment
-        if (fresh && !s.sleep && !['vet', 'bos', 'jaga', 'tamu', 'kurir', 'ob', 'tg'].includes(p.id)) {
-          a.until = wall + 4000 + Math.random() * 40_000;
-          if (Math.random() < 0.5) {
-            const free = SPOTS.filter((q) => q.zone !== 'boss' && q.id !== 'toilet' && q.pose !== 'run' && !taken.has(q.id));
-            const q = free[Math.floor(Math.random() * free.length)];
-            if (q) {
-              const alt = q.alt && Math.random() < 0.5 ? q.alt[Math.floor(Math.random() * q.alt.length)] : null;
-              a.act = alt ? { ...q, ...alt, alt: undefined } : q; a.room = q.room; a.x = q.x; a.y = q.y; a.face = q.face;
-              a.until = wall + 6000 + Math.random() * 25_000; taken.add(q.id);
-            }
+        // every app open looks different (owner, 29 Nov 2026: "not everybody sitting still"): most of the staff are already
+        // up and about — some busy somewhere in the office, some walking — and the ones at a desk get up within seconds
+        if (fresh && !s.sleep && !['tamu', 'kurir', 'vet'].includes(p.id) && !((p.id === 'bos' || p.id === 'akun') && awayHours(wall))) {
+          const holding = s.label.startsWith('POSISI'), roll = Math.random();
+          // mostly on their own floor (one lift for everybody: no queue in front of it right after opening)
+          const home = Math.random() < 0.75 ? p.seat.room : -1;
+          const pool = SPOTS.filter((q) => (p.id === 'bos' ? q.room === 0 : q.zone !== 'boss') && (home < 0 || q.room === home) && q.id !== 'toilet' && q.pose !== 'run' && !taken.has(q.id));
+          const q = pool[Math.floor(Math.random() * pool.length)];
+          if (p.id === 'jaga') { a.patrol = 1 + Math.floor(Math.random() * PATROL.length); a.until = wall + 300; }
+          else if (p.id === 'ob') a.until = wall + 300 + Math.random() * 2000;
+          else if (q && roll < (holding ? 0.25 : 0.42)) {           // busy somewhere
+            const alt = q.alt && Math.random() < 0.5 ? q.alt[Math.floor(Math.random() * q.alt.length)] : null;
+            a.act = alt ? { ...q, ...alt, alt: undefined } : variant(q, wall); a.room = q.room; a.x = q.x; a.y = q.y; a.face = q.face;
+            a.until = wall + 3000 + Math.random() * 16_000; taken.add(q.id);
+          } else if (q && roll < (holding ? 0.45 : 0.8)) {          // on the way somewhere: starts walking right away
+            a.room = q.room; a.x = q.x; a.y = q.y; a.face = q.face; a.act = { ...q, id: `start-${p.id}` }; a.until = wall + 200 + Math.random() * 1500;
+          } else {                                                   // at the desk, but not frozen: a desk activity, up again soon
+            const v = any1<Partial<Spot>>([{ label: 'MINUM KOPI', prop: 'cup' }, { label: 'MAIN HP', prop: 'hp' }, { label: 'ANALISA CHART' }, { label: 'NGEMIL', prop: 'food' }, { label: 'CATAT JURNAL', prop: 'paper' }, { label: 'TELPON', prop: 'hp' }]);
+            a.act = { ...p.seat, ...(p.id === 'bos' || WORKERS.includes(p.id) ? v : {}) };
+            a.until = wall + 1500 + Math.random() * (holding ? 20_000 : 9000);
           }
         }
         if (fresh && p.id === 'tamu') { a.hiddenUntil = wall + 1200; a.until = 0; a.face = 'py'; }
@@ -2893,7 +3002,8 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
         const bosYelling = p.id === 'vet' && !!agents.bos?.act.whip && a.act.id !== 'melerai';
         const forced = ((s.sleep || s.label === 'KIRIM PESAN' || s.label === 'ALARM') && a.act.id !== p.seat.id) || bosYelling;
         const changed = a.last !== s.label; a.last = s.label;
-        if ((!a.path.length && wall > a.until) || forced || a.kick || (changed && s.label.startsWith('POSISI'))) {
+        const tpNews = !!s.tp && !s.sleep && a.celebrated !== (s.tag?.text ?? '') && !inEvent(p.id, wall) && !a.pending;    // a take profit just came in: celebrate now
+        if ((!a.path.length && wall > a.until) || forced || a.kick || tpNews || (changed && s.label.startsWith('POSISI'))) {
           a.kick = false;
           taken.delete(a.act.id);
           if (a.act.prop && ['cup', 'food', 'can', 'paper', 'book'].includes(a.act.prop) && a.act.id !== 'plant') { a.carry = a.act.prop; a.carryUntil = wall + 20_000; }
@@ -3056,11 +3166,14 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
         if (r === 1) drawPositions(c, posRef.current, t);
         drawBoards(c, r, wall, t);
         drawWeather(c, r, t);
+        if (!nightNow && !WEATHER.kind) drawBirds(c, r, t);
         if (SEASON) drawSeason(c, r, t);
         if (SHAPE === 'tower') drawLift(c, r, Math.abs(r - liftPos) < 0.999 ? liftPos : null, liftDoor, nightNow, t, rider?.inCab ? drawRiders : null);
         for (const m of MOPS) if (m.room === r) { const k = 1 - (wall - m.t) / 25_000; ell(c, m.x, m.y, 0.2, 0.32, `rgba(205,232,255,${0.22 * k})`); ell(c, m.x - 0.08, m.y - 0.05, 0.25, 0.1, `rgba(255,255,255,${0.35 * k})`); }
         const list: Item[] = items[r].slice();
         if (EV.cur?.items && wall < EV.cur.until) list.push(...EV.cur.items(r, wall));
+        for (const e of CELEB) if (e.room === r && wall < e.until) list.push(celebItem(e, wall));
+        if (r === 2) list.push(robovac(t, nightNow));
         if (SHAPE === 'tower' && rider && !rider.inCab && rider.room === r) { const rd = rider, g = ghostOf(rd); list.push({ x0: g.x - 0.2, y0: g.y - 0.2, x1: g.x + 0.2, y1: g.y + 0.2, draw: (cc, tt) => drawPerson(cc, rd.p, g, tt, S[rd.p.id] ?? { label: '', color: '#58a6ff', sleep: false, tag: null }, null) }); }
         for (const p of PEOPLE) {
           const a = agents[p.id]; if (!a || a.room !== r || wall < a.hiddenUntil) continue;
@@ -3105,7 +3218,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
         const glow = (x: number, y: number, z: number, r: number, col: string) => { const [gx, gy] = iso(x, y, z); const g = c.createRadialGradient(gx, gy, 0, gx, gy, r); g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(gx - r, gy - r, 2 * r, 2 * r); };
         for (let r = 0; r < ROOMS; r++) {
           c.setTransform(k * V.z, 0, 0, k * V.z, k * (V.tx + roomX(r) * V.z), k * (V.ty + roomY(r) * V.z));
-          if (r === 1) { for (const y0 of [1.0, 3.4, 6.0, 8.4]) { glow(0.9, y0 + 0.1, 22, 26, 'rgba(255,200,90,.26)'); glow(0.8, y0 + 0.9, 26, 16, 'rgba(90,170,255,.15)'); } glow(8.9, 0, 56, 40, 'rgba(80,160,255,.16)'); }
+          if (r === 1) { for (const y0 of [1.0, 3.4, 6.0, 8.4]) { glow(0.9, y0 + 0.1, 22, 26, 'rgba(255,200,90,.26)'); glow(0.8, y0 + 0.9, 26, 16, 'rgba(90,170,255,.15)'); } glow(8.9, 0, 56, 40, 'rgba(80,160,255,.16)'); for (const x of [4.35, 5.95]) glow(x, 0.5, 26, 18, 'rgba(90,170,255,.15)'); glow(5.15, 0.4, 22, 22, 'rgba(255,200,90,.2)'); }
         }
         c.globalCompositeOperation = 'source-over';
       }
@@ -3160,14 +3273,14 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
       {card && card.id !== 'akun' ? (() => {
         const p = PEOPLE.find((q) => q.id === card.id); if (!p) return null;
         const s0 = st[card.id];
-        const strat = ({ alt: 'snr', big: 'btc', xau: 'v2', nas: 'nas' } as Record<string, string>)[card.id];
+        const strat = ({ alt: 'snr', big: 'btc', mb: 'mb', lst: 'lst', xau: 'v2', nas: 'nas' } as Record<string, string>)[card.id];
         const mine = strat ? data.trades.filter((t) => t.strategy === strat) : [];
         const day0 = new Date(now); day0.setHours(0, 0, 0, 0);
         const today = mine.filter((t) => t.result !== 'open' && (t.closedAt ?? 0) >= day0.getTime()).reduce((a, t) => a + Number(t.pnl ?? 0), 0);
         const tps = mine.filter((t) => t.result === 'tp'), sls = mine.filter((t) => t.result === 'sl'), openN = mine.filter((t) => t.result === 'open').length;
         const all = mine.filter((t) => t.result !== 'open').reduce((a, t) => a + Number(t.pnl ?? 0), 0);
         const money = (n: number) => `${n < 0 ? '−' : '+'}$${Math.abs(n).toFixed(2)}`;
-        const JOB: Record<string, string> = { bos: 'Owner', vet: 'Big Bos', alt: 'Trader koin alt (Binance)', big: 'Trader BTC (Binance)', xau: 'Trader emas XAU (MT5)', nas: 'Trader NASDAQ (MT5)', tg: 'Kirim sinyal ke Telegram', risk: 'Manajer risiko', akun: 'Akuntan', it: 'Teknisi: jaga bot Binance & VPS', jaga: 'Satpam', ob: 'Office boy', kurir: 'Kurir', tamu: 'Tamu' };
+        const JOB: Record<string, string> = { bos: 'Owner', vet: 'Big Bos', alt: 'Trader koin alt (Binance)', big: 'Trader BTC (Binance)', mb: 'Trader MACD dua lembah (Binance)', lst: 'Trader koin baru listing (Binance)', xau: 'Trader emas XAU (MT5)', nas: 'Trader NASDAQ (MT5)', tg: 'Kirim sinyal ke Telegram', risk: 'Manajer risiko', akun: 'Akuntan', it: 'Teknisi: jaga bot Binance & VPS', jaga: 'Satpam', ob: 'Office boy', kurir: 'Kurir', tamu: 'Tamu' };
         return (
           <div className="office-card-bg" onClick={() => setCard(null)} data-noswipe>
             <div className="office-card" onClick={(e) => e.stopPropagation()}>
@@ -3298,7 +3411,7 @@ function drawWallText(c: C, lines: ScreenLine[], room: number, t: number) {
 export type Pos = { name: string; side: string; who: string; pnl: number | null };
 export function openPositions(data: OfficeData): Pos[] {
   const coin = (t: JournalTrade) => (/Bot Binance ([0-9A-Z]+)/.exec(t.note ?? '')?.[1] ?? '').replace(/USDT$/, '');
-  const who: Record<string, string> = { snr: 'Na', btc: 'Ni', v2: 'Nu', nas: 'Ne' };
+  const who: Record<string, string> = { snr: 'Na', btc: 'Ni', mb: 'Mo', lst: 'Li', v2: 'Nu', nas: 'Ne' };
   return data.trades.filter((t) => t.result === 'open').map((t) => {
     const mt5 = t.strategy === 'v2' || t.strategy === 'v1' || t.strategy === 'nas', name = mt5 ? (t.strategy === 'nas' ? 'NAS' : 'XAU') : coin(t) || '—';
     const live = mt5 ? data.mt5 : data.binance, key = mt5 ? (t.strategy === 'nas' ? 'nas' : 'xau') : `${coin(t)}USDT`;
@@ -3744,6 +3857,36 @@ function drawFireworks(c: C, t: number) {
     }
     if (k < 0.15) { c.fillStyle = 'rgba(255,255,255,.85)'; c.beginPath(); c.arc(cx, cy, 7, 0, 7); c.fill(); }
     c.globalAlpha = 1;
+  }
+  c.restore();
+}
+/** a robot vacuum doing slow rounds across the lobby (parked at its dock by the wall at night) */
+function robovac(t: number, night: boolean): Item {
+  const per = 70, f = (t % per) / per, u = f < 0.5 ? f * 2 : 2 - f * 2;            // there and back
+  const lane = Math.floor(t / per) % 3, y = night ? 2.0 : [3.3, 3.9, 2.8][lane];
+  const x = night ? 9.0 : 3.2 + u * 8.2, dir = f < 0.5 ? 1 : -1;
+  return { x0: x - 0.2, y0: y - 0.2, x1: x + 0.2, y1: y + 0.2, draw: (c) => {
+    ell(c, x, y, 0, 0.24, 'rgba(0,0,0,.18)');
+    cyl(c, x, y, 0.3, 0.22, 1.6, '#2a2b30', '#1e1f23');
+    ell(c, x, y, 1.9, 0.17, '#3a3b42');
+    const [lx, ly] = iso(x + dir * 0.1, y, 2.1); c.fillStyle = night ? '#f2c230' : Math.floor(t * 2) % 2 ? '#2ee59d' : '#1d7a52'; c.beginPath(); c.arc(lx, ly, 0.7, 0, 7); c.fill();
+    if (!night) { const [bx, by] = iso(x + dir * 0.22, y + 0.12, 0.3); c.strokeStyle = 'rgba(80,80,90,.6)'; c.lineWidth = 0.5; c.beginPath(); c.arc(bx, by, 1.1, t * 12, t * 12 + 4); c.stroke(); }
+  } };
+}
+/** birds crossing behind the glass on a clear day */
+function drawBirds(c: C, room: number, t: number) {
+  if (FLAT && room > 0) return;
+  const wh = FLAT ? FLATWH - 8 : room === 0 ? WALL + 22 : RH - 14;
+  const top = (y: number) => (FLAT ? wh : Math.min(wh, RH - 2 * TH * (NY - y) - 12));
+  c.save(); c.beginPath(); const pts = [iso(0, 0.2, 2), iso(0, NY - 0.2, 2), iso(0, NY - 0.2, top(NY - 0.2)), iso(0, 0.2, top(0.2))]; c.moveTo(pts[0][0], pts[0][1]); for (const q of pts.slice(1)) c.lineTo(q[0], q[1]); c.closePath(); c.clip();
+  c.strokeStyle = 'rgba(40,50,60,.55)'; c.lineWidth = 0.7;
+  for (let i = 0; i < 4; i++) {
+    const per = 24 + i * 7, ph = (t / per + hash(`bd${room}${i}`)) % 1; if (ph > 0.45) continue;          // each flock crosses now and then
+    const f = ph / 0.45, y = NY - 0.3 - f * (NY - 0.6), z = 30 + hash(`bz${room}${i}`) * Math.max(10, top(y) - 50) + Math.sin(t * 1.3 + i) * 3;
+    for (let b = 0; b < 3; b++) {
+      const [bx, by] = iso(0, y + b * 0.35, z + (b % 2) * 3), wing = Math.sin(t * 9 + i * 2 + b) * 1.4;
+      c.beginPath(); c.moveTo(bx - 2.2, by - wing); c.quadraticCurveTo(bx - 1, by - 1.2, bx, by); c.quadraticCurveTo(bx + 1, by - 1.2, bx + 2.2, by - wing); c.stroke();
+    }
   }
   c.restore();
 }
