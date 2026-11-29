@@ -40,10 +40,11 @@ async function klines(sym: string, interval: string, limit: number, now: number)
   try { rows = await get(`${FAPI}/klines?${q}`); } catch { rows = await get(`${SPOT}/klines?${q}&limit=${Math.min(limit, 1000)}`); }
   return rows.filter((r) => Number(r[6]) < now).map((r) => [Number(r[0]), Number(r[1]), Number(r[2]), Number(r[3]), Number(r[4]), Number(r[7])] as K);
 }
-/** run tasks with a small concurrency (Binance weight stays low) */
+/** run tasks with a small concurrency (Binance weight stays low); no new task starts after the deadline (the function has 60 s) */
+let DEADLINE = Infinity;
 async function pool<T>(items: T[], n: number, fn: (x: T) => Promise<void>) {
   let i = 0;
-  await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) { const x = items[i++]; try { await fn(x); } catch { /* one coin failing never stops the radar */ } } }));
+  await Promise.all(Array.from({ length: n }, async () => { while (i < items.length && Date.now() < DEADLINE) { const x = items[i++]; try { await fn(x); } catch { /* one coin failing never stops the radar */ } } }));
 }
 const emaSeries = (v: number[], n: number) => { const a = 2 / (n + 1), o = [v[0]]; for (let i = 1; i < v.length; i++) o.push(a * v[i] + (1 - a) * o[i - 1]); return o; };
 const emaLast = (v: number[], n: number) => emaSeries(v, n)[v.length - 1];
@@ -93,6 +94,7 @@ export function macdWaiting(h4: K[]): { zlow: number; first: number } | null {
 }
 
 export async function buildRadar(now: number, enabled: { btc: boolean; mb: boolean; lst: boolean }): Promise<RadarData> {
+  DEADLINE = now + 45_000;
   const bar = Math.floor(now / H4) * H4;
   const info = await get(`${FAPI}/exchangeInfo`).catch(() => null);
   const trading = new Set<string>(), onboard: Record<string, number> = {};
@@ -131,8 +133,10 @@ export async function buildRadar(now: number, enabled: { btc: boolean; mb: boole
   // MACD: liquid altcoins (24 h volume pre-filter, then the 30-day average like the bot)
   if (enabled.mb) {
     const tick: any[] = await get(`${FAPI}/ticker/24hr`).catch(() => []);
-    const cand = tick.filter((t) => ok(t.symbol) && t.symbol.endsWith('USDT') && !NOT_COINS.has(t.symbol) && !BIG_COINS.includes(t.symbol) && Number(t.quoteVolume) >= 0.25 * MIN_VOL).map((t) => t.symbol as string);
-    await pool(cand, 8, async (sym) => {
+    // most traded first, at most 120 coins (the 30-day average >= $20 jt check below keeps the bot's rule)
+    const cand = tick.filter((t) => ok(t.symbol) && t.symbol.endsWith('USDT') && !NOT_COINS.has(t.symbol) && !BIG_COINS.includes(t.symbol) && Number(t.quoteVolume) >= 0.25 * MIN_VOL)
+      .sort((a, b) => Number(b.quoteVolume) - Number(a.quoteVolume)).slice(0, 120).map((t) => t.symbol as string);
+    await pool(cand, 10, async (sym) => {
       const d1 = await klines(sym, '1d', 32, now); if (d1.length < 20 || vol30(d1) < MIN_VOL) return;
       const h4 = await klines(sym, '4h', 1000, now); const w = macdWaiting(h4); if (!w) return;
       const c = h4.map((r) => r[4]), close = c[c.length - 1], a4 = atrBot(h4), e200 = emaLast(c, 200);
@@ -147,7 +151,7 @@ export async function buildRadar(now: number, enabled: { btc: boolean; mb: boole
     if (!ob || NOT_COINS.has(sym) || ob > now || now - ob > 24 * HOUR) continue;
     listing.push({ sym, signalAt: Math.floor(ob / HOUR) * HOUR + 25 * HOUR });
   }
-  return { bar, builtAt: now, btcDrop, btcUp, items, listing };
+  return { bar, builtAt: Date.now(), btcDrop, btcUp, items, listing };
 }
 
 /** live view: distance of the live price to each signal, near ones only, nearest first */
@@ -176,5 +180,5 @@ export async function radarView(data: RadarData, now: number) {
   }
   const rank = (x: RadarItem) => (x.strat === 'lst' ? (x.at ?? 0) - now : x.dist == null ? 5 : Math.abs(x.dist));
   out.sort((a, b) => rank(a) - rank(b));
-  return { bar: data.bar, builtAt: data.builtAt, items: out, btcUp: data.btcUp, btcDrop: data.btcDrop };
+  return { bar: data.bar, builtAt: data.builtAt, items: out, btcUp: data.btcUp, btcDrop: data.btcDrop, building: false };
 }
