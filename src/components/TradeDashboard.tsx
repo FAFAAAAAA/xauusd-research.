@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { CountUp, Flash, SecHead, Seg, Sheet } from './Status';
+import { CountUp, Flash, SecHead, Sheet } from './Status';
 import { StatsBento, useResultStats } from './StatsBento';
 import { EquityChart, PnlCalendar, type ClosedTrade } from './ResultCharts';
 import { tzOffsetMinutes } from '@/lib/core/time';
@@ -19,19 +19,11 @@ const readStart = (m: string, fallback: number) => { try { const v = Number(loca
 
 export interface CashFlow { id: string; at: number; amount: number; asset: string; type: string }
 
-export default function TradeDashboard({ trades, allTrades, market, tz, fallbackStart, groupOf, renderTrades, live = null, cashflow = [], openSlot = null, openPnl = null }: {
-  trades: JournalTrade[]; allTrades?: JournalTrade[]; cashflow?: CashFlow[]; openSlot?: React.ReactNode; openPnl?: number | null; market: string; tz: string; fallbackStart: number; live?: { wallet: number; upnl: number; at: number } | null;
+export default function TradeDashboard({ trades, market, tz, fallbackStart, groupOf, renderTrades, live = null, cashflow = [], openSlot = null, openPnl = null }: {
+  trades: JournalTrade[]; cashflow?: CashFlow[]; openSlot?: React.ReactNode; openPnl?: number | null; market: string; tz: string; fallbackStart: number; live?: { wallet: number; upnl: number; at: number } | null;
   groupOf: (t: JournalTrade) => string; groupLabel?: string; renderTrades: (list: JournalTrade[]) => React.ReactNode;
 }) {
   const [start, setStart] = useState(fallbackStart);
-  // PnL calendar: this market or Crypto + Forex together (owner, 29 Nov 2026); the choice is remembered per browser
-  const [calAll, setCalAll] = useState(false);
-  useEffect(() => { try { setCalAll(localStorage.getItem('cal_all') === '1'); } catch { /* ignore */ } }, []);
-  const pickCal = (v: 'm' | 'all') => { setCalAll(v === 'all'); try { localStorage.setItem('cal_all', v === 'all' ? '1' : '0'); } catch { /* ignore */ } };
-  const calSrc = calAll && allTrades ? allTrades : trades;
-  const calClosed = useMemo<ClosedTrade[]>(() => calSrc.filter((t) => t.result !== 'open' && t.pnl != null)
-    .sort((a, b) => (a.closedAt ?? a.openedAt) - (b.closedAt ?? b.openedAt))
-    .map((t) => ({ entry: t.openedAt, exit: t.closedAt ?? t.openedAt, pnl: Number(t.pnl), pnlR: null, side: t.side })), [calSrc]);
   useEffect(() => { setStart(readStart(market, fallbackStart)); }, [market, fallbackStart]);
   // starting balance editor (bottom sheet, not a browser prompt)
   const [edit, setEdit] = useState<string | null>(null);
@@ -136,9 +128,8 @@ export default function TradeDashboard({ trades, allTrades, market, tz, fallback
 
 
         <section className="group">
-          {allTrades ? <Seg full label="Kalender" options={[['m', market === 'crypto' ? 'Crypto' : 'Forex'], ['all', 'Gabungan']] as const} value={calAll ? 'all' : 'm'} onChange={pickCal} /> : null}
-          <PnlCalendar key={calAll ? 'all' : 'm'} trades={calClosed} tz={tz} simple
-            renderSelection={(match) => renderTrades(calSrc.filter((t) => t.result !== 'open' && t.pnl != null && match(t.closedAt ?? t.openedAt)).sort((a, b) => (b.closedAt ?? b.openedAt) - (a.closedAt ?? a.openedAt)))} />
+          <PnlCalendar trades={s.closed} tz={tz} simple
+            renderSelection={(match) => renderTrades(trades.filter((t) => t.result !== 'open' && t.pnl != null && match(t.closedAt ?? t.openedAt)).sort((a, b) => (b.closedAt ?? b.openedAt) - (a.closedAt ?? a.openedAt)))} />
         </section>
       </> : <p className="empty-inline">Belum ada trade selesai di pasar ini.</p>}
 

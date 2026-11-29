@@ -243,7 +243,7 @@ export default function TradePage() {
  />
       <MarketSwitch value={market} onChange={(m) => { setMarket(m); setDraft(null); }} />
 
-      <TradeDashboard trades={j.trades.filter(inMarket)} allTrades={j.trades} market={market} tz={tz} live={market === 'crypto' ? j.binance ?? null : j.mt5 ?? null}
+      <TradeDashboard trades={j.trades.filter(inMarket)} market={market} tz={tz} live={market === 'crypto' ? j.binance ?? null : j.mt5 ?? null}
         cashflow={(market === 'crypto' ? j.cashflow?.crypto : j.cashflow?.forex) ?? []}
         openSlot={<>
           {/* Bitcoin today, above the open positions: % from today's daily open (00:00 UTC), tap for the chart */}
