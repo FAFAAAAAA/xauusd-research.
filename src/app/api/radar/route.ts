@@ -30,12 +30,19 @@ export async function GET() {
             const ctl = await repo.getAppSetting<{ set?: Record<string, unknown> } | null>(db2, 'bot_control', null);
             const on = (k: string) => ctl?.set?.[k] !== false;
             const fresh = await buildRadar(Date.now(), { btc: on('buy_enabled'), mb: on('mb_enabled'), lst: on('lst_enabled') });
+            // Binance refused / timed out on many coins (rate limit, slow network): keep the last good levels and try again in
+            // ~90 s (the lock stays) instead of saving a half-empty radar until the next H4 close
+            const bad = (fresh.failed ?? 0) > Math.max(3, 0.2 * (fresh.tried ?? 0));
+            if (bad && data && Date.now() - data.builtAt < 2 * H4) {
+              await repo.logSystemError(db2, 'radar', `radar: ${fresh.failed}/${fresh.tried} koin gagal dibaca dari Binance, data lama dipakai, dicoba lagi`, {});
+              return;
+            }
             await repo.setAppSetting(db2, 'radar_cache', fresh);
           } catch (e) {
             await repo.logSystemError(db2, 'radar', (e as Error).message ?? 'radar build failed', {});
-          } finally {
-            await repo.setAppSetting(db2, 'radar_building', { at: 0 });
+            return;                                   // keep the lock: next try after ~90 s, not on every poll
           }
+          await repo.setAppSetting(db2, 'radar_building', { at: 0 });
         });
       }
     }

@@ -27,7 +27,7 @@ export type RadarStrat = 'snr' | 'btc' | 'mb' | 'lst';
 /** per coin, fixed until the next H4 close */
 export interface RadarBase { sym: string; strat: RadarStrat; side: 'BUY' | 'SELL'; level: number; trigger: number; sl: number; tp: number; atr: number; note: string; at?: number }
 export interface RadarItem extends RadarBase { price: number | null; dist: number | null; status: string }
-export interface RadarData { bar: number; builtAt: number; btcDrop: number | null; btcUp: boolean; items: RadarBase[]; listing: Array<{ sym: string; signalAt: number }> }
+export interface RadarData { bar: number; builtAt: number; btcDrop: number | null; btcUp: boolean; items: RadarBase[]; listing: Array<{ sym: string; signalAt: number }>; tried?: number; failed?: number }
 
 async function get(url: string): Promise<any> {
   const r = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(9000) });
@@ -42,9 +42,12 @@ async function klines(sym: string, interval: string, limit: number, now: number)
 }
 /** run tasks with a small concurrency (Binance weight stays low); no new task starts after the deadline (the function has 60 s) */
 let DEADLINE = Infinity;
+/** coins checked / failed in the current build (a build with many failures must not replace a good one) */
+let TRIED = 0, FAILED = 0;
 async function pool<T>(items: T[], n: number, fn: (x: T) => Promise<void>) {
   let i = 0;
-  await Promise.all(Array.from({ length: n }, async () => { while (i < items.length && Date.now() < DEADLINE) { const x = items[i++]; try { await fn(x); } catch { /* one coin failing never stops the radar */ } } }));
+  await Promise.all(Array.from({ length: n }, async () => { while (i < items.length && Date.now() < DEADLINE) { const x = items[i++]; TRIED++; try { await fn(x); } catch { FAILED++; /* one coin failing never stops the radar */ } } }));
+  FAILED += Math.max(0, items.length - i);   // not started before the deadline = not checked
 }
 const emaSeries = (v: number[], n: number) => { const a = 2 / (n + 1), o = [v[0]]; for (let i = 1; i < v.length; i++) o.push(a * v[i] + (1 - a) * o[i - 1]); return o; };
 const emaLast = (v: number[], n: number) => emaSeries(v, n)[v.length - 1];
@@ -94,7 +97,7 @@ export function macdWaiting(h4: K[]): { zlow: number; first: number } | null {
 }
 
 export async function buildRadar(now: number, enabled: { btc: boolean; mb: boolean; lst: boolean }): Promise<RadarData> {
-  DEADLINE = now + 45_000;
+  DEADLINE = now + 45_000; TRIED = 0; FAILED = 0;
   const bar = Math.floor(now / H4) * H4;
   const info = await get(`${FAPI}/exchangeInfo`).catch(() => null);
   const trading = new Set<string>(), onboard: Record<string, number> = {};
@@ -151,7 +154,8 @@ export async function buildRadar(now: number, enabled: { btc: boolean; mb: boole
     if (!ob || NOT_COINS.has(sym) || ob > now || now - ob > 24 * HOUR) continue;
     listing.push({ sym, signalAt: Math.floor(ob / HOUR) * HOUR + 25 * HOUR });
   }
-  return { bar, builtAt: Date.now(), btcDrop, btcUp, items, listing };
+  if (!btc.length) FAILED += 5;   // without BTC the ALT hold rule and BIG are unknown: treat as a bad build
+  return { bar, builtAt: Date.now(), btcDrop, btcUp, items, listing, tried: TRIED, failed: FAILED };
 }
 
 /** live view: distance of the live price to each signal, near ones only, nearest first */

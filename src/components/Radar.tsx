@@ -108,7 +108,7 @@ export default function Radar({ tz }: { tz: string }) {
   return <section className="group">
     <SecHead title={<span className="rd-eye" role="img" aria-label="Radar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3.2" /><circle cx="13.2" cy="10.8" r="0.9" fill="currentColor" stroke="none" /></svg></span>} />
     {!v ? (err ? <p className="small mute">Radar belum bisa dimuat, dicoba lagi otomatis.</p> : <div style={{ padding: 12 }}><Spinner /></div>)
-      : !v.items.length ? <p className="small mute">{v.building ? 'Radar sedang menghitung semua koin (± 1 menit)…' : 'Belum ada koin yang dekat sinyal.'}</p>
+      : !v.items.length ? <p className="small mute">{v.building && !v.builtAt ? 'Radar sedang menghitung semua koin (± 1 menit)…' : `Belum ada koin yang dekat sinyal${v.builtAt ? ` · level dicek ${new Date(v.builtAt).toLocaleTimeString('id-ID', { timeZone: tz, hour: '2-digit', minute: '2-digit' })}` : ''}.`}</p>
       : <div className="hcards">
         {[...v.items].sort((a, b) => fill(b) - fill(a) || (a.dist ?? 9) - (b.dist ?? 9) || (a.at ?? 0) - (b.at ?? 0)).map((it) => (
           <button key={`${it.strat}-${it.sym}`} className="hcard opencard" onClick={() => setOpen(it)}>
