@@ -5,6 +5,7 @@ import { Sheet } from './Status';
 import { call } from './client';
 import { CompanyReport, CompanySettingsView, useCompany, useReport } from './Company';
 import { idrT, costIdrIn, usdT, type CashMove } from '@/lib/core/company';
+import { isMt5Key, isNasKey } from '@/lib/core/markets';
 
 /* Kantor (12 Nov 2026): a smooth isometric 3D office (black / white / yellow, day and night) shown on top of every page.
  * Every "employee" is one of our bots / EA methods and follows real data from /api/journal:
@@ -584,7 +585,7 @@ function makeEvent(kind: string, ctx: EvCtx): Ev | null {
     const tp = done.filter((t) => t.result === 'tp').length, sl = done.filter((t) => t.result === 'sl').length;
     const wr = tp + sl ? Math.round((tp / (tp + sl)) * 100) : 0;
     const byCoin: Record<string, number> = {};
-    for (const t of done) { const k = (/Bot Binance ([0-9A-Z]+)/.exec(t.note ?? '')?.[1] ?? '').replace(/USDT$/, '') || (t.strategy === 'nas' ? 'NAS' : t.strategy === 'v2' || t.strategy === 'v1' ? 'XAU' : t.strategy.toUpperCase()); byCoin[k] = (byCoin[k] ?? 0) + Number(t.pnl ?? 0); }
+    for (const t of done) { const k = (/Bot Binance ([0-9A-Z]+)/.exec(t.note ?? '')?.[1] ?? '').replace(/USDT$/, '') || (isNasKey(t.strategy) ? 'NAS' : t.strategy === 'v2' || t.strategy === 'v1' ? 'XAU' : t.strategy.toUpperCase()); byCoin[k] = (byCoin[k] ?? 0) + Number(t.pnl ?? 0); }
     const best = Object.entries(byCoin).sort((x, y) => y[1] - x[1])[0];
     const who = [...workers(), ...['risk', 'vet'].filter((id) => freeFor(ctx, id))];        // not everybody: one lift for all
     const seats = [2.0, 4.0].flatMap((x) => [6.7, 7.6, 8.5, 9.4].map((y) => sp('', 0, x, y, x < 3 ? 'px' : 'nx', '', { pose: 'sit' })));
@@ -1020,9 +1021,9 @@ export function statuses(data: OfficeData, now: number): Record<string, Status> 
     alt: one('snr|mb|lst|bz|z7', bOn, data.binance, false, (t) => `${coin(t)}USDT`),
     big: one('btc', bOn, data.binance, false, (t) => `${coin(t)}USDT`),
     xau: one('v2|v1', mOn, data.mt5, wk, () => 'xau'),
-    nas: one('nas', mOn, data.mt5, wk, () => 'nas'),
+    nas: one('nas|ibs|n2|n1', mOn, data.mt5, wk, () => 'nas'),
     tg: !data.binance && !data.mt5 ? { label: 'BELUM AKTIF', color: '#8a8f98', sleep: false, tag: null }
-      : lastMsg ? { label: 'KIRIM PESAN', color: '#229ed9', sleep: false, tag: { text: `📨 ${coin(lastMsg.t) || (lastMsg.t.strategy === 'nas' ? 'NAS' : 'XAU')} ${lastMsg.t.result === 'open' ? 'BUKA' : (lastMsg.t.result ?? '').toUpperCase()}`, color: '#7cc8f0' } }
+      : lastMsg ? { label: 'KIRIM PESAN', color: '#229ed9', sleep: false, tag: { text: `📨 ${coin(lastMsg.t) || (isNasKey(lastMsg.t.strategy) ? 'NAS' : 'XAU')} ${lastMsg.t.result === 'open' ? 'BUKA' : (lastMsg.t.result ?? '').toUpperCase()}`, color: '#7cc8f0' } }
       : { label: 'MEMANTAU', color: '#58a6ff', sleep: false, tag: null },
     jaga: silent ? { label: 'ALARM', color: '#ff5a5f', sleep: false, tag: { text: '⚠ ada yang diam', color: '#ff6b6b' } } : { label: 'AMAN', color: '#2ee59d', sleep: false, tag: null },
     bos: { label: 'SIAGA', color: '#58a6ff', sleep: false, tag: null },
@@ -2861,8 +2862,8 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
   const moments = useMemo(() => {
     const coin = (t: JournalTrade) => (/Bot Binance ([0-9A-Z]+)/.exec(t.note ?? '')?.[1] ?? '').replace(/USDT$/, '');
     return data.trades.filter((t) => t.result === 'tp' && t.closedAt).map((t) => {
-      const pnl = Number(t.pnl ?? 0), name = t.strategy === 'v2' || t.strategy === 'v1' ? 'XAU' : t.strategy === 'nas' ? 'NAS' : coin(t) || 'TP';
-      const pid = ({ snr: 'alt', btc: 'big', mb: 'alt', lst: 'alt', z7: 'alt', bz: 'alt', v2: 'xau', v1: 'xau', nas: 'nas' } as Record<string, string>)[t.strategy] ?? 'alt';
+      const pnl = Number(t.pnl ?? 0), name = t.strategy === 'v2' || t.strategy === 'v1' ? 'XAU' : isNasKey(t.strategy) ? 'NAS' : coin(t) || 'TP';
+      const pid = ({ snr: 'alt', btc: 'big', mb: 'alt', lst: 'alt', z7: 'alt', bz: 'alt', v2: 'xau', v1: 'xau', nas: 'nas', ibs: 'nas', n2: 'nas', n1: 'nas' } as Record<string, string>)[t.strategy] ?? 'alt';
       const who = PEOPLE.find((q) => q.id === pid)?.name ?? '';
       return { id: `tp-${t.id}`, at: Number(t.closedAt), text: `TP ${name} ${pnl >= 0 ? '+' : '−'}$${Math.abs(pnl).toFixed(2)}`, who, side: String(t.side ?? ''), pid };
     }).sort((a, b) => b.at - a.at);
@@ -3432,7 +3433,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
       {card && card.id !== 'akun' ? (() => {
         const p = PEOPLE.find((q) => q.id === card.id); if (!p) return null;
         const s0 = st[card.id];
-        const strat = ({ alt: 'snr|mb|lst|bz|z7', big: 'btc', xau: 'v2|v1', nas: 'nas' } as Record<string, string>)[card.id];
+        const strat = ({ alt: 'snr|mb|lst|bz|z7', big: 'btc', xau: 'v2|v1', nas: 'nas|ibs|n2|n1' } as Record<string, string>)[card.id];
         const mine = strat ? data.trades.filter((t) => strat.split('|').includes(t.strategy)) : [];
         const day0 = new Date(now); day0.setHours(0, 0, 0, 0);
         const today = mine.filter((t) => t.result !== 'open' && (t.closedAt ?? 0) >= day0.getTime()).reduce((a, t) => a + Number(t.pnl ?? 0), 0);
@@ -3573,8 +3574,8 @@ export function openPositions(data: OfficeData): Pos[] {
   const coin = (t: JournalTrade) => (/Bot Binance ([0-9A-Z]+)/.exec(t.note ?? '')?.[1] ?? '').replace(/USDT$/, '');
   const who: Record<string, string> = { snr: 'Na', mb: 'Na', lst: 'Na', btc: 'Ni', v2: 'Nu', nas: 'Ne' };
   return data.trades.filter((t) => t.result === 'open').map((t) => {
-    const mt5 = t.strategy === 'v2' || t.strategy === 'v1' || t.strategy === 'nas', name = mt5 ? (t.strategy === 'nas' ? 'NAS' : 'XAU') : coin(t) || '—';
-    const live = mt5 ? data.mt5 : data.binance, key = mt5 ? (t.strategy === 'nas' ? 'nas' : 'xau') : `${coin(t)}USDT`;
+    const mt5 = isMt5Key(t.strategy), name = mt5 ? (isNasKey(t.strategy) ? 'NAS' : 'XAU') : coin(t) || '—';
+    const live = mt5 ? data.mt5 : data.binance, key = mt5 ? (isNasKey(t.strategy) ? 'nas' : 'xau') : `${coin(t)}USDT`;
     const v = live?.pos?.[key];
     return { name, side: t.side === 'BUY' ? 'BUY' : 'SELL', who: who[t.strategy] ?? '', pnl: Number.isFinite(v) ? Number(v) : null };
   });

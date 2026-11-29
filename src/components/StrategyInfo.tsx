@@ -5,7 +5,7 @@ import { RISK_STATS } from '@/lib/core/risk-stats';
  * Numbers come from the research of 9–15 Nov 2026 (1h Binance data Jul 2020 – Nov 2026). Not a promise: live results will differ. */
 interface Info {
   name: string; side: 'SELL' | 'BUY'; coins: string; rules: string[];
-  facts: Array<[string, string]>; years?: Array<[string, number]>; note: string;
+  facts: Array<[string, string]>; years?: Array<[string, number]>; note: string; rr?: string;
 }
 const bz = RISK_STATS.bz;
 const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -66,6 +66,31 @@ export const STRATEGY_INFO: Record<string, Info> = {
     facts: [['Win', '43%'], ['Trade/bulan', '±6'], ['Rata-rata', '+0,21R'], ['Per tahun', '±+15R'], ['Turun terdalam', '16R'], ['Tahun rugi', '0 (2018–26)']],
     note: 'Biaya USTEC Exness + swap, 2018–2026. Kuat saat Nasdaq naik maupun turun, lemah saat sideways.',
   },
+  // EA v1.08 Nasdaq dip-buys (research 29 Nov 2026 with Gravity): Exness costs + swap, 2018–Oct 2026, each method alone
+  ibs: {
+    name: 'NAS IBS', side: 'BUY', coins: 'Nasdaq (US100) · BUY saja', rr: 'RR 1:0,5',
+    rules: ['Hari New York (tutup 17:00 NY) ditutup dekat low: IBS = (close − low) / (high − low) ≤ 0,2', 'RSI 2 hari < 25', 'Masuk BUY 19:00 NY (1 jam setelah pasar buka lagi)',
+      'SL 1,5 × ATR14 D1 · TP 0,5 × risiko', 'Maks 1 posisi Nasdaq untuk semua metode NAS'],
+    facts: [['Win', '75%'], ['Trade/bulan', '±1,8'], ['Rata-rata', '+0,10R'], ['Per tahun', '±+2,2R'], ['Turun terdalam', '5R'], ['Tahun rugi', '1 (2022)']],
+    years: [['2018', 0.9], ['2019', 1.1], ['2020', 5.2], ['2021', 0.5], ['2022', -2.3], ['2023', 5.8], ['2024', 2.0], ['2025', 3.7], ['2026', 2.4]],
+    note: 'Beli Nasdaq setelah hari yang ditutup lemah. Sering menang kecil. Bersama v1 NAS (breakout) saling menutup: gabungan rasio untung/turun naik.',
+  },
+  n2: {
+    name: 'NAS N2', side: 'BUY', coins: 'Nasdaq (US100) · BUY saja', rr: 'RR 1:1',
+    rules: ['Candle H4 tutup jauh di bawah EMA20 H4: close < EMA20 − 2,2 × ATR14 H4', 'Tren besar naik: close D1 NY kemarin > EMA200 D1', 'Masuk BUY di open candle H4 berikutnya',
+      'SL 2,5 × ATR14 H4 · TP 1 × risiko', 'Maks 1 posisi Nasdaq untuk semua metode NAS'],
+    facts: [['Win', '58%'], ['Trade/bulan', '±1,9'], ['Rata-rata', '+0,12R'], ['Per tahun', '±+2,8R'], ['Turun terdalam', '7R'], ['Tahun rugi', '2 (2020, 2022)']],
+    years: [['2018', 2.6], ['2019', 5.0], ['2020', -1.5], ['2021', 8.9], ['2022', -5.2], ['2023', 5.9], ['2024', 3.8], ['2025', 0.1], ['2026', 5.4]],
+    note: 'Beli saat Nasdaq jatuh tajam di dalam tren naik. Lemah saat pasar turun panjang (2022).',
+  },
+  n1: {
+    name: 'NAS N1', side: 'BUY', coins: 'Nasdaq (US100) · BUY saja', rr: 'RR 1:1',
+    rules: ['Senin–Jumat, 13:00 → 16:00 NY Nasdaq turun ≥ 1,8 × ATR14 H1', 'Masuk BUY 16:00 NY (pasar saham AS tutup)', 'SL 1,2 × ATR14 D1 · TP 1 × risiko',
+      'Maks 1 posisi Nasdaq untuk semua metode NAS'],
+    facts: [['Win', '60%'], ['Trade/bulan', '±1,8'], ['Rata-rata', '+0,13R'], ['Per tahun', '±+2,9R'], ['Turun terdalam', '8R'], ['Tahun rugi', '2 (2018, 2026)']],
+    years: [['2018', -1.4], ['2019', 2.9], ['2020', 16.6], ['2021', 0.3], ['2022', 0.9], ['2023', 3.3], ['2024', 1.8], ['2025', 2.3], ['2026', -0.8]],
+    note: 'Beli setelah aksi jual sore hari. Edge paling tipis dari tiga metode baru; sebagian besar untung dari 2020.',
+  },
   z7: {
     name: 'Z7', side: 'SELL', coins: 'Semua koin likuid',
     rules: ['Volume 30 hari rata-rata ≥ $20 jt (semua koin USDT Binance)', 'Pasar sepi: ATR5 / ATR50 H4 candle sebelumnya ≤ 0,65',
@@ -96,14 +121,14 @@ export default function StrategyInfo({ k, live }: { k: string; live?: { win: num
       <div className="si-tags">
         <span className={`si-side ${s.coins.includes('BUY & SELL') ? 'b' : s.side === 'BUY' ? 'b' : 's'}`}>{s.coins.includes('BUY & SELL') ? 'BUY & SELL' : s.side}</span>
         <span className="si-coins">{s.coins.replace(' · BUY & SELL', '')}</span>
-        <span className="si-tf">RR 1:2</span>
+        <span className="si-tf">{s.rr ?? 'RR 1:2'}</span>
       </div>
       <div className="si-card">
         <p className="si-h">Aturan</p>
         <ol className="si-rules">{s.rules.map((r) => <li key={r}>{r}</li>)}</ol>
       </div>
       <div className="si-card">
-        <p className="si-h">Backtest <span>{k === 'v2' || k === 'v1' ? '2004–2026 · Exness' : k === 'nas' ? '2018–2026 · Exness' : '2020–2026 · biaya Binance'}</span></p>
+        <p className="si-h">Backtest <span>{k === 'v2' || k === 'v1' ? '2004–2026 · Exness' : ['nas', 'ibs', 'n2', 'n1'].includes(k) ? '2018–2026 · Exness' : '2020–2026 · biaya Binance'}</span></p>
         <div className="si-facts">{s.facts.map(([a, b]) => <span key={a}><span className="k">{a}</span><strong>{b}</strong></span>)}</div>
         {s.years ? (
           <div className="si-years" aria-label="Hasil per tahun">

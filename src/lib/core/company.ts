@@ -8,6 +8,7 @@
  * Pure functions only: the same numbers on the server (Telegram) and in the browser (office). */
 import { tzOffsetMinutes, zonedWallTimeToUtc } from './time';
 import type { JournalTrade } from './journal';
+import { isMt5Key } from './markets';
 
 export type CostKind = 'monthly' | 'once' | 'install';
 export interface Cost { id: string; name: string; idr: number; kind: CostKind; months: number; day: number; start: string; end: string | null; created: number }
@@ -99,7 +100,7 @@ export interface CompanyInput {
   binance?: { wallet: number } | null; mt5?: { wallet: number } | null;
   settings: CompanySettings; fx: Fx | null; books?: Record<string, MonthBook>; now: number; tz: string;
 }
-const isMt5 = (t: JournalTrade) => t.strategy === 'v2' || t.strategy === 'v1' || t.strategy === 'nas';
+const isMt5 = (t: JournalTrade) => isMt5Key(t.strategy);
 export const wdFeeOf = (s: CompanySettings, w: number) => (w > 0 ? s.wdFee.fixed + (s.wdFee.pct / 100) * w : 0);
 
 /** the raw numbers of one month (also what gets stored when the month's books are closed) */

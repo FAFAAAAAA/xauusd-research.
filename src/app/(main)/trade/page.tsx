@@ -4,7 +4,7 @@ import { call, fmt, px, usePeek } from '@/components/client';
 import { ErrorBox, Flash, Loading, PageHead, SecHead, Seg, Sheet, Spinner, toast } from '@/components/Status';
 import Link from 'next/link';
 import { MarketSwitch, useMarket } from '@/components/MarketSwitch';
-import { JOURNAL_KEYS, RETIRED, marketOfJournal } from '@/lib/core/markets';
+import { JOURNAL_KEYS, RETIRED, isMt5Key, isNasKey, marketOfJournal } from '@/lib/core/markets';
 import { driftReport, liveSignalFrom, lotFor, type JournalTrade, type JournalStats } from '@/lib/core/journal';
 import TradeDashboard, { type CashFlow } from '@/components/TradeDashboard';
 import LiveTradeChart from '@/components/LiveTradeChart';
@@ -23,6 +23,9 @@ const num = (s: string) => (s.trim() === '' ? NaN : Number(s.replace(',', '.')))
 const BT: Record<string, { win: number; perMonth: number; label: string }> = {
   v2: { win: 0.342, perMonth: 5.0, label: 'v1 XAU' },   // + ±15% impas (BE)
   nas: { win: 0.431, perMonth: 5.6, label: 'v1 NAS' },
+  ibs: { win: 0.75, perMonth: 1.8, label: 'NAS IBS' },   // EA v1.08 dip-buys, Exness costs + swap, 2018–Oct 2026 (research 29 Nov 2026)
+  n2: { win: 0.582, perMonth: 1.9, label: 'NAS N2' },
+  n1: { win: 0.597, perMonth: 1.8, label: 'NAS N1' },
   v1: { win: 0.466, perMonth: 2.5, label: 'v1 Level' },  // Level BUY only (EA v1.06+, SELL off), Exness costs + swap, 2018–Oct 2026 (research 22 Nov 2026)
   btc: { win: 0.456, perMonth: 4.3, label: 'BIG' },  // bot BIG part: 6 largest coins, strong break + BTC > EMA200 H4, max 3 open (research 21 Nov 2026), Binance costs
   mb: { win: 0.431, perMonth: 3.1, label: 'MACD' },
@@ -32,7 +35,7 @@ const BT: Record<string, { win: number; perMonth: number; label: string }> = {
   z7: { win: 0.408, perMonth: 7.9, label: 'Z7' },  // compression breakdown SELL, every liquid coin, max 3 open, 448 coins incl. delisted (research 28 Nov 2026)
   bz: { win: 0.393, perMonth: 16.5, label: 'BZ' },  // Bollinger squeeze SELL, every liquid coin, max 2 open (research 15 Nov 2026)
 };
-const NAME: Record<string, string> = { v2: 'v1 XAU', nas: 'v1 NAS', btc: 'BIG', alt: 'v2 ALT (lama)', snr: 'ALT', mb: 'MACD', lst: 'LISTING', z7: 'Z7', bz: 'BZ', v1: 'v1 Level', v3: 'v3 BOS (lama)', lain: 'lain', all: 'Semua' };
+const NAME: Record<string, string> = { v2: 'v1 XAU', nas: 'v1 NAS', ibs: 'NAS IBS', n2: 'NAS N2', n1: 'NAS N1', btc: 'BIG', alt: 'v2 ALT (lama)', snr: 'ALT', mb: 'MACD', lst: 'LISTING', z7: 'Z7', bz: 'BZ', v1: 'v1 Level', v3: 'v3 BOS (lama)', lain: 'lain', all: 'Semua' };
 interface Draft { strategy: string; side: 'BUY' | 'SELL'; entry: string; sl: string; tp: string; lot: string; note: string }
 const EMPTY: Draft = { strategy: 'v2', side: 'BUY', entry: '', sl: '', tp: '', lot: '', note: '' };
 // coin of a bot trade: the note is "Bot Binance SANDUSDT …"
@@ -205,7 +208,7 @@ export default function TradePage() {
     const mp = market === 'crypto' ? mark[`${coinOf(t)}USDT`] : undefined;
     if (mp && Number(t.lot) > 0 && Number(t.entry) > 0) return (t.side === 'BUY' ? 1 : -1) * (mp - Number(t.entry)) * Number(t.lot);
     const live = market === 'crypto' ? j.binance : j.mt5, pos = live?.pos;
-    const key = market === 'crypto' ? `${coinOf(t)}USDT` : t.strategy === 'nas' ? 'nas' : 'xau';
+    const key = market === 'crypto' ? `${coinOf(t)}USDT` : isNasKey(t.strategy) ? 'nas' : 'xau';
     if (pos && key in pos) return pos[key];
     // older bot / EA without per-position values: with a single open position the account total is that position
     return openT.length === 1 && live && Number.isFinite(live.upnl) ? live.upnl : null;
@@ -388,11 +391,11 @@ export default function TradePage() {
                   // what this trade makes or loses at its stop and at its target (fees not included), for open AND closed trades.
                   // $ per price unit: a closed trade's own result; otherwise the latest closed MT5 trade of the same market
                   // (so cent accounts are right), else the contract size (gold 100 oz, Nasdaq 1, crypto = coins).
-                  const dir = detail.side === 'BUY' ? 1 : -1, mt5 = ['v1', 'v2', 'nas'].includes(detail.strategy);
+                  const dir = detail.side === 'BUY' ? 1 : -1, mt5 = isMt5Key(detail.strategy);
                   const perUnit = (t: JournalTrade) => { const m = (Number(t.exit) - t.entry) * dir_(t); return t.result !== 'open' && t.pnl != null && t.lot > 0 && Math.abs(m) > 1e-9 ? Number(t.pnl) / m / t.lot : null; };
                   const own = perUnit(detail);
-                  const fam = (t: JournalTrade) => (t.strategy === 'nas' ? 'nas' : 'xau');
-                  const ref = !mt5 || own != null ? null : j.trades.filter((t: JournalTrade) => ['v1', 'v2', 'nas'].includes(t.strategy) && fam(t) === fam(detail) && perUnit(t) != null)
+                  const fam = (t: JournalTrade) => (isNasKey(t.strategy) ? 'nas' : 'xau');
+                  const ref = !mt5 || own != null ? null : j.trades.filter((t: JournalTrade) => isMt5Key(t.strategy) && fam(t) === fam(detail) && perUnit(t) != null)
                     .sort((a: JournalTrade, b: JournalTrade) => (b.closedAt ?? 0) - (a.closedAt ?? 0))[0];
                   const k = own ?? (ref ? perUnit(ref) : null) ?? (detail.strategy === 'v2' || detail.strategy === 'v1' ? 100 : 1);
                   const at = (p: number) => (p - detail.entry) * dir * detail.lot * k;

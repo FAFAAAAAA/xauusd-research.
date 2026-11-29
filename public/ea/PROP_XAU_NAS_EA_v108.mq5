@@ -2,11 +2,20 @@
 //| PROP_XAU_NAS_EA.mq5 — v1 XAU + v1 NAS dalam SATU EA, dengan       |
 //| penjaga aturan prop firm (FundingPips 2 Step Standard dsb.).       |
 //|                                                                    |
-//| v1.08 (29 Nov 2026): HANYA menambah kiriman harga live ke website  |
-//|   (InpPriceFeed): harga bid/ask + candle M1 terbaru emas & Nasdaq   |
-//|   tiap InpFeedSec detik, candle M15/H1/H4/D1 bergiliran tiap 30 s,  |
-//|   plus saldo & floating. Untuk chart dan floating real-time di      |
-//|   website. Aturan trading SAMA PERSIS dengan v1.07.                 |
+//| v1.08 (29 Nov 2026):                                               |
+//|  1) Kiriman harga live ke website (InpPriceFeed): bid/ask + candle |
+//|     M1 emas & Nasdaq tiap InpFeedSec detik, candle M15/H1/H4/D1     |
+//|     bergiliran tiap 30 s, plus saldo & floating per metode.         |
+//|  2) Tiga metode BUY Nasdaq baru (riset 29 Nov 2026, Claude+Gravity):|
+//|     NAS IBS: hari NY (tutup 17:00 NY) IBS<=0,2 & RSI2<25 -> BUY     |
+//|       19:00 NY, SL 1,5 ATR14 D1, TP 0,5R                            |
+//|     NAS N2 : H4 (UTC) close < EMA20 - 2,2 ATR14 H4 & close D1 NY    |
+//|       kemarin > EMA200 D1 -> BUY, SL 2,5 ATR14 H4, TP 1R            |
+//|     NAS N1 : 13:00-16:00 NY turun >= 1,8 ATR14 H1 -> BUY 16:00 NY,  |
+//|       SL 1,2 ATR14 D1 (hari NY), TP 1R                              |
+//|     MAKS 1 POSISI NASDAQ untuk SEMUA metode NAS (v1 NAS juga).      |
+//|     Gabungan 2018-Okt 2026: rasio untung/turun 1,34 -> 1,74.        |
+//|  v1 XAU, v1 Level dan v1 NAS: aturan SAMA dengan v1.07.             |
 //| v1.07 (22 Nov 2026): akun CENT (saldo USC) dilaporkan ke website dalam  |
 //|   dolar (dibagi 100); simbol Nasdaq yang tidak ada di akun tidak lagi   |
 //|   menghentikan EA (v1 NAS dimatikan otomatis); rem rugi total tersimpan |
@@ -63,6 +72,9 @@ input string InpXauSymbol    = "XAUUSD";   // Nama simbol emas di broker ini
 input bool   InpUseLvl       = true;       // Jalankan v1 Level (emas, simbol sama dengan v1 XAU)
 input bool   InpLvlSell      = false;      // v1 Level: ikut SELL? (v1.06: MATI — Level SELL emas rugi di riset 2005-26)
 input bool   InpUseNas       = true;       // Jalankan v1 NAS (Nasdaq)
+input bool   InpUseNasIbs    = true;       // v1.08: NAS IBS (BUY 19:00 NY setelah hari NY tutup lemah, TP 0,5R)
+input bool   InpUseNasN2     = true;       // v1.08: NAS N2 (BUY saat H4 jatuh jauh di bawah EMA20, tren D1 naik, TP 1R)
+input bool   InpUseNasN1     = true;       // v1.08: NAS N1 (BUY 16:00 NY setelah jatuh tajam 13-16 NY, TP 1R)
 input string InpNasSymbol    = "NDX100";   // Nama simbol Nasdaq di broker ini (FundingPips: NDX100, Exness: USTEC)
 input double InpRiskPercent  = 0.75;       // Risiko per trade (% dari ukuran akun). Saran: challenge 0,5-0,75, funded 0,4
 input bool   InpRiskFromBalance = false;   // true = risiko % dari SALDO saat ini (bunga berbunga); false = % dari InpAccountSize (dolar tetap). Batas rugi tetap dari InpAccountSize
@@ -85,6 +97,9 @@ input double InpNasMaxSpread = 4.0;        // Nasdaq: lewati entry jika spread (
 input long   InpXauMagic     = 20261102;   // Magic v1 XAU (sama dengan EA lama → jurnal v1 XAU)
 input long   InpNasMagic     = 20261107;   // Magic v1 NAS (sama dengan EA lama → jurnal v1 NAS)
 input long   InpLvlMagic     = 20261115;   // Magic v1 Level (jurnal v1 Level)
+input long   InpIbsMagic     = 20261130;   // v1.08: magic NAS IBS
+input long   InpN2Magic      = 20261131;   // v1.08: magic NAS N2
+input long   InpN1Magic      = 20261132;   // v1.08: magic NAS N1
 input int    InpXauSlippagePts = 30;       // Slippage maksimum emas (points)
 input int    InpNasSlippagePts = 300;      // Slippage maksimum Nasdaq (points)
 input bool   InpPriceFeed    = true;       // v1.08: kirim harga live (bid/ask + candle) ke website untuk chart & floating real-time
@@ -114,7 +129,7 @@ const int    H4_WIN  = 1000;
 const int    D1_WIN  = 1000;
 const int    ATR_WIN = 400;
 
-CTrade tradeX, tradeN, tradeL;
+CTrade tradeX, tradeN, tradeL, tradeI, tradeN2, tradeN1;
 string XS, NS;
 bool   gUseNas = true;                       // v1.07: v1 NAS off automatically when the Nasdaq symbol is missing (e.g. cent account)
 double gMoneyDiv = 1.0;                       // v1.07: 100 on a cent account (balance in USC) -> website gets dollars
@@ -278,7 +293,18 @@ bool   PropOn() { return InpAccountSize > 0; }
 string PGv(string name) { return StringFormat("PROP_%I64d_%s", AccountInfoInteger(ACCOUNT_LOGIN), name); }
 int    ServerDay() { return (int)((long)TimeTradeServer() / 86400); }
 
-bool IsOurs(long magic) { return magic == InpXauMagic || magic == InpNasMagic || magic == InpLvlMagic; }
+bool IsNasMagic(long magic) { return magic == InpNasMagic || magic == InpIbsMagic || magic == InpN2Magic || magic == InpN1Magic; }
+bool IsOurs(long magic) { return magic == InpXauMagic || magic == InpLvlMagic || IsNasMagic(magic); }
+//--- v1.08: at most ONE Nasdaq position for all NAS methods together (as in the backtest)
+bool NasOpen()
+{
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong tk = PositionGetTicket(i);
+      if(tk != 0 && IsNasMagic(PositionGetInteger(POSITION_MAGIC)) && PositionGetString(POSITION_SYMBOL) == NS) return true;
+   }
+   return false;
+}
 
 void CloseOurs(string why)
 {
@@ -288,7 +314,7 @@ void CloseOurs(string why)
       if(tk == 0 || !IsOurs(PositionGetInteger(POSITION_MAGIC))) continue;
       string sym = PositionGetString(POSITION_SYMBOL);
       CTrade t; t.SetExpertMagicNumber((ulong)PositionGetInteger(POSITION_MAGIC)); t.SetTypeFillingBySymbol(sym);
-      t.SetDeviationInPoints(PositionGetInteger(POSITION_MAGIC) == InpNasMagic ? InpNasSlippagePts : InpXauSlippagePts);
+      t.SetDeviationInPoints(IsNasMagic(PositionGetInteger(POSITION_MAGIC)) ? InpNasSlippagePts : InpXauSlippagePts);
       if(!t.PositionClose(tk)) PrintFormat("Gagal menutup posisi %I64u (%s): %d %s — TUTUP MANUAL!", tk, why, t.ResultRetcode(), t.ResultRetcodeDescription());
    }
 }
@@ -414,28 +440,28 @@ bool NewsNear(string &what)
 }
 
 //--- shared entry: spread check, risk (with prop room and margin), SL/TP, send
-void OpenTrade(CTrade &t, string sym, int s, double sl, double maxSpread, string comment)
+int OpenTrade(CTrade &t, string sym, int s, double sl, double maxSpread, string comment, double rr = RR)
 {
    string news = "";
-   if(NewsNear(news)) { PrintFormat("%s: lewati, berita USD berdampak tinggi dalam %d menit (%s).", comment, InpNewsMinutes, news); return; }
-   if(WeekendBlock()) { PrintFormat("%s: lewati, akhir pekan (InpFridayCloseUtc).", comment); return; }
+   if(NewsNear(news)) { PrintFormat("%s: lewati, berita USD berdampak tinggi dalam %d menit (%s).", comment, InpNewsMinutes, news); return 0; }
+   if(WeekendBlock()) { PrintFormat("%s: lewati, akhir pekan (InpFridayCloseUtc).", comment); return 0; }
    double ask = SymbolInfoDouble(sym, SYMBOL_ASK), bid = SymbolInfoDouble(sym, SYMBOL_BID);
-   if(ask - bid > maxSpread) { PrintFormat("%s: lewati, spread %.2f > %.2f", comment, ask - bid, maxSpread); return; }
+   if(ask - bid > maxSpread) { PrintFormat("%s: spread %.2f > %.2f", comment, ask - bid, maxSpread); return -1; }
    double price = s > 0 ? ask : bid;
    double dist = s * (price - sl);
-   if(dist <= 0) { PrintFormat("%s: lewati, harga sudah melewati SL.", comment); return; }
-   double tp = price + s * RR * dist;
+   if(dist <= 0) { PrintFormat("%s: lewati, harga sudah melewati SL.", comment); return 0; }
+   double tp = price + s * rr * dist;
    double base = (PropOn() && !InpRiskFromBalance) ? InpAccountSize : (InpRiskFromBalance ? AccountInfoDouble(ACCOUNT_BALANCE) : AccountInfoDouble(ACCOUNT_EQUITY));
    double risk = base * InpRiskPercent / 100.0;
    double room = PropRoom();
    if(room < risk)
    {
-      if(room <= 0) { PrintFormat("%s: lewati, tidak ada ruang risiko (penjaga prop firm).", comment); return; }
+      if(room <= 0) { PrintFormat("%s: lewati, tidak ada ruang risiko (penjaga prop firm).", comment); return 0; }
       PrintFormat("%s: risiko dikecilkan %.2f → %.2f supaya rugi terburuk tidak melewati batas prop firm.", comment, risk, room);
       risk = room;
    }
    double lot = LotFor(sym, risk, dist);
-   if(lot <= 0) { PrintFormat("%s: lewati, lot di bawah minimum broker (%.2f) untuk risiko %.2f dan jarak SL %.2f.", comment, SymbolInfoDouble(sym, SYMBOL_VOLUME_MIN), risk, dist); return; }
+   if(lot <= 0) { PrintFormat("%s: lewati, lot di bawah minimum broker (%.2f) untuk risiko %.2f dan jarak SL %.2f.", comment, SymbolInfoDouble(sym, SYMBOL_VOLUME_MIN), risk, dist); return 0; }
    // margin: shrink the lot if free margin is not enough (low prop-firm leverage)
    double mg = 0;
    if(OrderCalcMargin(s > 0 ? ORDER_TYPE_BUY : ORDER_TYPE_SELL, sym, lot, price, mg) && mg > 0)
@@ -445,7 +471,7 @@ void OpenTrade(CTrade &t, string sym, int s, double sl, double maxSpread, string
       {
          double step = SymbolInfoDouble(sym, SYMBOL_VOLUME_STEP);
          double l2 = MathFloor(lot * free / mg / step + 1e-9) * step;
-         if(l2 < SymbolInfoDouble(sym, SYMBOL_VOLUME_MIN)) { PrintFormat("%s: lewati, margin tidak cukup (butuh %.2f, bebas %.2f).", comment, mg, free / 0.9); return; }
+         if(l2 < SymbolInfoDouble(sym, SYMBOL_VOLUME_MIN)) { PrintFormat("%s: lewati, margin tidak cukup (butuh %.2f, bebas %.2f).", comment, mg, free / 0.9); return 0; }
          PrintFormat("%s: lot dikecilkan %.2f → %.2f karena margin (leverage) tidak cukup.", comment, lot, l2);
          lot = l2;
       }
@@ -453,7 +479,8 @@ void OpenTrade(CTrade &t, string sym, int s, double sl, double maxSpread, string
    int dg = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
    bool ok = s > 0 ? t.Buy(lot, sym, 0, NormalizeDouble(sl, dg), NormalizeDouble(tp, dg), comment)
                    : t.Sell(lot, sym, 0, NormalizeDouble(sl, dg), NormalizeDouble(tp, dg), comment);
-   if(!ok) PrintFormat("%s: order gagal: %d %s", comment, t.ResultRetcode(), t.ResultRetcodeDescription());
+   if(!ok) { PrintFormat("%s: order gagal: %d %s", comment, t.ResultRetcode(), t.ResultRetcodeDescription()); return 0; }
+   return 1;
 }
 
 //====================================================================
@@ -800,7 +827,130 @@ void NasCheck()
    PrintFormat("Sinyal v1 NAS %s: close %.2f menembus %s 20 candle (%.2f), lanjutan %d jam, SL %.2f (ATR D1 %.2f), jam NY %.0f",
                side, h1[k].close, s > 0 ? "high" : "low", s > 0 ? hh : ll, gap, sl, atrNow, MathFloor(nyh));
    if(!InpTrade) return;
+   if(NasOpen()) { Print("v1 NAS: lewati, sudah ada posisi Nasdaq (maks 1 posisi NAS untuk semua metode)."); return; }
    OpenTrade(tradeN, NS, s, sl, InpNasMaxSpread, "v1 NAS");
+}
+
+//====================================================================
+// v1.08: NAS IBS / N2 / N1 (BUY only). Backtest 2013-Okt 2026 + gabungan 2018-Okt 2026 (fxlab/grav8-9.py, lab5.py)
+//====================================================================
+//--- the NY trading day of a UTC time: the day runs 17:00 NY -> 17:00 NY (key = day number)
+long NyKey(long utc) { long ny = utc - 5 * 3600; if(UsDst((datetime)ny)) ny += 3600; return (long)MathFloor((ny + 7 * 3600) / 86400.0); }
+int  NyWeekday(long utc) { long ny = utc - 5 * 3600; if(UsDst((datetime)ny)) ny += 3600; MqlDateTime d; TimeToStruct((datetime)ny, d); return d.day_of_week; }
+//--- completed NY-day candles from H1 (days with fewer than 6 hours are dropped, like the backtest's short stubs)
+int BuildNyD1(const MqlRates &h1[], int n, int off, long nowUtc, Bar &out[])
+{
+   ArrayResize(out, 0, 6000);
+   int k = -1, cnt = 0; long cur = -999999;
+   for(int i = 0; i < n; i++)
+   {
+      long t = (long)h1[i].time - off;
+      if(t + 3600 > nowUtc) break;
+      long key = NyKey(t);
+      if(key != cur)
+      {
+         if(k >= 0 && cnt < 6) k--;                                     // drop the previous short stub
+         cur = key; k++; cnt = 0; ArrayResize(out, k + 1, 6000);
+         out[k].t = (datetime)(key * 86400); out[k].o = h1[i].open; out[k].h = h1[i].high; out[k].l = h1[i].low; out[k].c = h1[i].close;
+      }
+      else { out[k].h = MathMax(out[k].h, h1[i].high); out[k].l = MathMin(out[k].l, h1[i].low); out[k].c = h1[i].close; }
+      cnt++;
+   }
+   if(k >= 0 && (cur == NyKey(nowUtc) || cnt < 6)) k--;               // the day still running is not a candle yet
+   ArrayResize(out, k + 1);
+   return k + 1;
+}
+//--- RSI (Wilder, like pandas ewm(alpha=1/n)) of the last candle
+double RsiLast(const Bar &a[], int n, int len, int win)
+{
+   int s = MathMax(1, n - win); double up = -1, dn = -1, al = 1.0 / len;
+   for(int i = s; i < n; i++)
+   {
+      double d = a[i].c - a[i - 1].c, u = MathMax(d, 0.0), w = MathMax(-d, 0.0);
+      if(up < 0) { up = u; dn = w; } else { up = al * u + (1 - al) * up; dn = al * w + (1 - al) * dn; }
+   }
+   if(dn <= 0) return 100; return 100 - 100 / (1 + up / dn);
+}
+string NxGv(string kind, long key) { return StringFormat("NASx_%I64d_%s_%I64d", InpIbsMagic, kind, key); }
+datetime gNxWait = 0;                                                  // spread retry: wait 30 s between tries
+//--- shared: one NAS position at most; spread too wide -> try again within the window
+bool NasTry(CTrade &t, double sl, string comment, double rr)
+{
+   if(NasOpen()) { PrintFormat("%s: lewati, sudah ada posisi Nasdaq (maks 1 posisi NAS).", comment); return true; }
+   if(!InpTrade) { PrintFormat("%s: sinyal (InpTrade = false, tidak pasang order).", comment); return true; }
+   int r = OpenTrade(t, NS, 1, sl, InpNasMaxSpread, comment, rr);
+   if(r == -1) { gNxWait = TimeCurrent() + 30; PrintFormat("%s: spread masih lebar, dicoba lagi tiap 30 detik sampai menit ke-10 (lewat itu sinyal dilewati).", comment); return false; }
+   return true;
+}
+//--- NAS IBS: at 19:00-19:10 NY (1 h after the 18:00 reopen), the NY day that just closed: IBS <= 0.2 and RSI2 < 25 -> BUY
+void IbsCheck()
+{
+   if(!gUseNas || !InpUseNasIbs) return;
+   int off = UtcOffset(); long nowUtc = (long)TimeTradeServer() - off;
+   double nyh = NyHour(nowUtc); if(nyh < 19.0 || nyh >= 19.0 + 10.0 / 60 || TimeCurrent() < gNxWait) return;
+   int wd = NyWeekday(nowUtc); if(wd == 5 || wd == 6) return;          // Friday / Saturday evening: market closed
+   string gv = NxGv("ibs", NyKey(nowUtc)); if(GlobalVariableCheck(gv)) return;
+   MqlRates h1[]; ArraySetAsSeries(h1, false);
+   int nh = CopyRates(NS, PERIOD_H1, 0, 26000, h1); if(nh < 5000) return;
+   Bar d[]; int nd = BuildNyD1(h1, nh, off, nowUtc, d); if(nd < 220) return;
+   GlobalVariableSet(gv, 1);
+   Bar x = d[nd - 1]; if(x.h <= x.l) return;
+   double ibs = (x.c - x.l) / (x.h - x.l), r2 = RsiLast(d, nd, 2, 400), a = AtrLast(d, nd, 14, ATR_WIN);
+   if(!(ibs <= 0.2 && r2 < 25.0 && a > 0)) return;
+   double sl = SymbolInfoDouble(NS, SYMBOL_ASK) - 1.5 * a;
+   PrintFormat("Sinyal NAS IBS BUY: IBS %.2f, RSI2 %.1f, SL %.2f (1,5 x ATR D1 %.2f), TP 0,5R", ibs, r2, sl, a);
+   if(!NasTry(tradeI, sl, "NAS IBS", 0.5)) GlobalVariableDel(gv);
+}
+//--- NAS N1: at 16:00-16:10 NY, the 13:00-16:00 NY move <= -1.8 x ATR14(H1, up to 15:00) -> BUY, SL 1.2 x ATR14 (NY day)
+void N1Check()
+{
+   if(!gUseNas || !InpUseNasN1) return;
+   int off = UtcOffset(); long nowUtc = (long)TimeTradeServer() - off;
+   double nyh = NyHour(nowUtc); if(nyh < 16.0 || nyh >= 16.0 + 10.0 / 60 || TimeCurrent() < gNxWait) return;
+   int wd = NyWeekday(nowUtc); if(wd == 0 || wd == 6) return;
+   string gv = NxGv("n1", NyKey(nowUtc)); if(GlobalVariableCheck(gv)) return;
+   MqlRates h1[]; ArraySetAsSeries(h1, false);
+   int nh = CopyRates(NS, PERIOD_H1, 0, 26000, h1); if(nh < 5000) return;
+   int k = nh - 1; while(k > 0 && (long)h1[k].time - off + 3600 > nowUtc) k--;      // last CLOSED H1 bar
+   long ck = (long)h1[k].time - off;
+   if(MathAbs(NyHour(ck) - 15.0) > 0.01 || k < 420) return;                           // it must be the 15:00-16:00 NY bar
+   GlobalVariableSet(gv, 1);
+   double e = -1;                                                                    // ATR14 (Wilder) of H1 up to the bar before
+   for(int i = MathMax(1, k - 400); i < k; i++) { double pc = h1[i - 1].close, tr = MathMax(h1[i].high - h1[i].low, MathMax(MathAbs(h1[i].high - pc), MathAbs(h1[i].low - pc))); e = e < 0 ? tr : e + (tr - e) / 14.0; }
+   if(e <= 0) return;
+   if(MathAbs(NyHour((long)h1[k - 2].time - off) - 13.0) > 0.01) return;             // 13:00 NY bar missing (gap)
+   double drop = (h1[k].close - h1[k - 2].open) / e;
+   if(drop > -1.8) return;
+   Bar d[]; int nd = BuildNyD1(h1, nh, off, nowUtc, d); if(nd < 220) return;
+   double a = AtrLast(d, nd, 14, ATR_WIN); if(a <= 0) return;
+   double sl = SymbolInfoDouble(NS, SYMBOL_ASK) - 1.2 * a;
+   PrintFormat("Sinyal NAS N1 BUY: 13-16 NY %.2f x ATR H1, SL %.2f (1,2 x ATR D1 %.2f), TP 1R", drop, sl, a);
+   if(!NasTry(tradeN1, sl, "NAS N1", 1.0)) GlobalVariableDel(gv);
+}
+//--- NAS N2: at each UTC H4 close: close < EMA20(H4) - 2.2 x ATR14(H4) and yesterday's NY-day close > EMA200(D1) -> BUY, SL 2.5 x ATR14(H4)
+datetime gn2_last = 0;
+void N2Check()
+{
+   if(!gUseNas || !InpUseNasN2) return;
+   datetime bar = iTime(NS, PERIOD_H1, 0);
+   if(bar == 0 || bar == gn2_last) return;
+   int off = UtcOffset(); long openUtc = (long)bar - off;
+   if(openUtc % 14400 != 0) { gn2_last = bar; return; }                // only when a UTC H4 candle has just closed
+   MqlRates h1[]; ArraySetAsSeries(h1, false);
+   int nh = CopyRates(NS, PERIOD_H1, 0, 26000, h1); if(nh < 5000) return;
+   gn2_last = bar;
+   string gv = NxGv("n2", openUtc); if(GlobalVariableCheck(gv)) return;
+   Bar h4[]; int n4 = BuildUtc(h1, nh, off, 14400, (datetime)openUtc, h4); if(n4 < 260) return;
+   if((long)h4[n4 - 1].t + 14400 != openUtc) return;                    // the H4 candle that just closed must be complete
+   double e20 = EmaLast(h4, n4, 20, H4_WIN), a4 = AtrLast(h4, n4, 14, ATR_WIN), c = h4[n4 - 1].c;
+   if(!(a4 > 0 && c < e20 - 2.2 * a4)) return;
+   Bar d[]; int nd = BuildNyD1(h1, nh, off, openUtc, d); if(nd < 220) return;
+   double d200 = EmaLast(d, nd, 200, D1_WIN);
+   if(!(d[nd - 1].c > d200)) { PrintFormat("NAS N2: lewati, D1 NY di bawah EMA200 (%.2f < %.2f).", d[nd - 1].c, d200); return; }
+   GlobalVariableSet(gv, 1);
+   double sl = SymbolInfoDouble(NS, SYMBOL_ASK) - 2.5 * a4;
+   PrintFormat("Sinyal NAS N2 BUY: close H4 %.2f < EMA20 %.2f - 2,2 x ATR %.2f, SL %.2f, TP 1R", c, e20, a4, sl);
+   NasTry(tradeN2, sl, "NAS N2", 1.0);                              // H4: no retry window (the backtest enters at the H4 open)
 }
 
 //====================================================================
@@ -818,8 +968,9 @@ void Status()
 {
    if(MQLInfoInteger(MQL_TESTER)) return;
    double eq = AccountInfoDouble(ACCOUNT_EQUITY);
-   string s = StringFormat("PROP EA v1.08 | risiko %.2f%% | v1 XAU %s · v1 Level %s (%s) | v1 NAS %s (%s)\n", InpRiskPercent,
-                           InpUseXau ? "ON" : "off", InpUseLvl ? (InpLvlSell ? "ON" : "BUY saja") : "off", XS, gUseNas ? "ON" : "off", NS);
+   string s = StringFormat("PROP EA v1.08 | risiko %.2f%% | v1 XAU %s · v1 Level %s (%s) | v1 NAS %s · IBS %s · N2 %s · N1 %s (%s, maks 1 posisi)\n", InpRiskPercent,
+                           InpUseXau ? "ON" : "off", InpUseLvl ? (InpLvlSell ? "ON" : "BUY saja") : "off", XS, gUseNas ? "ON" : "off",
+                           gUseNas && InpUseNasIbs ? "ON" : "off", gUseNas && InpUseNasN2 ? "ON" : "off", gUseNas && InpUseNasN1 ? "ON" : "off", NS);
    if(PropOn())
    {
       double tot = (eq - InpAccountSize) / InpAccountSize * 100.0, day = (eq - gDayRef) / InpAccountSize * 100.0;
@@ -856,7 +1007,7 @@ void PushBalance()
       if(tk == 0) continue;
       long mg = PositionGetInteger(POSITION_MAGIC);
       double v = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
-      if(mg == InpXauMagic || mg == InpLvlMagic) px += v; else if(mg == InpNasMagic) pn += v;
+      if(mg == InpXauMagic || mg == InpLvlMagic) px += v; else if(IsNasMagic(mg)) pn += v;
    }
    Report(StringFormat("{\"key\":\"%s\",\"event\":\"balance\",\"source\":\"mt5\",\"wallet\":%.2f,\"upnl\":%.2f,\"pos\":{\"xau\":%.2f,\"nas\":%.2f}}", InpEaKey, bal / gMoneyDiv, (eq - bal) / gMoneyDiv, px / gMoneyDiv, pn / gMoneyDiv));
    PushCashflow();
@@ -922,7 +1073,7 @@ void PushQuotes()
       if(tk == 0) continue;
       long mg = PositionGetInteger(POSITION_MAGIC);
       double v = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
-      if(mg == InpXauMagic || mg == InpLvlMagic) px += v; else if(mg == InpNasMagic) pn += v;
+      if(mg == InpXauMagic || mg == InpLvlMagic) px += v; else if(IsNasMagic(mg)) pn += v;
    }
    Report(StringFormat("{\"key\":\"%s\",\"event\":\"quotes\",\"wallet\":%.2f,\"upnl\":%.2f,\"pos\":{\"xau\":%.2f,\"nas\":%.2f},\"q\":{%s}}", InpEaKey, bal / gMoneyDiv, (eq - bal) / gMoneyDiv, px / gMoneyDiv, pn / gMoneyDiv, q));
 }
@@ -949,7 +1100,7 @@ void Run()
    if(InpUseXau && InpTrade) XauBreakeven();
    if(InpUseXau) XauCheck();
    if(InpUseLvl) LvlCheck();
-   if(gUseNas) NasCheck();
+   if(gUseNas) { NasCheck(); IbsCheck(); N2Check(); N1Check(); }
    Status();
    PushQuotes();   // v1.08: after the trading checks, so a slow website never delays an order
    PushBars();
@@ -969,9 +1120,25 @@ int OnInit()
    tradeX.SetExpertMagicNumber(InpXauMagic); tradeX.SetDeviationInPoints(InpXauSlippagePts);
    tradeN.SetExpertMagicNumber(InpNasMagic); tradeN.SetDeviationInPoints(InpNasSlippagePts);
    tradeL.SetExpertMagicNumber(InpLvlMagic); tradeL.SetDeviationInPoints(InpXauSlippagePts);
+   tradeI.SetExpertMagicNumber(InpIbsMagic); tradeI.SetDeviationInPoints(InpNasSlippagePts);
+   tradeN2.SetExpertMagicNumber(InpN2Magic); tradeN2.SetDeviationInPoints(InpNasSlippagePts);
+   tradeN1.SetExpertMagicNumber(InpN1Magic); tradeN1.SetDeviationInPoints(InpNasSlippagePts);
    if(InpUseXau) tradeX.SetTypeFillingBySymbol(XS);
    if(InpUseLvl) tradeL.SetTypeFillingBySymbol(XS);
-   if(gUseNas) tradeN.SetTypeFillingBySymbol(NS);
+   if(gUseNas) { tradeN.SetTypeFillingBySymbol(NS); tradeI.SetTypeFillingBySymbol(NS); tradeN2.SetTypeFillingBySymbol(NS); tradeN1.SetTypeFillingBySymbol(NS); }
+   if(gUseNas && (InpUseNasIbs || InpUseNasN1 || InpUseNasN2))
+   {   // the new NAS methods have wide stops: show the balance needed for the broker's minimum lot (else signals are skipped)
+      MqlRates hh[]; ArraySetAsSeries(hh, false); int n0 = CopyRates(NS, PERIOD_H1, 0, 26000, hh);
+      Bar dd[]; int nd0 = n0 > 0 ? BuildNyD1(hh, n0, UtcOffset(), (long)TimeTradeServer() - UtcOffset(), dd) : 0;
+      double a0 = nd0 > 20 ? AtrLast(dd, nd0, 14, ATR_WIN) : 0;
+      if(a0 > 0)
+      {
+         double per = LossPerLot(NS, 1.5 * a0) * SymbolInfoDouble(NS, SYMBOL_VOLUME_MIN), need = InpRiskPercent > 0 ? per / (InpRiskPercent / 100.0) : 0;
+         PrintFormat("NAS IBS/N2/N1: SL lebar (IBS 1,5 x ATR D1 = %.1f poin). Lot minimum %.2f rugi %.2f di SL -> butuh saldo sekitar %.2f untuk risiko %.2f%%. Di bawah itu sinyal dilewati (lot di bawah minimum).",
+                     1.5 * a0, SymbolInfoDouble(NS, SYMBOL_VOLUME_MIN), per / gMoneyDiv, need / gMoneyDiv, InpRiskPercent);
+      }
+      if(InpFridayCloseUtc >= 0) Print("Peringatan: InpFridayCloseUtc aktif (akun larang posisi akhir pekan). NAS IBS/N2/N1 dirancang boleh tahan akhir pekan; hasilnya bisa lebih jelek.");
+   }
    if(PropOn()) gTargetHit = InpTargetPct > 0 && GlobalVariableCheck(PGv(StringFormat("target_%.0f", InpTargetPct)));
    if(PropOn() && GlobalVariableCheck(PGv("maxstop")))
    {
@@ -980,8 +1147,8 @@ int OnInit()
       else { gMaxStop = true; PrintFormat("REM RUGI TOTAL masih aktif (equity %.2f, batas %.2f): EA tidak membuka posisi baru.", AccountInfoDouble(ACCOUNT_EQUITY), line); }
    }
    if(StringLen(InpEaKey) < 10) Print("Info: Kunci EA kosong — tidak ada laporan ke website/Telegram.");
-   PrintFormat("PROP EA v1.08 aktif: v1 XAU %s, v1 Level %s (%s), v1 NAS %s (%s), risiko %.2f%%, akun %.0f, target %.1f%%, batas harian %.1f%%, total %.1f%%, buffer %.1f%%. Offset server-UTC %.1f jam.",
-               InpUseXau ? "ON" : "off", InpUseLvl ? (InpLvlSell ? "ON" : "BUY saja") : "off", XS, gUseNas ? "ON" : "off", NS, InpRiskPercent, InpAccountSize, InpTargetPct, InpDailyLimitPct, InpMaxLossPct, InpBufferPct, UtcOffset() / 3600.0);
+   PrintFormat("PROP EA v1.08 aktif: v1 XAU %s, v1 Level %s (%s), v1 NAS %s + IBS %s / N2 %s / N1 %s (%s, maks 1 posisi NAS), risiko %.2f%%, akun %.0f, target %.1f%%, batas harian %.1f%%, total %.1f%%, buffer %.1f%%. Offset server-UTC %.1f jam.",
+               InpUseXau ? "ON" : "off", InpUseLvl ? (InpLvlSell ? "ON" : "BUY saja") : "off", XS, gUseNas ? "ON" : "off", gUseNas && InpUseNasIbs ? "ON" : "off", gUseNas && InpUseNasN2 ? "ON" : "off", gUseNas && InpUseNasN1 ? "ON" : "off", NS, InpRiskPercent, InpAccountSize, InpTargetPct, InpDailyLimitPct, InpMaxLossPct, InpBufferPct, UtcOffset() / 3600.0);
    if(InpRiskFromBalance) PrintFormat("Risiko %.2f%% dari SALDO saat ini (sekarang %.2f = %.2f per trade); batas rugi tetap dari ukuran akun %.0f.", InpRiskPercent, AccountInfoDouble(ACCOUNT_BALANCE), AccountInfoDouble(ACCOUNT_BALANCE) * InpRiskPercent / 100.0, InpAccountSize);
    if(gTargetHit) Print("Target fase ini sudah pernah tercapai di akun ini — EA tidak membuka posisi baru. (Fase berikutnya: ganti InpTargetPct.)");
    EventSetTimer(5);
@@ -997,7 +1164,8 @@ void OnTradeTransaction(const MqlTradeTransaction &tx, const MqlTradeRequest &rq
    if(!HistoryDealSelect(tx.deal)) return;
    long magic = HistoryDealGetInteger(tx.deal, DEAL_MAGIC);
    if(!IsOurs(magic)) return;
-   string strat = magic == InpNasMagic ? ",\"strategy\":\"nas\"" : magic == InpLvlMagic ? ",\"strategy\":\"lvl\"" : "";
+   string strat = magic == InpNasMagic ? ",\"strategy\":\"nas\"" : magic == InpLvlMagic ? ",\"strategy\":\"lvl\"" : magic == InpIbsMagic ? ",\"strategy\":\"ibs\""
+                : magic == InpN2Magic ? ",\"strategy\":\"n2\"" : magic == InpN1Magic ? ",\"strategy\":\"n1\"" : "";
    long entry = HistoryDealGetInteger(tx.deal, DEAL_ENTRY);
    long pos = HistoryDealGetInteger(tx.deal, DEAL_POSITION_ID);
    long t = (long)HistoryDealGetInteger(tx.deal, DEAL_TIME) - UtcOffset();

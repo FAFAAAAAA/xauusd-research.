@@ -4,13 +4,14 @@ import dynamic from 'next/dynamic';
 import { Seg, Spinner } from './Status';
 import type { Candle } from '@/lib/core/types';
 import type { JournalTrade } from '@/lib/core/journal';
+import { isNasKey } from '@/lib/core/markets';
 
 const CandleChart = dynamic(() => import('./CandleChart'), { ssr: false });
 
 /* Forex charts in real time (29 Nov 2026) from the EA's own price feed (EA v1.08 sends bid/ask + candles to the website).
  * Broker prices, the same the EA trades on. Read only. */
 export type Inst = 'xau' | 'nas';
-export const instOf = (strategy: string): Inst => (strategy === 'nas' ? 'nas' : 'xau');
+export const instOf = (strategy: string): Inst => (isNasKey(strategy) ? 'nas' : 'xau');
 const TFS = [['15m', 'M15'], ['1h', 'H1'], ['4h', 'H4'], ['1d', 'D1']] as const;
 type Tf = (typeof TFS)[number][0];
 export interface Mt5Feed { candles: Candle[]; bid: number | null; ask: number | null; sym: string | null; quoteAt: number | null }

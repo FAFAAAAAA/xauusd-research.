@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { call, usePeek } from '@/components/client';
 import Office, { type OfficeData, type ScreenLine } from '@/components/Office';
 import { useBtcDay } from '@/components/btcDay';
+import { isMt5Key } from '@/lib/core/markets';
 
 
 const usd = (n: number, sign = false) => `${n < 0 ? '−' : sign && n > 0 ? '+' : ''}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -75,7 +76,7 @@ export default function OfficeDock({ full = false, onSwipe }: { full?: boolean; 
     return () => window.clearInterval(id);
   }, []);
   const open = useMemo(() => (j?.trades ?? []).filter((t) => t.result === 'open'), [j]);
-  const syms = open.filter((t) => t.strategy !== 'v2' && t.strategy !== 'v1' && t.strategy !== 'nas' && coinOf(t)).map((t) => `${coinOf(t)}USDT`).filter((x, i, a) => a.indexOf(x) === i).sort().join(',');
+  const syms = open.filter((t) => !isMt5Key(t.strategy) && coinOf(t)).map((t) => `${coinOf(t)}USDT`).filter((x, i, a) => a.indexOf(x) === i).sort().join(',');
   useEffect(() => {
     if (!syms) return;
     let off = false;
@@ -125,7 +126,7 @@ export default function OfficeDock({ full = false, onSwipe }: { full?: boolean; 
   let floatB = 0, liveB = false;
   const seen = new Set<string>();
   for (const t of open) {
-    if (t.strategy === 'v2' || t.strategy === 'v1' || t.strategy === 'nas') continue;
+    if (isMt5Key(t.strategy)) continue;
     const sym = `${coinOf(t)}USDT`, mp = mark[sym], lot = Number(t.lot), entry = Number(t.entry);
     if (!mp || !(lot > 0) || !(entry > 0)) continue;
     if (!seen.has(sym)) { seen.add(sym); posB[sym] = 0; }

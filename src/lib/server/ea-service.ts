@@ -154,9 +154,9 @@ export async function handleEaReport(db: Db, raw: string, opts: { fetchImpl?: Fe
   // which EA / bot: v1 XAU (journal key v2, default), v1 NAS ("strategy":"nas") or the Binance v1 SNR bot ("strategy":"snr", sends "symbol")
   // the Binance bot also sends "strategy":"btc" for its BUY part (v1 BTC rules on the largest coins)
   // "strategy":"bz" for BZ (Bollinger squeeze SELL on every liquid coin, 15 Nov 2026, retired) "strategy":"mb" for MACD BUY (21 Nov 2026) and "strategy":"lst" for LISTING SELL (22 Nov 2026)
-  const strat = b.strategy === 'nas' ? 'nas' : b.strategy === 'lvl' ? 'v1' : b.strategy === 'snr' ? 'snr' : b.strategy === 'btc' ? 'btc' : b.strategy === 'mb' ? 'mb' : b.strategy === 'lst' ? 'lst' : b.strategy === 'z7' ? 'z7' : b.strategy === 'bz' ? 'bz' : 'v2';
+  const strat = b.strategy === 'nas' ? 'nas' : b.strategy === 'ibs' ? 'ibs' : b.strategy === 'n2' ? 'n2' : b.strategy === 'n1' ? 'n1' : b.strategy === 'lvl' ? 'v1' : b.strategy === 'snr' ? 'snr' : b.strategy === 'btc' ? 'btc' : b.strategy === 'mb' ? 'mb' : b.strategy === 'lst' ? 'lst' : b.strategy === 'z7' ? 'z7' : b.strategy === 'bz' ? 'bz' : 'v2';
   const bot = strat === 'snr' || strat === 'btc' || strat === 'mb' || strat === 'lst' || strat === 'z7' || strat === 'bz';
-  const lbl = strat === 'nas' ? 'v1 NAS' : strat === 'v1' ? 'v1 Level' : strat === 'snr' ? 'ALT' : strat === 'btc' ? 'BIG' : strat === 'mb' ? 'MACD' : strat === 'lst' ? 'LISTING' : strat === 'z7' ? 'Z7' : strat === 'bz' ? 'BZ' : 'v1 XAU';
+  const lbl = strat === 'nas' ? 'v1 NAS' : strat === 'ibs' ? 'NAS IBS' : strat === 'n2' ? 'NAS N2' : strat === 'n1' ? 'NAS N1' : strat === 'v1' ? 'v1 Level' : strat === 'snr' ? 'ALT' : strat === 'btc' ? 'BIG' : strat === 'mb' ? 'MACD' : strat === 'lst' ? 'LISTING' : strat === 'z7' ? 'Z7' : strat === 'bz' ? 'BZ' : 'v1 XAU';
   const symbol = typeof b.symbol === 'string' ? b.symbol.replace(/[^0-9A-Za-z]/g, '').slice(0, 24).toUpperCase() : '';
   // BIG trailing (28 Nov 2026): no TP order; the bot sends a 10R reference TP and trail=true
   const src = bot ? `Bot Binance${symbol ? ` ${symbol}` : ''}${b.trail === true ? ' · SL ikut naik' : ''}` : 'EA';
