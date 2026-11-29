@@ -3314,7 +3314,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
         const list: Item[] = items[r].slice();
         if (EV.cur?.items && wall < EV.cur.until) list.push(...EV.cur.items(r, wall));
         for (const e of CELEB) if (e.room === r && wall < e.until) list.push(celebItem(e, wall));
-        if (r === 2) list.push(robovac(t, nightNow));
+        if (r === 2) list.push(robovac(t));
         if (SHAPE === 'tower' && rider && !rider.inCab && rider.room === r) { const rd = rider, g = ghostOf(rd); list.push({ x0: g.x - 0.2, y0: g.y - 0.2, x1: g.x + 0.2, y1: g.y + 0.2, draw: (cc, tt) => drawPerson(cc, rd.p, g, tt, S[rd.p.id] ?? { label: '', color: '#58a6ff', sleep: false, tag: null }, null) }); }
         for (const p of PEOPLE) {
           const a = agents[p.id]; if (!a || a.room !== r || wall < a.hiddenUntil) continue;
@@ -4083,8 +4083,8 @@ function drawFireworks(c: C, t: number) {
   }
   c.restore();
 }
-/** a robot vacuum doing slow rounds across the lobby (parked at its dock by the wall at night) */
-function robovac(t: number, night: boolean): Item {
+/** a robot vacuum doing rounds across the lobby, day and night (owner: it must move); about a minute at its dock to charge every 4 minutes */
+function robovac(t: number): Item {
   // a loop around the free middle of the lobby (owner: it has to visibly move): about 0.6 tile a second, a short stop at each corner
   const P: Array<[number, number]> = [[3.3, 2.8], [10.9, 2.8], [10.9, 4.0], [5.6, 4.0], [5.6, 3.3], [9.4, 3.3], [9.4, 2.8]];
   const seg = P.map((p, i) => Math.hypot(P[(i + 1) % P.length][0] - p[0], P[(i + 1) % P.length][1] - p[1]));
@@ -4097,13 +4097,14 @@ function robovac(t: number, night: boolean): Item {
     if (u < d) { const k0 = u / d; x = ax + (bx - ax) * k0; y = ay + (by - ay) * k0; dir = bx >= ax ? 1 : -1; break; }
     u -= d;
   }
-  if (night) { x = 9.0; y = 2.0; }
+  const dock = t % 240 > 185;                                   // charging: parked at the dock by the wall, yellow light
+  if (dock) { x = 9.0; y = 2.0; }
   return { x0: x - 0.2, y0: y - 0.2, x1: x + 0.2, y1: y + 0.2, draw: (c) => {
     ell(c, x, y, 0, 0.24, 'rgba(0,0,0,.18)');
     cyl(c, x, y, 0.3, 0.22, 1.6, '#2a2b30', '#1e1f23');
     ell(c, x, y, 1.9, 0.17, '#3a3b42');
-    const [lx, ly] = iso(x + dir * 0.1, y, 2.1); c.fillStyle = night ? '#f2c230' : Math.floor(t * 2) % 2 ? '#2ee59d' : '#1d7a52'; c.beginPath(); c.arc(lx, ly, 0.7, 0, 7); c.fill();
-    if (!night) { const [bx, by] = iso(x + dir * 0.22, y + 0.12, 0.3); c.strokeStyle = 'rgba(80,80,90,.6)'; c.lineWidth = 0.5; c.beginPath(); c.arc(bx, by, 1.1, t * 12, t * 12 + 4); c.stroke(); }
+    const [lx, ly] = iso(x + dir * 0.1, y, 2.1); c.fillStyle = dock ? '#f2c230' : Math.floor(t * 2) % 2 ? '#2ee59d' : '#1d7a52'; c.beginPath(); c.arc(lx, ly, 0.7, 0, 7); c.fill();
+    if (!dock) { const [bx, by] = iso(x + dir * 0.22, y + 0.12, 0.3); c.strokeStyle = 'rgba(80,80,90,.6)'; c.lineWidth = 0.5; c.beginPath(); c.arc(bx, by, 1.1, t * 12, t * 12 + 4); c.stroke(); }
   } };
 }
 /** sunlight through the window wall (29 Nov 2026): warm patches on the floor that slowly move and stretch through the day
