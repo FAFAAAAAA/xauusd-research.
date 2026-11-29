@@ -2433,6 +2433,14 @@ function drawPerson(c: C, p: Person, a: Agent, t: number, st: Status, whipT: num
 
 /* ---------- planning ---------- */
 const lunch = (now: number) => { const h = new Date(now).getHours(); return h >= 12 && h < 13; };
+const nightNap = (now: number) => { const h = new Date(now).getHours(); return h < 6; };
+/** a free place to sleep at night: lounge sofas, beanbags, the massage chair, the boss's sofa (the bosses are home) */
+function napSpot(taken: Set<string>): Spot | null {
+  const f = SPOTS.filter((q) => ['rest1', 'rest2', 'sofa1', 'sofa2', 'bean1', 'bean2', 'pijat', 'bsofa1', 'bsofa2', 'bsofa3'].includes(q.id) && !taken.has(q.id));
+  if (!f.length) return null;
+  const q = f[Math.floor(Math.random() * f.length)];
+  return { ...q, label: 'TIDUR', pose: q.pose === 'bean' ? 'bean' : 'nap', prop: undefined, alt: undefined };
+}
 function variant(s: Spot, now: number): Spot {
   if (s.zone === 'eat' && lunch(now)) return { ...s, label: 'MAKAN SIANG', prop: 'food' };
   if (s.label === 'LIHAT LUAR' && WEATHER.kind && Math.random() < 0.7) return { ...s, label: WEATHER.kind === 'snow' ? 'LIHAT SALJU' : 'LIHAT HUJAN' };
@@ -2565,6 +2573,7 @@ function choose(p: Person, S: Record<string, Status>, a: Agent, taken: Set<strin
     const atDesk = a.room === p.seat.room && Math.hypot(a.x - p.seat.x, a.y - p.seat.y) < 0.6;
     const here: Spot = atDesk ? { ...p.seat } : sp(`tp-${p.id}`, a.room, a.x, a.y, a.face, 'SELEBRASI TP');
     CELEB.push({ room: here.room, x: here.x, y: here.y, text: amt, t0: now, until: now + 11_000 }); sfx('clap');
+    CATJOY.until = now + 3200; if (CATREF) { CATREF.meow = now + 2600; CATREF.meowText = any1(['MEONG! 🎉', 'nyaa~! ✨', 'meong meong!']); }
     while (CELEB.length > 6) CELEB.shift();
     const base = atDesk ? near(p.id, 'TEPUK TANGAN') : sp(`near-tp-${p.id}`, a.room, a.x + 0.8, a.y + 0.5, 'nx', 'TEPUK TANGAN');
     const fans = shuffle(Object.keys(all).filter((id) => id !== p.id && !['vet', 'tamu', 'kurir', 'jaga'].includes(id) && all[id].room === here.room && !all[id].queue?.length
@@ -2578,7 +2587,7 @@ function choose(p: Person, S: Record<string, Status>, a: Agent, taken: Set<strin
     a.queue = [{ act: { ...here, label: 'SENYUM PUAS', pose: here.pose === 'sit' ? 'sit' : 'stand', say: [any1(['Disiplin itu cuan!', 'RR 1:2 bekerja!', 'Makasih semua!']), GR] }, dwell: rnd(8, 12) }];
     return { act: { ...here, pose: 'jump', label: 'SELEBRASI TP', say: [any1(['TP! Sesuai rencana!', 'Yes! Kena TP!', 'Cuan masuk!', `${amt}! Mantap!`]), GR] }, dwell: 7000 };
   }
-  if (s.sl && a.sadFor !== (s.tag?.text ?? '')) { a.sadFor = s.tag?.text ?? ''; return { act: { ...p.seat, label: 'LESU KENA SL', say: [any1(['Yah… kena SL', 'Aduh, SL…', 'Huft…']), '#1e1f23'] }, dwell: 9000 }; }
+  if (s.sl && a.sadFor !== (s.tag?.text ?? '')) { a.sadFor = s.tag?.text ?? ''; CATGO.spot = { room: a.room, x: a.x + 0.55, y: a.y + 0.45, z: 0, mode: 'sit', dwell: [14, 22] }; CATGO.who = p.id; return { act: { ...p.seat, label: 'LESU KENA SL', say: [any1(['Yah… kena SL', 'Aduh, SL…', 'Huft…']), '#1e1f23'] }, dwell: 9000 }; }
   if (a.run) { a.run = false; return { act: p.seat, dwell: rnd(25, 45) }; }
   // Radar: a coin of theirs is close to the level (or already through it, waiting for the H4 close): on alert at the desk / the TV
   const hot = radarFor(p.id)[0];
@@ -2588,6 +2597,11 @@ function choose(p: Person, S: Record<string, Status>, a: Agent, taken: Set<strin
     const line = passed ? any1([`${c0} sudah tembus! Tunggu H4 tutup…`, `${c0} lewat level! Deg-degan!`, `Ayo ${c0}, tutup di situ!`]) : any1([`${c0} hampir sinyal!`, `${c0} mendekati level…`, `Pantau ${c0}, dikit lagi!`]);
     if (r < 0.7 || a.act.id !== p.seat.id) return { act: { ...p.seat, label: passed ? 'SIAGA SINYAL' : 'PANTAU RADAR', say: [line, passed ? GR : BK] }, dwell: rnd(14, 24) };
     return { act: { ...SPOTS.find((q) => q.id === 'tv')!, id: `radar-tv-${p.id}`, label: 'LIHAT CHART', alt: undefined, say: [line, BK] }, dwell: rnd(6, 10) };
+  }
+  // late at night (00:00-06:00): free traders sleep on a sofa / beanbag / the massage chair; with a position they stay up
+  if (nightNap(now) && ['alt', 'big', 'xau', 'nas', 'tg'].includes(p.id) && !s.sleep) {
+    if (s.label.startsWith('POSISI')) { if (r < 0.5) return { act: { ...p.seat, label: any1(['BEGADANG', 'BEGADANG', 'MINUM KOPI', 'NGANTUK']), prop: Math.random() < 0.4 ? 'cup' : undefined }, dwell: rnd(25, 45) }; }
+    else if (s.label !== 'KIRIM PESAN' && !hot && r < 0.85) { const q = napSpot(taken); if (q) return { act: q, dwell: rnd(60, 150) }; }
   }
   // mood from the last trades
   if (s.mood === 'up' && r < 0.12) return { act: { ...p.seat, label: 'SEMANGAT', say: [any1(['♪ fiuit~ ♪', 'Lagi on fire nih!', 'Dua TP berturut-turut!', '♪ la la la ♪']), GR] }, dwell: rnd(12, 20) };
@@ -3032,7 +3046,9 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
           const home = Math.random() < 0.75 ? p.seat.room : -1;
           const pool = SPOTS.filter((q) => (p.id === 'bos' ? q.room === 0 : q.zone !== 'boss') && (home < 0 || q.room === home) && q.id !== 'toilet' && q.pose !== 'run' && !taken.has(q.id));
           const q = pool[Math.floor(Math.random() * pool.length)];
-          if (p.id === 'jaga') { a.patrol = 1 + Math.floor(Math.random() * PATROL.length); a.until = wall + 300; }
+          const napQ = nightNap(wall) && ['alt', 'big', 'xau', 'nas', 'tg'].includes(p.id) && !holding && Math.random() < 0.8 ? napSpot(taken) : null;
+          if (napQ) { a.act = napQ; a.room = napQ.room; a.x = napQ.x; a.y = napQ.y; a.face = napQ.face; a.until = wall + 60_000 + Math.random() * 90_000; taken.add(napQ.id); }
+          else if (p.id === 'jaga') { a.patrol = 1 + Math.floor(Math.random() * PATROL.length); a.until = wall + 300; }
           else if (p.id === 'ob') a.until = wall + 300 + Math.random() * 2000;
           else if (q && roll < (holding ? 0.25 : 0.42)) {           // busy somewhere
             const alt = q.alt && Math.random() < 0.5 ? q.alt[Math.floor(Math.random() * q.alt.length)] : null;
@@ -3265,7 +3281,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
         if (cat.room === r && wall >= cat.hidden) {
           const up = cat.z > 3;      // on a desk / sofa: draw after the furniture it sits on
           list.push({ x0: cat.x - 0.15 + (up ? 0.5 : 0), y0: cat.y - 0.15 + (up ? 0.5 : 0), x1: cat.x + 0.15 + (up ? 0.5 : 0), y1: cat.y + 0.15 + (up ? 0.5 : 0), draw: (cc, tt) => {
-            drawCat(cc, cat, tt);
+            drawCat(cc, wall < CATJOY.until && !cat.hop ? { ...cat, z: cat.z + Math.abs(Math.sin((CATJOY.until - wall) / 160)) * 6 } : cat, tt);
             if (wall - CATPET.at < 2400) {
               const [hx0, hy0] = iso(cat.x, cat.y, cat.z), f = (wall - CATPET.at) / 2400;
               for (let j = 0; j < 3; j++) {
@@ -3284,7 +3300,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
         for (const p of PEOPLE) {
           const a = agents[p.id], s = S[p.id]; if (!a || a.room !== r || wall < a.hiddenUntil) continue;
           const [sx, sy] = iso(a.x, a.y);
-          const zz = (s?.sleep && !a.path.length) || (a.act.pose === 'nap' && !a.path.length);
+          const zz = (s?.sleep && !a.path.length) || ((a.act.pose === 'nap' || a.act.label === 'TIDUR') && !a.path.length);
           if (zz) { const ph = (t * 0.5) % 1; c.fillStyle = `rgba(150,170,215,${1 - ph})`; c.font = 'bold 6px sans-serif'; c.fillText('z', sx + 5 + ph * 4, sy - 28 - ph * 8); c.font = 'bold 4.5px sans-serif'; c.fillText('z', sx + 9 + ph * 3, sy - 33 - ph * 6); }
           if (p.id === 'bos' && a.act.whip && !a.path.length && a.bubble && wall < a.bubble.until) {
             const w = (t % 0.9) / 0.9;
@@ -3804,6 +3820,9 @@ const CATCALL = { at: 0, seen: 0 };
 /** where the cat is on screen (for taps), and when it was last petted by a tap */
 const CATHIT = { x: -999, y: -999, on: false };
 const CATPET = { at: 0 };
+/** the cat celebrates a take profit (a few hops) and goes to sit with whoever just hit a stop loss (29 Nov 2026) */
+const CATJOY = { until: 0 };
+const CATGO: { spot: CatSpot | null; who: string } = { spot: null, who: '' };
 const WEATHER: { kind: 'rain' | 'snow' | null } = { kind: null };
 const MOPS: Array<{ room: number; x: number; y: number; t: number }> = [];
 const CAT_SPOTS: CatSpot[] = [
@@ -3843,6 +3862,7 @@ function catPick(c: Cat, wall: number, grids?: boolean[][][]) {
 function stepCat(c: Cat, grids: boolean[][][], dt: number, wall: number): CatSpot | null {
   if (wall < c.hidden) return null;
   if (CATCALL.at > CATCALL.seen && !c.hop && c.mode !== 'walk') c.until = 0;     // food! (Udin is filling the bowl)
+  if (CATGO.spot && !c.hop && c.mode !== 'walk' && !(c.flee && wall > 0 && wall < c.flee)) c.until = 0;   // a colleague is sad: go to them
   if (c.hop) {                                       // jumping up onto / down from furniture
     const k = Math.min(1, (wall - c.hop.t0) / 450), h = c.hop;
     c.x = h.x0 + (h.x1 - h.x0) * k; c.y = h.y0 + (h.y1 - h.y0) * k; c.z = h.z0 + (h.z1 - h.z0) * k + Math.sin(k * Math.PI) * (h.z0 !== h.z1 ? 9 : 1.5);
@@ -3874,7 +3894,9 @@ function stepCat(c: Cat, grids: boolean[][][], dt: number, wall: number): CatSpo
   if (wall < c.until) return null;
   // time to move on: first hop down if we are up on something
   if (c.z > 0.6) { const [fx, fy] = findPath(grids[c.room], c.x, c.y, c.x + 0.8, c.y + 0.8).slice(-1)[0] ?? [c.x + 0.8, c.y]; c.hop = { x0: c.x, y0: c.y, z0: c.z, x1: fx, y1: fy, z1: 0, t0: wall }; c.spot = null; c.mode = 'walk'; return null; }
-  const nx = catPick(c, wall, grids); c.mode = 'walk';
+  const go = CATGO.spot; CATGO.spot = null;
+  const nx = go ?? catPick(c, wall, grids); c.mode = 'walk';
+  if (go) { c.meow = wall + 6000; c.meowText = any1(['meong… ♥', 'prrr… ♥ (jangan sedih)', 'nyaa ♥']); }
   if (nx.room !== c.room) { c.pending = nx; c.spot = null; const d = door(c.room, nx.room); c.path = findPath(grids[c.room], c.x, c.y, d.x, d.y); }
   else { c.spot = nx; c.path = findPath(grids[c.room], c.x, c.y, nx.x, nx.y); }
   return null;
