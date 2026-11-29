@@ -720,6 +720,8 @@ body:has(.office-home)::after { display: none; }
 .oc-face { width: 92px; height: 92px; border-radius: 50%; border: 4px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.2); display: block; margin: 0 auto 8px; }
 .oc-name { display: block; font: 800 19px system-ui, sans-serif; }
 .oc-job { display: block; font: 600 12px system-ui, sans-serif; color: #8a8178; margin-top: 2px; }
+.oc-say { position: relative; margin: 8px auto 0; max-width: 240px; background: #fff; border: 1px solid #efe5d6; border-radius: 14px; padding: 7px 11px; font: 600 13px/1.35 system-ui, sans-serif; color: #2a2320; }
+.oc-say::before { content: ''; position: absolute; top: -6px; left: 50%; width: 10px; height: 10px; background: #fff; border-left: 1px solid #efe5d6; border-top: 1px solid #efe5d6; transform: translateX(-50%) rotate(45deg); }
 .oc-now { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; background: #f1e9dc; border-radius: 999px; padding: 5px 11px; font: 700 12px ui-monospace, Menlo, monospace; }
 .oc-now i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
 .oc-now em { font-style: normal; color: #8a8178; }

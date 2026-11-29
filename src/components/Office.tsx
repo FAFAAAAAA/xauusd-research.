@@ -2767,7 +2767,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
     return { ...statuses(data, now), it } as Record<string, Status>;
   }, [data, now, bot]);
   // tap a person: a small card with their face, name, job, status and results
-  const [card, setCard] = useState<{ id: string; what: string } | null>(null);
+  const [card, setCard] = useState<{ id: string; what: string; say?: string } | null>(null);
   const cardRef = useRef(setCard); cardRef.current = setCard;
   const dataRef = useRef(data); dataRef.current = data;
   const stRef = useRef(st); stRef.current = st;
@@ -2941,7 +2941,12 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
         k0.meow = w0 + 2600; k0.meowText = any1(['prrr~ ♥', 'meong ♥', 'prrrr…', 'nyaa~']);
         return;
       }
-      if (best && bd < 22) { const a = AGENTS[best]; cardRef.current({ id: best, what: a ? (a.path.length ? 'JALAN' : a.act.label) : '' }); }
+      if (best && bd < 22) {
+        // tapped (29 Nov 2026): they turn to you and say something about what they are doing right now
+        const a = AGENTS[best], st = stRef.current[best], line = tapLine(best, st, a);
+        if (a && line && Date.now() >= a.scoldUntil) { a.bubble = { text: line, until: Date.now() + 4800, color: '#1e1f23' }; if (!a.path.length && a.act.pose !== 'sit' && a.act.pose !== 'nap') a.face = 'py'; }
+        cardRef.current({ id: best, what: a ? (a.path.length ? 'JALAN' : a.act.label) : '', say: line });
+      }
     };
     let tap: { x: number; y: number; t: number } | null = null;
     cv.addEventListener('touchstart', (e) => { tap = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() } : null; }, { passive: true });
@@ -3369,6 +3374,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
               <button type="button" className="oc-x" onClick={() => setCard(null)} aria-label="Tutup">✕</button>
               <img className="oc-face" src={portrait(card.id)} alt="" />
               <b className="oc-name">{p.name}</b>
+              {card.say ? <p className="oc-say">{card.say}</p> : null}
               {card.id === 'bos' || card.id === 'vet' ? <span className="oc-job">{JOB[card.id] ?? p.role}</span> : null}
               <div className="oc-now"><i style={{ background: s0?.color ?? '#9aa' }} />{card.what || s0?.label || '—'}{s0 && s0.label !== card.what && strat ? <em> · {s0.label}</em> : null}</div>
               {card.id === 'risk' || card.id === 'akun' ? (() => {
@@ -3540,6 +3546,31 @@ function drawPositions(c: C, list: Pos[], t: number) {
   c.textBaseline = 'alphabetic'; c.restore();
 }
 
+/** what someone says when you tap them (29 Nov 2026): about their positions, the radar, the last trade, or their job */
+function tapLine(id: string, st: Status | undefined, a: Agent | undefined): string {
+  const L = st?.label ?? '', tag = st?.tag?.text ?? '', act = a?.act.label ?? '';
+  if (!st || L === 'BELUM AKTIF') return '';
+  if (st.sleep) return any1(['Zzz… (bot belum ada kabar)', 'Hoaam… VPS-nya mati ya bos?']);
+  if (['alt', 'big', 'xau', 'nas'].includes(id)) {
+    if (st.tp && tag) return any1([`${tag.replace('🎉 ', '')}! Mantap bos!`, 'Barusan TP bos! Traktir ya?']);
+    if (st.sl && tag) return any1(['Maaf bos, tadi kena SL…', 'SL bos. Tapi sesuai rencana kok!']);
+    if (L.startsWith('POSISI')) { const m = /([+−-]\$[0-9.,]+)/.exec(tag)?.[1] ?? ''; const coins = tag.replace(/\s*[+−-]\$[0-9.,]+.*$/, ''); return m ? `${coins} floating ${m}, ${m.startsWith('+') ? 'aman bos!' : 'sabar ya bos!'}` : `Lagi pegang ${coins || 'posisi'}, pantau terus!`; }
+    const hot = radarFor(id)[0]; if (hot) { const c0 = hot.sym.replace(/USDT$/, ''); return (hot.dist ?? 1) <= 0 ? `${c0} sudah tembus, tunggu H4 tutup!` : `${c0} hampir sinyal, bos!`; }
+    if (L === 'LIBUR') return any1(['Pasar tutup bos, libur dulu~', 'Weekend bos, MT5 tidur']);
+    if (st.mood === 'up') return any1(['Lagi on fire bos!', 'Dua TP berturut-turut!']);
+    if (st.mood === 'down') return any1(['Lagi apes bos… tetap disiplin', 'Sabar, satu TP nutup dua SL']);
+    return any1(['Belum ada setup, lagi nunggu bos', 'Market sepi, sabar ya bos', 'Siap pantau terus!']);
+  }
+  if (id === 'bos') return any1(['Ada apa? Kerja, kerja!', 'Profit hari ini mana?', 'Jangan ganggu, lagi ngitung cuan']);
+  if (id === 'vet') return any1(['Hihi, lagi nonton drakor', 'Jangan lupa makan ya', 'Marcel galak? Bilang ibu']);
+  if (id === 'akun') return tag ? `Hari ini ${tag.replace('📒 ', '')}` : 'Belum ada trade selesai hari ini';
+  if (id === 'risk') return L === 'RISIKO AMAN' ? 'Risiko aman, semua sesuai aturan' : `Hati-hati: ${tag.replace(/^⚠\s*/, '') || L}`;
+  if (id === 'it') return L === 'BOT MATI' ? 'Bot nggak ada kabar! Cek VPS!' : L === 'BOT DIJEDA' ? 'Bot lagi dijeda dari website' : 'Bot aman, VPS nyala';
+  if (id === 'tg') return L === 'KIRIM PESAN' ? 'Lagi kirim kabar ke Telegram!' : 'Semua kabar sudah terkirim';
+  if (id === 'jaga') return L === 'ALARM' ? 'Ada yang diam! Cek bot!' : 'Aman bos!';
+  if (id === 'ob') return any1(['Mau kopi, bos?', 'Lantainya baru dipel, hati-hati!']);
+  return act ? `Lagi ${act.toLowerCase()}` : '';
+}
 /** the RADAR board (29 Nov 2026) on the back wall of the trading floor, left of the TV: the coins closest to a bot signal,
  *  same line as on the Trade page (red under half way, yellow from half way, green = through the level, waiting for the H4 close) */
 function drawRadarBoard(c: C, t: number) {
