@@ -158,10 +158,20 @@ export async function buildRadar(now: number, enabled: { btc: boolean; mb: boole
   return { bar, builtAt: Date.now(), btcDrop, btcUp, items, listing, tried: TRIED, failed: FAILED };
 }
 
+let PX: { at: number; px: Record<string, number> } = { at: 0, px: {} };
 /** live view: distance of the live price to each signal, near ones only, nearest first */
 export async function radarView(data: RadarData, now: number) {
-  const px: Record<string, number> = {};
-  try { for (const t of await get(`${FAPI}/ticker/price`)) px[t.symbol] = Number(t.price); } catch { /* without prices: distances from the last close are unknown */ }
+  // live prices: short wait (a slow Binance answer kept the page's radar on a spinner), last good prices for 10 minutes as a fallback
+  let px: Record<string, number> = {};
+  if (PX.at && now - PX.at < 15_000) px = PX.px;
+  else {
+    try {
+      const r = await fetch(`${FAPI}/ticker/price`, { cache: 'no-store', signal: AbortSignal.timeout(4000) });
+      if (!r.ok) throw new Error(`${r.status}`);
+      for (const t of await r.json()) px[t.symbol] = Number(t.price);
+      PX = { at: now, px };
+    } catch { if (now - PX.at < 600_000) px = PX.px; /* else: distances unknown */ }
+  }
   const out: RadarItem[] = [];
   for (const b of data.items) {
     const price = px[b.sym] ?? null;
