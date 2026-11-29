@@ -81,6 +81,10 @@ const PEOPLE: Person[] = [
   { id: 'jaga', name: 'Satpam', role: 'SECURITY', seat: seat('jaga', 2, 13.65, 3.2, 'px', 'CEK CCTV'), hair: '#222', skin: '#c99064', shirt: '#2f3b55', pants: '#1f2533', style: 'cap', cap: '#1f2a44' },
   { id: 'ob', name: 'Office Boy', role: 'OB', seat: { ...seat('ob', 2, 6.2, 1.9, 'ny', 'SIAP SEDIA'), pose: 'stand' }, hair: '#2a1d14', skin: '#d6a074', shirt: '#7fa7c4', pants: '#3b4a5a', style: 'short' },
   { id: 'tamu', name: 'Klien', role: 'KLIEN', seat: { ...seat('tamu', 2, 13.5, 0.95, 'py', 'DATANG'), pose: 'stand' }, hair: '#3a2a20', skin: '#efc9a4', shirt: '#3b4a6b', pants: '#2a2f3a', style: 'slick', tie: true, glasses: true },
+  // visitors (29 Nov 2026): a food delivery driver, an AC technician and the water-gallon man drop by now and then
+  { id: 'ojol', name: 'Driver Ojol', role: 'OJOL', seat: { ...seat('ojol', 2, 13.5, 0.95, 'py', 'DATANG'), pose: 'stand' }, hair: '#1c1c1c', skin: '#c9905f', shirt: '#00aa13', pants: '#2a2b30', style: 'cap', cap: '#00aa13' },
+  { id: 'acman', name: 'Teknisi AC', role: 'TEKNISI AC', seat: { ...seat('acman', 2, 13.5, 0.95, 'py', 'DATANG'), pose: 'stand' }, hair: '#2a2a2a', skin: '#d8a57c', shirt: '#1e5aa8', pants: '#1f2a44', style: 'cap', cap: '#f2c230' },
+  { id: 'galon', name: 'Tukang Galon', role: 'GALON', seat: { ...seat('galon', 2, 13.5, 0.95, 'py', 'DATANG'), pose: 'stand' }, hair: '#3a2a20', skin: '#c48a5a', shirt: '#f2994a', pants: '#3b4a5a', style: 'short' },
   { id: 'kurir', name: 'Kurir', role: 'KURIR', seat: { ...seat('kurir', 2, 11.65, 0.95, 'py', 'DATANG'), pose: 'stand' }, hair: '#222', skin: '#e2b48a', shirt: '#e5484d', pants: '#2a2b30', style: 'cap', cap: '#c0392b' },
 ];
 const WORKERS = ['alt', 'big', 'xau', 'nas', 'tg'];
@@ -189,7 +193,7 @@ const CHAT: Record<string, string[]> = {
 };
 /* ---------- office events: several people do one thing together for a while ---------- */
 type Step = { act: Spot; dwell: number };
-type Ev = { kind: string; start: number; until: number; plans: Record<string, Step[]>; ids: string[]; random: boolean; courier?: boolean; guest?: boolean; items?: (room: number, wall: number) => Item[] };
+type Ev = { kind: string; start: number; until: number; plans: Record<string, Step[]>; ids: string[]; random: boolean; courier?: boolean; guest?: boolean; visitors?: string[]; items?: (room: number, wall: number) => Item[] };
 const EV: { cur: Ev | null; next: number; done: Record<string, string>; seen: string[]; seenLoaded?: boolean } = { cur: null, next: 0, done: {}, seen: [] };
 const inEvent = (id: string, wall: number) => !!EV.cur && wall < EV.cur.until && EV.cur.ids.includes(id);
 export const awayHours = (now: number) => { const h = new Date(now).getHours(); return h >= 23 || h < 7; };       // Marcel and Ny. Vetrycia go home
@@ -416,6 +420,43 @@ function makeEvent(kind: string, ctx: EvCtx): Ev | null {
     CELEB.push({ room: 1, x: 8.6, y: 2.2, text: `REKOR ${amt}`, t0: wall + 12_000, until: wall + 34_000 });
     window.setTimeout(() => sfx('fanfare'), 12_000);
     return ev(plans, 36, { random: false });
+  }
+  if (kind === 'ojol') {
+    // someone ordered food online: the driver comes in through the front door, they pick it up at the entrance and eat at their desk
+    const who = workers().find((id) => ctx.agents[id]) ?? (freeFor(ctx, 'akun') ? 'akun' : null); if (!who) return null;
+    const name = shortName(who), q = PEOPLE.find((x) => x.id === who)!.seat;
+    const food = any1(['nasi padang', 'mie ayam', 'ayam geprek', 'bakso', 'kopi susu', 'martabak']);
+    return ev({
+      ojol: [{ act: sp('ev-ojol-in', 2, 12.7, 2.6, 'py', 'ANTAR MAKANAN', { prop: 'food', say: [`Pesanan ${food} atas nama ${name}!`, '#1e7a33'] }), dwell: S(16) }, { act: sp('ev-ojol-out', 2, 13.5, 0.7, 'ny', 'PULANG', { prop: 'vanish', say: ['Makasih, bintang 5 ya kak!', '#1e7a33'] }), dwell: S(60) }],
+      [who]: [{ act: sp(`ev-ojol-${who}`, 2, 12.0, 3.3, 'px', 'AMBIL MAKANAN', { say: ['Iya, saya! Makasih bang!', '#1e1f23'] }), dwell: S(9) }, { act: { ...q, id: `seat-${who}`, label: `MAKAN ${food.toUpperCase()}`, prop: 'food' }, dwell: S(30) }],
+    }, 62, { visitors: ['ojol'] });
+  }
+  if (kind === 'servisac') {
+    // the AC technician checks the units on the trading floor; the traders are relieved
+    const fan = workers().slice(0, 1);
+    const plans: Record<string, Step[]> = {
+      acman: [
+        { act: sp('ev-ac-lapor', 2, 13.6, 4.55, 'ny', 'LAPOR SATPAM', { prop: 'box', say: ['Permisi, mau servis AC lantai 2', '#1e1f23'] }), dwell: S(6) },
+        { act: sp('ev-ac-1', 1, 11.0, 2.0, 'ny', 'SERVIS AC', { pose: 'stretch', prop: 'box' }), dwell: S(14) },
+        { act: sp('ev-ac-2', 1, 4.2, 2.2, 'ny', 'SERVIS AC', { pose: 'stretch', prop: 'box', say: ['Freonnya kurang nih', '#1e1f23'] }), dwell: S(14) },
+        { act: sp('ev-ac-out', 2, 13.5, 0.7, 'ny', 'PULANG', { prop: 'vanish', say: ['Sudah dingin lagi, pak!', '#1e1f23'] }), dwell: S(60) },
+      ],
+    };
+    if (freeFor(ctx, 'jaga')) plans.jaga = [{ act: { ...PEOPLE.find((q) => q.id === 'jaga')!.seat, id: 'ev-ac-jaga', label: 'TERIMA TAMU', say: ['Silakan, AC di lantai 2', '#1e1f23'] }, dwell: S(10) }];
+    for (const id of fan) plans[id] = [{ act: { ...PEOPLE.find((q) => q.id === id)!.seat, label: 'KEPANASAN', say: ['Akhirnya AC dibetulin!', '#1e1f23'] }, dwell: S(24) }, { act: { ...PEOPLE.find((q) => q.id === id)!.seat, label: 'ADEM', say: ['Ahh… adem', '#2e9e5b'] }, dwell: S(16) }];
+    return ev(plans, 70, { visitors: ['acman'] });
+  }
+  if (kind === 'galon') {
+    // the water-gallon man swaps the gallons in the lobby and on the trading floor
+    const plans: Record<string, Step[]> = {
+      galon: [
+        { act: sp('ev-galon-1', 2, 2.6, 1.25, 'ny', 'GANTI GALON', { prop: 'galon', say: ['Galon, galon!', '#c46a12'] }), dwell: S(8) },
+        { act: sp('ev-galon-2', 1, 7.6, 1.25, 'ny', 'GANTI GALON', { prop: 'galon' }), dwell: S(8) },
+        { act: sp('ev-galon-out', 2, 13.5, 0.7, 'ny', 'PULANG', { prop: 'vanish' }), dwell: S(60) },
+      ],
+    };
+    if (freeFor(ctx, 'ob')) plans.ob = [{ act: sp('ev-galon-ob', 2, 3.4, 1.9, 'nx', 'BANTU GALON', { say: ['Makasih bang, pas banget habis!', '#1e1f23'] }), dwell: S(12) }];
+    return ev(plans, 50, { visitors: ['galon'] });
   }
   if (kind === 'kucing') {
     // Udin fills the cat's bowl
@@ -669,7 +710,8 @@ function makeEvent(kind: string, ctx: EvCtx): Ev | null {
 /** the cat menu: asks scheduleEvents to start an event right now (res: 'ok' started, 'no' nobody free) */
 const CALL = { kind: '', at: 0, res: '' };
 const any1 = <T,>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
-const RANDOM_EVENTS: Array<[string, number]> = [['pizza', 1.2], ['ultah', 0.8], ['foto', 1], ['paket', 1], ['suruh', 1.2], ['catur', 1], ['pingpong', 1.2], ['gosip', 1.3], ['senam', 0.6], ['kopi', 1.1], ['tos', 0.9], ['debat', 1], ['lucu', 1], ['tamu', 0.9], ['tebak', 1], ['pushup', 0.8], ['jajan', 0.9]];
+const VISITORS = ['ojol', 'acman', 'galon'];
+const RANDOM_EVENTS: Array<[string, number]> = [['ojol', 1.1], ['servisac', 0.7], ['galon', 0.8], ['pizza', 1.2], ['ultah', 0.8], ['foto', 1], ['paket', 1], ['suruh', 1.2], ['catur', 1], ['pingpong', 1.2], ['gosip', 1.3], ['senam', 0.6], ['kopi', 1.1], ['tos', 0.9], ['debat', 1], ['lucu', 1], ['tamu', 0.9], ['tebak', 1], ['pushup', 0.8], ['jajan', 0.9]];
 /* ---------- little scenes: two or three people talk to each other (fights, gossip, crushes, pranks, making up…) ----------
  * They run next to the big office events, a new one every half minute or so, wherever people are free. */
 type Line = [number, string, string?, Partial<{ label: string; pose: Pose }>?];     // who speaks, what, bubble colour, how they change
@@ -2461,6 +2503,7 @@ function choose(p: Person, S: Record<string, Status>, a: Agent, taken: Set<strin
   if (ev && now < ev.until && ev.plans[p.id]?.length) return ev.plans[p.id].shift()!;
   if (a.queue?.length) return a.queue.shift()!;
   if (p.id === 'tamu') return { act: sp('ev-tamu-out', 2, 13.5, 0.7, 'ny', 'PULANG', { prop: 'vanish' }), dwell: 60_000 };
+  if (VISITORS.includes(p.id)) return { act: sp(`ev-${p.id}-out`, 2, 13.5, 0.7, 'ny', 'PULANG', { prop: 'vanish' }), dwell: 60_000 };
   if (p.id === 'kurir') return { act: sp('ev-kurir-out', FLAT ? 2 : a.room, LIFT.x, LIFT.y, 'ny', 'PULANG', { prop: 'vanish' }), dwell: 60_000 };
   // Marcel and Ny. Vetrycia go home at night (the bots keep working overtime), and clock in again in the morning
   if ((p.id === 'bos' || p.id === 'vet' || p.id === 'akun' || p.id === 'risk') && awayHours(now)) return { act: sp(`pulang-${p.id}`, 2, LIFT.x, LIFT.y, 'ny', 'PULANG', { prop: 'vanish' }), dwell: 120_000 };
@@ -3024,7 +3067,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
       recheckSprites(tm / 1000, Date.now());
       { const v = view.current, vk = `${v.z}:${v.tx}:${v.ty}:${k}`; if (vk !== sprView) { sprView = vk; SPR.moving = Date.now(); } }
       const t = tm / 1000, wall = Date.now(), S0 = stRef.current;
-      const S: Record<string, Status> = { ...S0, ...(EV.cur?.courier && wall < EV.cur.until ? { kurir: { label: 'TAMU', color: '#f2c230', sleep: false, tag: null } } : {}), ...(EV.cur?.guest && wall < EV.cur.until ? { tamu: { label: 'TAMU', color: '#f2c230', sleep: false, tag: null } } : {}) };
+      const S: Record<string, Status> = { ...S0, ...(EV.cur?.courier && wall < EV.cur.until ? { kurir: { label: 'TAMU', color: '#f2c230', sleep: false, tag: null } } : {}), ...(EV.cur?.guest && wall < EV.cur.until ? { tamu: { label: 'TAMU', color: '#f2c230', sleep: false, tag: null } } : {}), ...(EV.cur?.visitors && wall < EV.cur.until ? Object.fromEntries(EV.cur.visitors.map((v) => [v, { label: 'TAMU', color: '#f2c230', sleep: false, tag: null }])) : {}) };
       CAL = dataRef.current.cal ?? []; BTCP = dataRef.current.btc ?? null; RADAR = dataRef.current.radar ?? [];
       if (wall - evAt > 500) { evAt = wall; scheduleEvents({ agents, S, wall, data: dataRef.current }); runScenes({ agents, S, wall, data: dataRef.current }); }
       for (const id of WORKERS) { const s = S[id]; MODES[id] = !s || s.label === 'BELUM AKTIF' || s.sleep ? 'off' : s.label.startsWith('POSISI') ? 'pos' : 'idle'; }
@@ -3040,7 +3083,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
         if (!a) a = agents[p.id] = { room: p.seat.room, pending: null, hiddenUntil: 0, x: p.seat.x, y: p.seat.y, vx: 0, vy: 0, face: p.seat.face, path: [], act: p.id === 'vet' ? { ...p.seat, prop: 'tablet' } : p.seat, until: wall + 2000 + Math.random() * 9000, dist: 0, speed: 1.45, carry: null, carryUntil: 0, patrol: 0, last: s.label, run: false, scoldUntil: 0, scoldBy: '', bubble: null, chase: 0, celebrated: s.tp ? s.tag?.text ?? '' : '', angryAt: wall - 6000 };
         // every app open looks different (owner, 29 Nov 2026: "not everybody sitting still"): most of the staff are already
         // up and about — some busy somewhere in the office, some walking — and the ones at a desk get up within seconds
-        if (fresh && !s.sleep && !['tamu', 'kurir', 'vet'].includes(p.id) && !((p.id === 'bos' || p.id === 'akun' || p.id === 'risk') && awayHours(wall))) {
+        if (fresh && !s.sleep && !['tamu', 'kurir', 'vet', ...VISITORS].includes(p.id) && !((p.id === 'bos' || p.id === 'akun' || p.id === 'risk') && awayHours(wall))) {
           const holding = s.label.startsWith('POSISI'), roll = Math.random();
           // mostly on their own floor (one lift for everybody: no queue in front of it right after opening)
           const home = Math.random() < 0.75 ? p.seat.room : -1;
@@ -3063,6 +3106,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
           }
         }
         if (fresh && p.id === 'tamu') { a.hiddenUntil = wall + 1200; a.until = 0; a.face = 'py'; }
+        if (fresh && VISITORS.includes(p.id)) { a.hiddenUntil = wall + 1200; a.until = 0; a.face = 'py'; a.carry = p.id === 'ojol' ? 'food' : p.id === 'acman' ? 'box' : 'galon'; a.carryUntil = wall + 60_000; }
         if (fresh && p.id === 'kurir') { a.hiddenUntil = wall + 1200; a.carry = 'box'; a.carryUntil = wall + 14_000; a.until = 0; a.face = 'py'; }
         if (wall < a.hiddenUntil) continue;                                          // riding the lift
         if (wall < a.scoldUntil) { a.path = []; a.vx = a.vy = 0; continue; }          // frozen while being yelled at
@@ -3297,6 +3341,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
         }
         { const res = k * V.z, ox = k * (V.tx + roomX(r) * V.z), oy = k * (V.ty + roomY(r) * V.z), settled = wall - SPR.moving > 250;
           for (const it of isoSort(list)) drawItem(c, it, t, res, ox, oy, settled, wall); }
+        if (!nightNow) drawSun(c, r, wall);       // on top: the light falls over the floor, the furniture and the people near the glass
         for (const p of PEOPLE) {
           const a = agents[p.id], s = S[p.id]; if (!a || a.room !== r || wall < a.hiddenUntil) continue;
           const [sx, sy] = iso(a.x, a.y);
@@ -3308,6 +3353,17 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
           }
         }
       }
+      { const hh = new Date(wall).getHours() + new Date(wall).getMinutes() / 60;
+        if (!nightNow && hh >= 17 && hh < 19.5) {          // dusk: the desk lamps come on one by one
+          const k0 = Math.min(1, (hh - 17) / 1.5);
+          c.globalCompositeOperation = 'lighter';
+          const glow = (x: number, y: number, z: number, r0: number, col: string) => { const [gx, gy] = iso(x, y, z); const g = c.createRadialGradient(gx, gy, 0, gx, gy, r0); g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(gx - r0, gy - r0, 2 * r0, 2 * r0); };
+          c.setTransform(k * V.z, 0, 0, k * V.z, k * (V.tx + roomX(1) * V.z), k * (V.ty + roomY(1) * V.z));
+          [1.0, 3.4, 6.0, 8.4, 10.6].forEach((y0, i) => { if (k0 * 5 > i) glow(0.9, y0 + 0.1, 22, 22, `rgba(255,200,90,${0.16 * k0})`); });
+          c.setTransform(k * V.z, 0, 0, k * V.z, k * (V.tx + roomX(0) * V.z), k * (V.ty + roomY(0) * V.z));
+          glow(7.1, 5.25, 24, 26, `rgba(255,200,90,${0.18 * k0})`);
+          c.globalCompositeOperation = 'source-over';
+        } }
       if (nightNow) {
         c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = 'rgba(6,10,28,.14)'; c.fillRect(0, 0, cv.width, cv.height); c.restore();   // night: lighter rooms (owner, 15 Nov)
         c.globalCompositeOperation = 'lighter';
@@ -3383,7 +3439,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
         const tps = mine.filter((t) => t.result === 'tp'), sls = mine.filter((t) => t.result === 'sl'), openN = mine.filter((t) => t.result === 'open').length;
         const all = mine.filter((t) => t.result !== 'open').reduce((a, t) => a + Number(t.pnl ?? 0), 0);
         const money = (n: number) => `${n < 0 ? '−' : '+'}$${Math.abs(n).toFixed(2)}`;
-        const JOB: Record<string, string> = { bos: 'Owner', vet: 'Big Bos', alt: 'Trader altcoin: ALT, MACD, LISTING (Binance)', big: 'Trader koin besar: BTC, ETH, SOL… (Binance)', xau: 'Trader emas XAU (MT5)', nas: 'Trader NASDAQ (MT5)', tg: 'Kirim sinyal ke Telegram', risk: 'Manajer risiko', akun: 'Akuntan', it: 'Teknisi: jaga bot Binance & VPS', jaga: 'Satpam', ob: 'Office boy', kurir: 'Kurir', tamu: 'Tamu' };
+        const JOB: Record<string, string> = { ojol: 'Driver ojek online', acman: 'Teknisi AC', galon: 'Tukang galon', bos: 'Owner', vet: 'Big Bos', alt: 'Trader altcoin: ALT, MACD, LISTING (Binance)', big: 'Trader koin besar: BTC, ETH, SOL… (Binance)', xau: 'Trader emas XAU (MT5)', nas: 'Trader NASDAQ (MT5)', tg: 'Kirim sinyal ke Telegram', risk: 'Manajer risiko', akun: 'Akuntan', it: 'Teknisi: jaga bot Binance & VPS', jaga: 'Satpam', ob: 'Office boy', kurir: 'Kurir', tamu: 'Tamu' };
         return (
           <div className="office-card-bg" onClick={() => setCard(null)} data-noswipe>
             <div className="office-card" onClick={(e) => e.stopPropagation()}>
@@ -4038,6 +4094,23 @@ function robovac(t: number, night: boolean): Item {
     const [lx, ly] = iso(x + dir * 0.1, y, 2.1); c.fillStyle = night ? '#f2c230' : Math.floor(t * 2) % 2 ? '#2ee59d' : '#1d7a52'; c.beginPath(); c.arc(lx, ly, 0.7, 0, 7); c.fill();
     if (!night) { const [bx, by] = iso(x + dir * 0.22, y + 0.12, 0.3); c.strokeStyle = 'rgba(80,80,90,.6)'; c.lineWidth = 0.5; c.beginPath(); c.arc(bx, by, 1.1, t * 12, t * 12 + 4); c.stroke(); }
   } };
+}
+/** sunlight through the window wall (29 Nov 2026): warm patches on the floor that slowly move and stretch through the day
+ *  (long and low in the morning and late afternoon, short at noon, orange near sunset); faint when it rains or snows */
+function drawSun(c: C, room: number, now: number) {
+  if (FLAT && room > 0) return;
+  const d = new Date(now), h = d.getHours() + d.getMinutes() / 60; if (h < 7 || h >= 17.8) return;
+  const f = (h - 7) / 10.8, elev = Math.sin(Math.PI * f), len = 1.6 + (1 - elev) * 4.2, dy = (f - 0.5) * 3.4;
+  const a = (0.22 + 0.16 * elev) * (WEATHER.kind ? 0.3 : 1) * Math.min(1, (h - 7) * 2, (17.8 - h) * 2);
+  const warm = f > 0.78 ? '255,170,90' : f < 0.15 ? '255,214,150' : '255,226,160';
+  c.save(); c.globalCompositeOperation = 'screen';          // brightens what is under it, like light on a wooden floor
+  for (let y = 0.7; y < NY - 1.2; y += 2.15) {
+    const y0 = Math.max(0.2, Math.min(NY - 0.2, y + dy * 0.15)), y1 = Math.min(NY - 0.2, y0 + 1.25);
+    const pts = [iso(0.05, y0, 0.3), iso(0.05, y1, 0.3), iso(Math.min(NX - 0.5, len), Math.min(NY - 0.2, y1 + dy), 0.3), iso(Math.min(NX - 0.5, len), Math.min(NY - 0.2, y0 + dy), 0.3)];
+    const g = c.createLinearGradient(pts[0][0], pts[0][1], pts[2][0], pts[2][1]); g.addColorStop(0, `rgba(${warm},${a})`); g.addColorStop(1, `rgba(${warm},0)`);
+    c.fillStyle = g; c.beginPath(); c.moveTo(pts[0][0], pts[0][1]); for (const q of pts.slice(1)) c.lineTo(q[0], q[1]); c.closePath(); c.fill();
+  }
+  c.restore();
 }
 /** birds crossing behind the glass on a clear day */
 function drawBirds(c: C, room: number, t: number) {
