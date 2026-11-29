@@ -108,7 +108,7 @@ export function BotControlCard() {
     stop_balance_usdt: 'Rem saldo', max_loss_streak: 'Rem beruntun', leverage_auto: 'Leverage', leverage: 'Leverage', margin_isolated: 'Margin', daily_summary: 'Ringkasan', summary_hours_kst: 'Jam ringkasan', exclude: 'Koin' };
   const show = (k: BotKey, x: unknown) => (x == null ? '—' : typeof x === 'boolean' ? (x ? 'nyala' : 'mati') : Array.isArray(x) ? (x.length ? x.join(', ').replace(/USDT/g, '') : '—')
     : k === 'risk_percent' ? `${nf(x as number)}%` : k === 'risk_usdt' || k === 'stop_balance_usdt' ? `$${nf(x as number)}` : k === 'risk_mode' ? (x === 'usdt' ? 'USD' : '%') : String(x));
-  const posTxt = `${v<number>('max_positions', 3)} + ${v<boolean>('buy_enabled', true) ? v<number>('max_buy_positions', 3) : 0} + ${v<boolean>('mb_enabled', true) ? v<number>('max_mb_positions', 3) : 0} + ${v<boolean>('lst_enabled', true) ? v<number>('max_lst_positions', 3) : 0} + ${v<boolean>('z7_enabled', false) ? v<number>('max_z7_positions', 3) : 0}`;
+  const posTxt = `${v<number>('max_positions', 3)} + ${v<boolean>('buy_enabled', true) ? v<number>('max_buy_positions', 3) : 0} + ${v<boolean>('mb_enabled', true) ? v<number>('max_mb_positions', 3) : 0} + ${v<boolean>('lst_enabled', true) ? v<number>('max_lst_positions', 3) : 0}${v<boolean>('z7_enabled', false) ? ` + ${v<number>('max_z7_positions', 3)}` : ''}`;
   const changed = BOT_KEYS.filter((k) => !same(set[k], c.set[k]) && !same(v(k, null as unknown as BotVal), ap?.cfg?.[k]));
   const tiles: Array<[string, string, string, string, string]> = [
     ['pos', '⇅', 'Posisi', posTxt, 'ALT · BIG · MACD · LISTING · Z7'],

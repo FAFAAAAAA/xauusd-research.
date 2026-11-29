@@ -4,7 +4,7 @@ import { call, fmt, px, usePeek } from '@/components/client';
 import { ErrorBox, Flash, Loading, PageHead, SecHead, Seg, Sheet, Spinner, toast } from '@/components/Status';
 import Link from 'next/link';
 import { MarketSwitch, useMarket } from '@/components/MarketSwitch';
-import { JOURNAL_KEYS, marketOfJournal } from '@/lib/core/markets';
+import { JOURNAL_KEYS, RETIRED, marketOfJournal } from '@/lib/core/markets';
 import { driftReport, liveSignalFrom, lotFor, type JournalTrade, type JournalStats } from '@/lib/core/journal';
 import TradeDashboard, { type CashFlow } from '@/components/TradeDashboard';
 import LiveTradeChart from '@/components/LiveTradeChart';
@@ -271,7 +271,7 @@ export default function TradePage() {
           <SecHead title="Catat trade" />
           <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))' }}>
             <div className="picker"><span className="label">Metode</span>
-              <Seg full label="Metode" options={[...JOURNAL_KEYS[market], 'lain'].map((s) => [s, NAME[s]] as const)} value={draft.strategy} onChange={(s) => setDraft({ ...draft, strategy: s })} /></div>
+              <Seg full label="Metode" options={[...JOURNAL_KEYS[market].filter((k) => !RETIRED.has(k)), 'lain'].map((s) => [s, NAME[s]] as const)} value={draft.strategy} onChange={(s) => setDraft({ ...draft, strategy: s })} /></div>
             <div className="picker"><span className="label">Arah</span>
               <Seg full label="Arah" options={[['BUY', 'BUY'], ['SELL', 'SELL']] as const} value={draft.side} onChange={(s) => setDraft({ ...draft, side: s })} /></div>
           </div>
@@ -318,7 +318,7 @@ export default function TradePage() {
       <section className="group">
         <SecHead title="Performa per metode" />
         <div className="perf-cards">
-          {JOURNAL_KEYS[market].map((k) => {
+          {JOURNAL_KEYS[market].filter((k) => !RETIRED.has(k) || (j.stats[k]?.open ?? 0) > 0).map((k) => {   /* retired parts only while they still hold a position */
             const s = j.stats[k] ?? { closed: 0, open: 0, wins: 0, losses: 0, winRate: null, pnl: 0, avgR: null };
             const win = s.winRate == null ? null : s.winRate * 100, bt = BT[k] ? BT[k].win * 100 : null;
             const tap = STRATEGY_INFO[k] ? { role: 'button', tabIndex: 0, onClick: () => setInfo(k), onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter') setInfo(k); } } : {};

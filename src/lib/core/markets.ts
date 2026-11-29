@@ -13,6 +13,8 @@ const ADAPTER: Record<string, Market> = { metode_crypto_donchian: 'crypto', meto
 const VERSION: Record<string, Market> = { 'metode crypto-donchian-v1': 'crypto', 'metode alt-volbreak-v1': 'crypto', 'metode alt-breakdown-v1': 'crypto', 'metode snr-sell-v1': 'crypto', 'metode bz-v1': 'crypto' };
 /** journal / risk-calculator keys per market (in display order) */
 export const JOURNAL_KEYS: Record<Market, string[]> = { forex: ['v2', 'v1', 'nas'], crypto: ['snr', 'btc', 'mb', 'lst', 'z7', 'bz'] };
+/** strategies the bot no longer runs (owner, 29 Nov 2026: the Trade page shows only what is in use; old trades stay in the journal) */
+export const RETIRED = new Set(['z7', 'bz']);
 export const RISK_KEYS: Record<Market, Array<'v2' | 'v1' | 'nas' | 'btc' | 'alt' | 'snr' | 'bz'>> = { forex: ['v2', 'v1', 'nas'], crypto: ['snr', 'bz'] };
 
 export const marketOfAdapter = (k: string): Market => ADAPTER[k] ?? 'forex';

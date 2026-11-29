@@ -3054,7 +3054,16 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
           continue;
         }
         if (a.pending && !a.path.length && a.act.id.startsWith('lift-')) {
-          if (SHAPE === 'tower' && wall < LIFTCTL.busyUntil) { a.face = 'ny'; a.vx = a.vy = 0; continue; }      // the lift is busy: wait for it
+          if (SHAPE === 'tower' && wall < LIFTCTL.busyUntil) {
+            // the lift is busy (29 Nov 2026, owner: no queue): step in with the others — several people ride together,
+            // the cabin shows one of them; everyone else steps out on their floor when the trip is done
+            const nx = a.pending; a.pending = null;
+            const R0 = LIFTCTL.ride, boarding = !!R0 && R0.from === a.room && wall < R0.t0 + R0.dA + R0.dB;
+            const dur = boarding && R0 ? R0.t0 + R0.dur - wall + Math.abs(nx.room - R0.to) * 1400 : 1700 + Math.abs(nx.room - a.room) * 1400 + 1700;
+            a.room = nx.room; a.x = lwX(nx.room); a.y = LIFT_WAIT; a.vx = a.vy = 0; a.hiddenUntil = wall + dur; a.face = 'py';
+            a.act = nx; a.until = Math.max(a.until, wall + dur); a.path = findPath(grids[a.room], a.x, a.y, nx.x, nx.y);
+            continue;
+          }
           const nx = a.pending; a.pending = null;
           const from = a.room, dA = Math.abs(LIFTPOS.r - from) * 1100, dB = 1700, dC = Math.abs(nx.room - from) * 1400, dD = 1700;
           const ride: Ride = { from, to: nx.room, start: LIFTPOS.r, t0: wall, dA, dB, dC, dD, dur: dA + dB + dC + dD };
@@ -3534,30 +3543,29 @@ function drawPositions(c: C, list: Pos[], t: number) {
 /** the RADAR board (29 Nov 2026) on the back wall of the trading floor, left of the TV: the coins closest to a bot signal,
  *  same line as on the Trade page (red under half way, yellow from half way, green = through the level, waiting for the H4 close) */
 function drawRadarBoard(c: C, t: number) {
-  const x0 = 0.7, x1 = 4.15, z0 = 42, z1 = 94;
+  const x0 = 0.55, x1 = 3.35, z0 = 40, z1 = 86;      // well left of the LIVE TV (x 4.4): a clear gap between the boards
   const [ox, oy] = iso(x0, 0, z1), w = (x1 - x0) * TW, h = z1 - z0;
   const mono = (wt: number, px: number) => `${wt} ${px}px ui-monospace, Menlo, monospace`;
   const fillOf = (x: { strat: string; dist: number | null }) => x.strat === 'mb' ? 0.5 : x.dist == null ? 0.25 : x.dist <= 0 ? 1 : x.dist <= 0.33 ? 0.75 : x.dist <= 0.66 ? 0.5 : 0.25;
-  const list = RADAR.slice().sort((a, b) => fillOf(b) - fillOf(a) || (a.dist ?? 9) - (b.dist ?? 9)).slice(0, 6);
+  const list = RADAR.slice().sort((a, b) => fillOf(b) - fillOf(a) || (a.dist ?? 9) - (b.dist ?? 9)).slice(0, 5);
   c.save(); c.translate(ox, oy); c.transform(1, 0.5, 0, 1, 0, 0);
   c.fillStyle = '#111214'; c.fillRect(-2.5, -2.5, w + 5, h + 5);
   const bg = c.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, '#13213a'); bg.addColorStop(1, '#0a1220'); c.fillStyle = bg; c.fillRect(0, 0, w, h);
   c.textBaseline = 'middle';
-  // header: a radar sweep + title
-  const cx = 7, cy = 7; c.strokeStyle = 'rgba(46,229,157,.55)'; c.lineWidth = 0.5; c.beginPath(); c.arc(cx, cy, 3.6, 0, 7); c.stroke(); c.beginPath(); c.arc(cx, cy, 1.8, 0, 7); c.stroke();
-  const an = t * 2.4; c.strokeStyle = '#2ee59d'; c.lineWidth = 0.8; c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + Math.cos(an) * 3.6, cy + Math.sin(an) * 3.6); c.stroke();
-  c.font = mono(800, 6.4); c.fillStyle = '#ffffff'; c.fillText('RADAR', 13, 7.3);
-  c.fillStyle = 'rgba(255,255,255,.14)'; c.fillRect(4, 13, w - 8, 0.6);
-  if (!list.length) { c.font = mono(700, 5); c.fillStyle = '#6f93b8'; c.textAlign = 'center'; c.fillText('belum ada yang dekat', w / 2, 13 + (h - 13) / 2); c.textAlign = 'left'; }
-  const top = 15, rh = Math.min(7.4, (h - top - 1.5) / Math.max(1, list.length));
+  // header: only a small radar sweep (owner: no title text)
+  const cx = w / 2, cy = 6; c.strokeStyle = 'rgba(46,229,157,.55)'; c.lineWidth = 0.5; c.beginPath(); c.arc(cx, cy, 3.4, 0, 7); c.stroke(); c.beginPath(); c.arc(cx, cy, 1.7, 0, 7); c.stroke();
+  const an = t * 2.4; c.strokeStyle = '#2ee59d'; c.lineWidth = 0.8; c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + Math.cos(an) * 3.4, cy + Math.sin(an) * 3.4); c.stroke();
+  c.fillStyle = 'rgba(255,255,255,.14)'; c.fillRect(4, 11.5, w - 8, 0.6);
+  if (!list.length) { c.font = mono(700, 4.2); c.fillStyle = '#6f93b8'; c.textAlign = 'center'; c.fillText('belum ada', w / 2, 12 + (h - 12) / 2); c.textAlign = 'left'; }
+  const top = 13, rh = Math.min(6.6, (h - top - 1.5) / Math.max(1, list.length));
   list.forEach((x, i) => {
     const y = top + rh * (i + 0.5), f = fillOf(x), done = f >= 1, col = done ? '#2ee59d' : f >= 0.5 ? '#f2c230' : '#ff5a5a';
     if (i % 2 === 0) { c.fillStyle = 'rgba(255,255,255,.04)'; c.fillRect(3, y - rh / 2, w - 6, rh); }
-    const fs = Math.min(5.2, rh * 0.75);
+    const fs = Math.min(4.4, rh * 0.68);
     c.font = mono(800, fs); c.fillStyle = x.side === 'BUY' ? '#2ee59d' : '#ff6b6b'; c.fillText(x.side === 'BUY' ? 'B' : 'S', 4, y);
-    c.fillStyle = '#ffffff'; let name = x.sym.replace(/USDT$/, ''); while (name.length > 2 && c.measureText(name).width > w * 0.42) name = name.slice(0, -1); c.fillText(name, 9.5, y);
-    // the line: grey track, coloured fill; green blinks softly while it waits for the candle close
-    const gx = w * 0.58, gw = w * 0.38, gh = 1.6;
+    // the name never runs into the line: shortened until it fits the space before it
+    const gx = w * 0.6, gw = w * 0.35, gh = 1.5;
+    c.fillStyle = '#ffffff'; let name = x.sym.replace(/USDT$/, '').replace(/^1000/, ''); while (name.length > 2 && c.measureText(name).width > gx - 9 - 2.5) name = name.slice(0, -1); c.fillText(name, 8.5, y);
     c.fillStyle = 'rgba(255,255,255,.14)'; c.fillRect(gx, y - gh / 2, gw, gh);
     c.globalAlpha = done ? 0.65 + 0.35 * Math.sin(t * 5) : 1; c.fillStyle = col; c.fillRect(gx, y - gh / 2, gw * f, gh); c.globalAlpha = 1;
   });
