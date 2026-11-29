@@ -11,7 +11,6 @@ import { idrT, costIdrIn, usdT, type CashMove } from '@/lib/core/company';
  *  - Na (ALT) and Ni (BTC / BIG): at the desk with open positions, otherwise normal office life
  *    (coffee, water, snacks, window, phone, beanbag, sofa nap, meeting, exercise, toilet …), asleep when the bot is silent.
  *  - Nu (XAU) and Ne (NASDAQ): same for the MT5 EA, off on weekends (MT5 closed).
- *  - MACD and LISTING (29 Nov 2026): their own desk against the back wall of the trading floor, same rules.
  *  - On every app open most people are already up and about; a take profit throws confetti and the floor claps.
  *  - Noel (Telegram): at his desk sending messages when a trade opened / closed in the last 3 minutes.
  *  - Pentoel (security = watchdog) patrols, ALARM when something is silent.
@@ -71,12 +70,9 @@ const PEOPLE: Person[] = [
   { id: 'bos', name: 'Marcel', role: 'OWNER', seat: seat('bos', 0, 6.4, 4.0, 'py', 'NGITUNG CUAN'), hair: '#2e221a', skin: '#d6a07a', shirt: '#1e1f23', pants: '#2a2b30', style: 'curtain', lips: '#b97a6c' },
 
   { id: 'alt', name: 'ALT', role: 'ALT', seat: seat('alt', 1, 2.35, 1.55, 'nx'), hair: '#5a3825', skin: '#f3cba5', shirt: '#e5484d', pants: '#2c3e66', style: 'short' },
-  { id: 'big', name: 'BTC', role: 'BTC', seat: seat('big', 1, 2.35, 3.75, 'nx'), hair: '#1b1b1b', skin: '#d9a477', shirt: '#2fb67c', pants: '#34363c', style: 'cap', cap: '#1f2024' },
+  { id: 'big', name: 'BIG', role: 'BIG', seat: seat('big', 1, 2.35, 3.75, 'nx'), hair: '#1b1b1b', skin: '#d9a477', shirt: '#2fb67c', pants: '#34363c', style: 'cap', cap: '#1f2024' },
   { id: 'xau', name: 'XAU', role: 'XAU', seat: seat('xau', 1, 2.35, 5.95, 'nx'), hair: '#b8692b', skin: '#f5d2b3', shirt: '#f2c230', pants: '#4b4038', style: 'long' },
   { id: 'nas', name: 'NASDAQ', role: 'NASDAQ', seat: seat('nas', 1, 2.35, 8.15, 'nx'), hair: '#3e2a1e', skin: '#ebbd94', shirt: '#4c7dff', pants: '#26272b', style: 'bun' },
-  // MACD and LISTING (29 Nov 2026): their own desk against the back wall of the trading floor
-  { id: 'mb', name: 'MACD', role: 'MACD', seat: seat('mb', 1, 4.35, 1.7, 'ny'), hair: '#2a2a2a', skin: '#e3b088', shirt: '#14b8a6', pants: '#2b3440', style: 'slick', glasses: true },
-  { id: 'lst', name: 'LISTING', role: 'LISTING', seat: seat('lst', 1, 5.95, 1.7, 'ny'), hair: '#7a3b2a', skin: '#f6d1b4', shirt: '#ec4899', pants: '#3a2f45', style: 'bun', lips: '#d0606a' },
   { id: 'tg', name: 'Admin Telegram', role: 'TELEGRAM', seat: seat('tg', 1, 2.35, 10.35, 'nx', 'BALAS CHAT'), hair: '#6b3e26', skin: '#f0c49c', shirt: '#229ed9', pants: '#2c2f36', style: 'curly', headset: true },
   { id: 'risk', name: 'Manajer Risiko', role: 'RISIKO', seat: seat('risk', 1, 8.15, 4.2, 'py', 'CEK RISIKO'), hair: '#2b1d16', skin: '#f1c7a3', shirt: '#7b5cd6', pants: '#2a2b30', style: 'bun', glasses: true, lips: '#c06a62' },
   { id: 'akun', name: 'Akuntan', role: 'AKUNTAN', seat: seat('akun', 1, 6.95, 4.2, 'py', 'PEMBUKUAN'), hair: '#4a2c1c', skin: '#efc39f', shirt: '#f08a3c', pants: '#3a3f4a', style: 'long', lips: '#c9615a' },
@@ -86,7 +82,7 @@ const PEOPLE: Person[] = [
   { id: 'tamu', name: 'Klien', role: 'KLIEN', seat: { ...seat('tamu', 2, 13.5, 0.95, 'py', 'DATANG'), pose: 'stand' }, hair: '#3a2a20', skin: '#efc9a4', shirt: '#3b4a6b', pants: '#2a2f3a', style: 'slick', tie: true, glasses: true },
   { id: 'kurir', name: 'Kurir', role: 'KURIR', seat: { ...seat('kurir', 2, 11.65, 0.95, 'py', 'DATANG'), pose: 'stand' }, hair: '#222', skin: '#e2b48a', shirt: '#e5484d', pants: '#2a2b30', style: 'cap', cap: '#c0392b' },
 ];
-const WORKERS = ['alt', 'big', 'mb', 'lst', 'xau', 'nas', 'tg'];
+const WORKERS = ['alt', 'big', 'xau', 'nas', 'tg'];
 /** pastel bubble behind each cat-menu icon */
 const MENU_TINT: Record<string, string> = { perusahaan: '#dbeafe', dadakan: '#ffe4e6', laporan: '#dcfce7', galeri: '#fef3c7', foto: '#e0e7ff', kopi: '#fde68a', pizza: '#fecaca', senam: '#cffafe', kucing: '#bae6fd', ultah: '#fbcfe8', trade: '#d1fae5' };
 const LIFT = { x: 11.65, y: 0.6 };
@@ -161,7 +157,7 @@ const PACE: Array<[number, number, number]> = [[0, 4.0, 3.2], [0, 9.0, 3.6], [0,
 /** Ny. Vetrycia's face while she watches a drama: changes every few seconds */
 const vetMood = (t: number) => (['SEDIH', 'MAKAN POPCORN', 'NANGIS', 'KETAWA'] as const)[Math.floor(t / 4.5) % 4];
 const VET_SORRY = ['Ampun bu!', 'Siap bu!', 'Maaf bu…', 'Iya bu bos!'];
-const PARTNER: Record<string, string> = { alt: 'big', big: 'alt', mb: 'lst', lst: 'mb', xau: 'nas', nas: 'xau', tg: 'alt' };
+const PARTNER: Record<string, string> = { alt: 'big', big: 'alt', xau: 'nas', nas: 'xau', tg: 'alt' };
 const YELL = ['KERJA!!', 'PROFIT MANA?!', 'JANGAN SANTAI!', 'CEPAT!!', 'GAJI POTONG!', 'BALIK KE MEJA!', 'LEMBUR KAMU!'];
 const SL_YELL = ['KENA SL LAGI?!', 'RUGI TERUS!', 'MAU DIPECAT?!'];
 const SORRY = ['Ampun bos!', 'Iya bos!', 'Siap bos!', 'Maaf bos…'];
@@ -692,14 +688,10 @@ const SCRIPTS: Script[] = [
   { key: 'naksir2', roles: ['jaga', 'akun'], label: 'NGOBROL', lines: [
     [0, 'Mbak Akuntan, pulang bareng?', BK, { label: 'NAKSIR' }], [1, 'Bapak kan jaga malam', BK], [0, 'Oh iya… lupa', BK, { label: 'MALU' }], [1, 'Hihi', PK, { label: 'KETAWA' }]] },
   // more drama (29 Nov 2026)
-  { key: 'lembah', roles: ['mb', 'w'], label: 'NGOBROL', lines: [
+  { key: 'lembah', roles: ['alt', 'w'], label: 'NGOBROL', lines: [
     [0, 'Sstt… MACD-nya bikin lembah kedua', BK, { label: 'DEG-DEGAN' }], [1, 'Terus? Masuk?', BK], [0, 'Tunggu H4 tutup dulu dong', BK], [1, 'Lama amat!', RD, { label: 'KESAL' }], [0, 'Sabar itu bagian dari sistem', GR, { label: 'SENANG' }]] },
-  { key: 'listing', roles: ['lst', 'w'], label: 'NGOBROL', lines: [
+  { key: 'listing', roles: ['alt', 'w'], label: 'NGOBROL', lines: [
     [0, 'Ada koin baru listing!', GR, { label: 'SEMANGAT', pose: 'jump' }], [1, 'Beli sekarang?!', BK, { label: 'SEMANGAT' }], [0, 'Enggak! Tunggu 24 jam, terus SELL', BK, { label: 'MENJELASKAN', pose: 'stand' }], [1, 'Kok jual?', BK, { label: 'BINGUNG' }], [0, 'Biasanya hype-nya kempes', GR], [1, 'Ooh… pinter juga', BK, { label: 'KAGUM' }]] },
-  { key: 'rebutmeja', roles: ['mb', 'lst'], label: 'REBUTAN', fight: true, exit: [null, 'NGAMBEK'], lines: [
-    [1, 'MACD! Monitormu nyenggol monitorku!', RD, { label: 'KESAL' }], [0, 'Mejaku cuma segini…', BK, { label: 'GUGUP' }], [1, 'Geser dikit!', RD], [0, 'Udah mentok tembok!', RD, { label: 'KESAL' }], [1, 'Hmph!', RD, { label: 'NGAMBEK' }]] },
-  { key: 'pendatang', roles: ['w', 'mb'], label: 'NGOBROL', lines: [
-    [0, 'Eh, kamu anak baru ya?', BK], [1, 'Iya, MACD. Salam kenal!', GR, { label: 'SENYUM' }], [0, 'Kerjanya apa?', BK], [1, 'Nunggu dua lembah yang mirip', BK], [0, 'Kayak nunggu jodoh ya', BK, { label: 'KETAWA' }], [1, 'Wkwk, persis', BK, { label: 'KETAWA' }]] },
   { key: 'fomo', roles: ['w', 'w'], label: 'DEBAT', fight: true, exit: ['NGAMBEK', null], lines: [
     [0, 'Koin itu terbang 40%! Kok kita nggak masuk?!', RD, { label: 'FOMO' }], [1, 'Nggak ada sinyal, ya nggak masuk', BK], [0, 'Tapi kan…', RD], [1, 'FOMO itu musuh, bro', GR, { label: 'SABAR' }], [0, 'Iya, iya… nyesel aja', BK, { label: 'NGAMBEK' }]] },
   { key: 'mimpi', roles: ['w', 'w'], label: 'NGOBROL', lines: [
@@ -714,12 +706,12 @@ const SCRIPTS: Script[] = [
     [0, 'Mulai hari ini aku diet!', GR, { label: 'SEMANGAT' }], [1, 'Terus itu gorengan di tanganmu?', BK], [0, 'Ini… cheating day', BK, { label: 'MALU' }], [1, 'Tiap hari cheating day', BK, { label: 'KETAWA' }]] },
   { key: 'bosdatang', roles: ['w', 'w'], label: 'NGOBROL', lines: [
     [0, 'Main game satu ronde lagi…', BK, { label: 'MAIN HP' }], [1, 'BOS DATANG!', RD, { label: 'PANIK', pose: 'jump' }], [0, 'HAH?!', RD, { label: 'PANIK', pose: 'jump' }], [1, 'Bercanda~', BK, { label: 'KETAWA', pose: 'stand' }], [0, 'Awas kamu ya!', RD, { label: 'KESAL', pose: 'stand' }]] },
-  { key: 'naksir3', roles: ['lst', 'w'], label: 'NGOBROL', lines: [
-    [1, 'LISTING, mau kopi? Aku bikinin', PK, { label: 'NAKSIR' }], [0, 'Boleh… gulanya dikit ya', PK, { label: 'MALU' }], [1, 'Kamu udah manis soalnya', PK], [0, 'Iiih, gombal!', PK, { label: 'MALU', pose: 'jump' }]] },
+  { key: 'naksir3', roles: ['w', 'w'], label: 'NGOBROL', lines: [
+    [1, '{0}, mau kopi? Aku bikinin', PK, { label: 'NAKSIR' }], [0, 'Boleh… gulanya dikit ya', PK, { label: 'MALU' }], [1, 'Kamu udah manis soalnya', PK], [0, 'Iiih, gombal!', PK, { label: 'MALU', pose: 'jump' }]] },
   { key: 'bosbaik', roles: ['bos', 'w'], label: 'NGOBROL', hours: [8, 22], lines: [
     [0, 'Kamu… kerja bagus minggu ini', GR, { label: 'MEMUJI' }], [1, 'Hah? Bos muji aku?', BK, { label: 'KAGET' }], [0, 'Jangan dibiasain!', RD, { label: 'MALU' }], [1, 'Siap bos! Hehe', GR, { label: 'SENANG', pose: 'jump' }]] },
-  { key: 'catatan', roles: ['akun', 'lst'], label: 'NGOBROL', lines: [
-    [0, 'LISTING, kenapa SL kamu 10%? Lebar banget', BK, { label: 'TANYA' }], [1, 'Koin baru goyangnya liar, Mbak', BK], [0, 'TP-nya?', BK], [1, '20%. Tetap RR 1:2', GR], [0, 'Oke, saya catat', GR, { label: 'MENCATAT' }]] },
+  { key: 'catatan', roles: ['akun', 'alt'], label: 'NGOBROL', lines: [
+    [0, 'ALT, kenapa SL koin listing 10%? Lebar banget', BK, { label: 'TANYA' }], [1, 'Koin baru goyangnya liar, Mbak', BK], [0, 'TP-nya?', BK], [1, '20%. Tetap RR 1:2', GR], [0, 'Oke, saya catat', GR, { label: 'MENCATAT' }]] },
   { key: 'telpon', roles: ['w'], label: 'TELPON MAMA', lines: [
     [0, 'Halo ma… iya udah makan', BK], [0, 'Iya, kerjanya lancar kok', BK], [0, 'Nanti pulang ma. Dah!', GR, { label: 'SENANG' }]] },
 ];
@@ -733,7 +725,7 @@ const MEET: Record<number, Array<Array<[number, number, Face]>>> = {
 };
 type Scene = { s: Script; who: string[]; spots: Spot[]; t0: number; talking: boolean; i: number; next: number; meet: string };
 const SC: { list: Scene[]; next: number; grudge: Record<string, number> } = { list: [], next: 0, grudge: {} };
-const shortName = (id: string) => ({ ob: 'Mas OB', jaga: 'Pak Satpam', bos: 'Marcel', vet: 'Bu', akun: 'Mbak Akuntan', risk: 'Bu Risk', alt: 'ALT', big: 'BTC', mb: 'MACD', lst: 'LISTING', xau: 'XAU', nas: 'NASDAQ', tg: 'Admin' } as Record<string, string>)[id] ?? PEOPLE.find((p) => p.id === id)?.name ?? '';
+const shortName = (id: string) => ({ ob: 'Mas OB', jaga: 'Pak Satpam', bos: 'Marcel', vet: 'Bu', akun: 'Mbak Akuntan', risk: 'Bu Risk', alt: 'ALT', big: 'BIG', xau: 'XAU', nas: 'NASDAQ', tg: 'Admin' } as Record<string, string>)[id] ?? PEOPLE.find((p) => p.id === id)?.name ?? '';
 const pairKey = (a: string, b: string) => [a, b].sort().join('|');
 function sceneFree(ctx: EvCtx, id: string) {
   const a = ctx.agents[id]; if (!a || !freeFor(ctx, id)) return false;
@@ -923,10 +915,9 @@ export function statuses(data: OfficeData, now: number): Record<string, Status> 
   const silent = (data.binance && !bOn) || (data.mt5 && !mOn && !wk);
   const lastMsg = data.trades.map((t) => ({ t, at: Math.max(t.openedAt ?? 0, t.closedAt ?? 0) })).filter((x) => now - x.at < 3 * 60_000).sort((a, b) => b.at - a.at)[0];
   return {
-    alt: one('snr|bz|z7', bOn, data.binance, false, (t) => `${coin(t)}USDT`),   // leftover BZ / Z7 positions show under ALT
+    // one character per market (owner, 29 Nov 2026): ALT = every altcoin part (ALT, MACD, LISTING, leftover BZ / Z7), BIG = the big coins
+    alt: one('snr|mb|lst|bz|z7', bOn, data.binance, false, (t) => `${coin(t)}USDT`),
     big: one('btc', bOn, data.binance, false, (t) => `${coin(t)}USDT`),
-    mb: one('mb', bOn, data.binance, false, (t) => `${coin(t)}USDT`),
-    lst: one('lst', bOn, data.binance, false, (t) => `${coin(t)}USDT`),
     xau: one('v2|v1', mOn, data.mt5, wk, () => 'xau'),
     nas: one('nas', mOn, data.mt5, wk, () => 'nas'),
     tg: !data.binance && !data.mt5 ? { label: 'BELUM AKTIF', color: '#8a8f98', sleep: false, tag: null }
@@ -1675,7 +1666,6 @@ const moved = (it: Item, dx: number, dy: number): Item => ({
 });
 const near = (it: Item, x: number, y: number) => Math.abs(it.x0 - x) < 0.06 && Math.abs(it.y0 - y) < 0.06;
 /** the three rooms: 0 = boss office (top), 1 = trading floor (middle), 2 = lobby / pantry / gym / lounge (bottom) */
-const id2col = (id: string) => PEOPLE.find((p) => p.id === id)?.shirt ?? '#ffffff';
 function furniture(theme = 'modern'): Item[][] {
   const all = baseItems(), R: Item[][] = [[], [], []];
   const take = (x: number, y: number) => all.filter((it) => near(it, x, y));
@@ -1759,25 +1749,6 @@ function furniture(theme = 'modern'): Item[][] {
     const [a0, a1] = iso(11.9, 5.3, 0), [b0, b1] = iso(11.9, 5.3, 20); c.strokeStyle = '#e9e9e7'; c.lineWidth = 0.8; c.beginPath(); c.moveTo(a0, a1); c.lineTo(b0, b1); c.stroke();
     const wv = Math.sin(t * 3) * 1; c.fillStyle = '#e5484d'; c.beginPath(); c.moveTo(b0, b1); c.lineTo(b0 + 7, b1 + 2 + wv); c.lineTo(b0, b1 + 4.5); c.closePath(); c.fill();
   } });
-  // trading floor (29 Nov 2026): MACD and LISTING share a long desk against the back wall, screens towards us
-  R[1].push({ x0: 3.6, y0: 0.2, x1: 6.7, y1: 1.05, draw: (c, t) => {
-    shadow(c, 3.6, 0.2, 3.1, 0.85);
-    box(c, 3.64, 0.25, 0.08, 0.75, 0, 15, '#1e1f23'); box(c, 6.58, 0.25, 0.08, 0.75, 0, 15, '#1e1f23'); box(c, 5.11, 0.25, 0.08, 0.75, 0, 15, '#1e1f23');
-    box(c, 3.75, 0.25, 0.55, 0.7, 0, 15, '#24252a', '#1b1c20', '#2d2e34');
-    if (THEME.paint) box(c, 3.6, 0.2, 3.1, 0.85, 15, 2.2, '#d9ac7a', '#a8774c', '#bf8d5f'); else box(c, 3.6, 0.2, 3.1, 0.85, 15, 2.2, '#f7f7f5', '#d6d5d1', '#e7e6e2');
-    for (const [id, cx] of [['mb', 4.35], ['lst', 5.95]] as const) {
-      for (const [xa, xb] of [[cx - 0.62, cx - 0.04], [cx + 0.04, cx + 0.62]]) {
-        box(c, (xa + xb) / 2 - 0.05, 0.32, 0.1, 0.1, 17.2, 4, '#1e1f23');
-        box(c, xa, 0.38, xb - xa, 0.07, 20, 12, '#1e1f23', '#141518', '#1e1f23');
-        const A = xa + 0.04, B = xb - 0.04;
-        screenPlane(c, (u, z) => iso(A + u * (B - A), 0.455, 21 + z * 10), MODES[id] ?? 'idle', t, Math.floor(xa * 10));
-      }
-      box(c, cx - 0.3, 0.62, 0.6, 0.2, 17.2, 0.8, '#e3e3e1');        // keyboard
-    }
-    cyl(c, 3.85, 0.85, 17.2, 0.06, 3, id2col('mb'), '#0f8f83'); cyl(c, 6.5, 0.85, 17.2, 0.06, 3, id2col('lst'), '#be3a7d');   // their mugs
-    lamp(c, 5.15, 0.4);
-  } });
-  R[1].push(...chair(4.35, 1.7, 'ny'), ...chair(5.95, 1.7, 'ny'));
   // trading floor: shared hot desk with laptops, whiteboard
   R[1].push({ x0: 6.45, y0: 4.65, x1: 8.55, y1: 5.55, draw: (c) => {
     shadow(c, 6.45, 4.65, 2.1, 0.9);
@@ -2651,7 +2622,7 @@ function selfie(key: string, title: string, when: string, pid: string): string {
       c.textAlign = 'left'; c.textBaseline = 'alphabetic';
     }
     // who: two neat rows, nobody hiding anybody; the TP trader in the middle in front, biggest
-    const others = ['alt', 'big', 'mb', 'lst', 'xau', 'nas', 'tg', 'bos', 'vet', 'ob', 'jaga', 'risk'].filter((id) => id !== pid).sort((a, b) => R(`o${a}`) - R(`o${b}`));
+    const others = ['alt', 'big', 'xau', 'nas', 'tg', 'bos', 'vet', 'ob', 'jaga', 'risk'].filter((id) => id !== pid).sort((a, b) => R(`o${a}`) - R(`o${b}`));
     const back = others.slice(0, 4), front = others.slice(4, 8);
     const draw = (id: string, X: number, Y: number, k: number, face: Face) => {
       const p = PEOPLE.find((q) => q.id === id); if (!p) return;
@@ -2742,7 +2713,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
     const coin = (t: JournalTrade) => (/Bot Binance ([0-9A-Z]+)/.exec(t.note ?? '')?.[1] ?? '').replace(/USDT$/, '');
     return data.trades.filter((t) => t.result === 'tp' && t.closedAt).map((t) => {
       const pnl = Number(t.pnl ?? 0), name = t.strategy === 'v2' || t.strategy === 'v1' ? 'XAU' : t.strategy === 'nas' ? 'NAS' : coin(t) || 'TP';
-      const pid = ({ snr: 'alt', btc: 'big', mb: 'mb', lst: 'lst', z7: 'alt', bz: 'alt', v2: 'xau', v1: 'xau', nas: 'nas' } as Record<string, string>)[t.strategy] ?? 'alt';
+      const pid = ({ snr: 'alt', btc: 'big', mb: 'alt', lst: 'alt', z7: 'alt', bz: 'alt', v2: 'xau', v1: 'xau', nas: 'nas' } as Record<string, string>)[t.strategy] ?? 'alt';
       const who = PEOPLE.find((q) => q.id === pid)?.name ?? '';
       return { id: `tp-${t.id}`, at: Number(t.closedAt), text: `TP ${name} ${pnl >= 0 ? '+' : '−'}$${Math.abs(pnl).toFixed(2)}`, who, side: String(t.side ?? ''), pid };
     }).sort((a, b) => b.at - a.at);
@@ -3218,7 +3189,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
         const glow = (x: number, y: number, z: number, r: number, col: string) => { const [gx, gy] = iso(x, y, z); const g = c.createRadialGradient(gx, gy, 0, gx, gy, r); g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(gx - r, gy - r, 2 * r, 2 * r); };
         for (let r = 0; r < ROOMS; r++) {
           c.setTransform(k * V.z, 0, 0, k * V.z, k * (V.tx + roomX(r) * V.z), k * (V.ty + roomY(r) * V.z));
-          if (r === 1) { for (const y0 of [1.0, 3.4, 6.0, 8.4]) { glow(0.9, y0 + 0.1, 22, 26, 'rgba(255,200,90,.26)'); glow(0.8, y0 + 0.9, 26, 16, 'rgba(90,170,255,.15)'); } glow(8.9, 0, 56, 40, 'rgba(80,160,255,.16)'); for (const x of [4.35, 5.95]) glow(x, 0.5, 26, 18, 'rgba(90,170,255,.15)'); glow(5.15, 0.4, 22, 22, 'rgba(255,200,90,.2)'); }
+          if (r === 1) { for (const y0 of [1.0, 3.4, 6.0, 8.4]) { glow(0.9, y0 + 0.1, 22, 26, 'rgba(255,200,90,.26)'); glow(0.8, y0 + 0.9, 26, 16, 'rgba(90,170,255,.15)'); } glow(8.9, 0, 56, 40, 'rgba(80,160,255,.16)'); }
         }
         c.globalCompositeOperation = 'source-over';
       }
@@ -3273,14 +3244,14 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
       {card && card.id !== 'akun' ? (() => {
         const p = PEOPLE.find((q) => q.id === card.id); if (!p) return null;
         const s0 = st[card.id];
-        const strat = ({ alt: 'snr', big: 'btc', mb: 'mb', lst: 'lst', xau: 'v2', nas: 'nas' } as Record<string, string>)[card.id];
-        const mine = strat ? data.trades.filter((t) => t.strategy === strat) : [];
+        const strat = ({ alt: 'snr|mb|lst|bz|z7', big: 'btc', xau: 'v2|v1', nas: 'nas' } as Record<string, string>)[card.id];
+        const mine = strat ? data.trades.filter((t) => strat.split('|').includes(t.strategy)) : [];
         const day0 = new Date(now); day0.setHours(0, 0, 0, 0);
         const today = mine.filter((t) => t.result !== 'open' && (t.closedAt ?? 0) >= day0.getTime()).reduce((a, t) => a + Number(t.pnl ?? 0), 0);
         const tps = mine.filter((t) => t.result === 'tp'), sls = mine.filter((t) => t.result === 'sl'), openN = mine.filter((t) => t.result === 'open').length;
         const all = mine.filter((t) => t.result !== 'open').reduce((a, t) => a + Number(t.pnl ?? 0), 0);
         const money = (n: number) => `${n < 0 ? '−' : '+'}$${Math.abs(n).toFixed(2)}`;
-        const JOB: Record<string, string> = { bos: 'Owner', vet: 'Big Bos', alt: 'Trader koin alt (Binance)', big: 'Trader BTC (Binance)', mb: 'Trader MACD dua lembah (Binance)', lst: 'Trader koin baru listing (Binance)', xau: 'Trader emas XAU (MT5)', nas: 'Trader NASDAQ (MT5)', tg: 'Kirim sinyal ke Telegram', risk: 'Manajer risiko', akun: 'Akuntan', it: 'Teknisi: jaga bot Binance & VPS', jaga: 'Satpam', ob: 'Office boy', kurir: 'Kurir', tamu: 'Tamu' };
+        const JOB: Record<string, string> = { bos: 'Owner', vet: 'Big Bos', alt: 'Trader altcoin: ALT, MACD, LISTING (Binance)', big: 'Trader koin besar: BTC, ETH, SOL… (Binance)', xau: 'Trader emas XAU (MT5)', nas: 'Trader NASDAQ (MT5)', tg: 'Kirim sinyal ke Telegram', risk: 'Manajer risiko', akun: 'Akuntan', it: 'Teknisi: jaga bot Binance & VPS', jaga: 'Satpam', ob: 'Office boy', kurir: 'Kurir', tamu: 'Tamu' };
         return (
           <div className="office-card-bg" onClick={() => setCard(null)} data-noswipe>
             <div className="office-card" onClick={(e) => e.stopPropagation()}>
@@ -3411,7 +3382,7 @@ function drawWallText(c: C, lines: ScreenLine[], room: number, t: number) {
 export type Pos = { name: string; side: string; who: string; pnl: number | null };
 export function openPositions(data: OfficeData): Pos[] {
   const coin = (t: JournalTrade) => (/Bot Binance ([0-9A-Z]+)/.exec(t.note ?? '')?.[1] ?? '').replace(/USDT$/, '');
-  const who: Record<string, string> = { snr: 'Na', btc: 'Ni', mb: 'Mo', lst: 'Li', v2: 'Nu', nas: 'Ne' };
+  const who: Record<string, string> = { snr: 'Na', mb: 'Na', lst: 'Na', btc: 'Ni', v2: 'Nu', nas: 'Ne' };
   return data.trades.filter((t) => t.result === 'open').map((t) => {
     const mt5 = t.strategy === 'v2' || t.strategy === 'v1' || t.strategy === 'nas', name = mt5 ? (t.strategy === 'nas' ? 'NAS' : 'XAU') : coin(t) || '—';
     const live = mt5 ? data.mt5 : data.binance, key = mt5 ? (t.strategy === 'nas' ? 'nas' : 'xau') : `${coin(t)}USDT`;
