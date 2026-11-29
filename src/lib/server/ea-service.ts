@@ -30,15 +30,51 @@ export interface EaResponse { status: number; body: Record<string, unknown> }
 export interface CashFlow { id: string; at: number; amount: number; asset: string; type: string }
 const num = (x: unknown) => (typeof x === 'number' ? x : typeof x === 'string' ? Number(x) : NaN);
 
+/** candles from the EA: [t (UTC seconds), o, h, l, c, v] -> [t ms, o, h, l, c, v], finite only, sorted, at most `max` */
+function cleanBars(v: unknown, max: number): number[][] {
+  if (!Array.isArray(v)) return [];
+  const out: number[][] = [];
+  for (const r of v.slice(-max)) {
+    if (!Array.isArray(r) || r.length < 5) continue;
+    const x = r.slice(0, 6).map(Number); if (!x.slice(0, 5).every(Number.isFinite)) continue;
+    out.push([x[0] < 1e12 ? x[0] * 1000 : x[0], x[1], x[2], x[3], x[4], Number.isFinite(x[5]) ? x[5] : 0]);
+  }
+  return out.sort((a, c) => a[0] - c[0]);
+}
+
 export async function handleEaReport(db: Db, raw: string, opts: { fetchImpl?: FetchLike; now?: number } = {}): Promise<EaResponse> {
   const now = opts.now ?? Date.now();
-  if (raw.length > 8192) return { status: 413, body: { ok: false, error: 'Payload too large' } };
+  // EA v1.08 sends candle history packets (400 candles, ~30 KB); everything else stays small
+  if (raw.length > 65_536 || (raw.length > 8192 && !raw.includes('"event":"bars"'))) return { status: 413, body: { ok: false, error: 'Payload too large' } };
   let b: Record<string, unknown>;
   try { b = JSON.parse(raw); } catch { return { status: 400, body: { ok: false, error: 'Invalid JSON' } }; }
   const stored = await repo.getAppSetting<{ hash?: string } | null>(db, KEY, null);
   if (!stored?.hash) return { status: 503, body: { ok: false, error: 'Kunci EA belum dibuat (Atur → EA)' } };
   if (typeof b.key !== 'string' || !safeEqual(sha(b.key), stored.hash)) return { status: 401, body: { ok: false, error: 'Unauthorized' } };
 
+  // EA v1.08 live price feed (read-only market data for the website's Forex charts / floating): bid, ask, last M1 candles
+  if (b.event === 'quotes') {
+    const q: Record<string, { s: string; b: number; a: number; m: number[][] }> = {};
+    if (b.q && typeof b.q === 'object') for (const [k, v] of Object.entries(b.q as Record<string, any>)) {
+      if (k !== 'xau' && k !== 'nas') continue;
+      const bid = num(v?.b), ask = num(v?.a);
+      if (!Number.isFinite(bid) || !Number.isFinite(ask)) continue;
+      q[k] = { s: String(v?.s ?? '').replace(/[^0-9A-Za-z._]/g, '').slice(0, 20), b: bid, a: ask, m: cleanBars(v?.m, 10) };
+    }
+    await repo.setAppSetting(db, 'mt5_quotes', { q, at: now });
+    const wallet = num(b.wallet), upnl = num(b.upnl);
+    if (Number.isFinite(wallet)) {   // floating in real time too (same numbers as the balance report, every few seconds)
+      const cur = await repo.getAppSetting<{ pos?: Record<string, number> } | null>(db, 'mt5_balance', null);
+      await repo.setAppSetting(db, 'mt5_balance', { wallet, upnl: Number.isFinite(upnl) ? upnl : 0, pos: cur?.pos ?? {}, at: now });
+    }
+    return { status: 200, body: { ok: true } };
+  }
+  if (b.event === 'bars') {
+    const inst = b.inst === 'nas' ? 'nas' : b.inst === 'xau' ? 'xau' : null, tf = String(b.tf ?? '');
+    if (!inst || !['15m', '1h', '4h', '1d'].includes(tf)) return { status: 422, body: { ok: false, error: 'inst/tf tidak valid' } };
+    await repo.setAppSetting(db, `mt5_bars:${inst}:${tf}`, { k: cleanBars(b.k, 500), at: now });
+    return { status: 200, body: { ok: true } };
+  }
   // Binance bot: real Futures balance (wallet + unrealized P&L), shown on the Trade page
   if (b.event === 'balance') {
     const wallet = num(b.wallet), upnl = num(b.upnl);

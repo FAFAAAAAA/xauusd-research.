@@ -10,6 +10,7 @@ import TradeDashboard, { type CashFlow } from '@/components/TradeDashboard';
 import LiveTradeChart from '@/components/LiveTradeChart';
 import BtcChart from '@/components/BtcChart';
 import Radar from '@/components/Radar';
+import Mt5Chart, { instOf, useMt5, NAME_INST, type Inst } from '@/components/Mt5Chart';
 import { useBtcDay, pctText } from '@/components/btcDay';
 import StrategyInfo, { STRATEGY_INFO } from '@/components/StrategyInfo';
 
@@ -54,6 +55,7 @@ export default function TradePage() {
   const [detail, setDetail] = useState<JournalTrade | null>(null);
   const btc = useBtcDay();                         // Bitcoin today (realtime, every 3 s)
   const [btcOpen, setBtcOpen] = useState(false);   // tap the Bitcoin row: chart only
+  const [fxOpen, setFxOpen] = useState<Inst | null>(null);   // tap a Forex price row: live chart
   const [info, setInfo] = useState<string | null>(null);   // tap a strategy card: rules + backtest
   const load = useCallback(() => {
     setErr(null);
@@ -251,6 +253,8 @@ export default function TradePage() {
               </button>
             </div>
           </section> : null}
+          {/* Forex: gold / Nasdaq live from the EA's price feed (EA v1.08), above the open positions; tap for the chart */}
+          {market === 'forex' ? <Mt5Tiles onOpen={setFxOpen} /> : null}
           {openSection}
           {/* coins close to a bot signal (Radar), under the open positions */}
           {market === 'crypto' ? <Radar tz={tz} /> : null}
@@ -356,6 +360,7 @@ export default function TradePage() {
           </div> : null}
         </> : <p className="empty-inline">Belum ada trade.</p>}
         {btcOpen ? <Sheet title="Bitcoin" onClose={() => setBtcOpen(false)}><BtcChart tz={tz} /></Sheet> : null}
+        {fxOpen ? <Sheet title={NAME_INST[fxOpen]} onClose={() => setFxOpen(null)}><div className="dt-sheet"><Mt5Chart inst={fxOpen} tz={tz} /></div></Sheet> : null}
         {info ? <Sheet title={`Strategi ${NAME[info] ?? info}`} onClose={() => setInfo(null)}><StrategyInfo k={info} live={j.stats[info] ? { win: j.stats[info].winRate, closed: j.stats[info].closed } : undefined} /></Sheet> : null}
         {detail ? (
           <Sheet title={coinOf(detail) || (NAME[detail.strategy] ?? detail.strategy)} onClose={() => setDetail(null)}>
@@ -372,7 +377,8 @@ export default function TradePage() {
                     : <><strong className={tone(detail.pnl)}>{money(detail.pnl)}</strong><span className={`hc-res ${detail.result}`}>{RESULT[detail.result] ?? 'Manual'}</span></>}
                 </span>
               </div>
-              {coinOf(detail) ? <LiveTradeChart symbol={`${coinOf(detail)}USDT`} t={detail} tz={tz} /> : null}
+              {coinOf(detail) ? <LiveTradeChart symbol={`${coinOf(detail)}USDT`} t={detail} tz={tz} />
+                : marketOfJournal(detail.strategy) === 'forex' ? <Mt5Chart inst={instOf(detail.strategy)} t={detail} tz={tz} /> : null}
               <div className="dt-grid">
                 <span><span className="k">Entry</span><strong>{px(detail.entry)}</strong></span>
                 <span><span className="k">Keluar</span><strong>{detail.exit != null ? px(detail.exit) : '—'}</strong></span>
@@ -414,4 +420,19 @@ export default function TradePage() {
 
     </div>
   );
+}
+
+/** gold / Nasdaq rows (Forex): live bid and % from today's daily open, from the EA's price feed. Nasdaq only when the EA sends it. */
+function Mt5Tile({ inst, onOpen }: { inst: Inst; onOpen: (i: Inst) => void }) {
+  const { d } = useMt5(inst, '1d');
+  if (inst === 'nas' && (!d || !d.candles.length)) return null;
+  const last = d?.candles[d.candles.length - 1], pct = last && d?.bid ? ((d.bid - last.open) / last.open) * 100 : null;
+  return <button className="hcard opencard btcday" aria-label={NAME_INST[inst]} onClick={() => onOpen(inst)}>
+    <span className="hc-side op-badge btc-badge" aria-hidden>{inst === 'xau' ? 'Au' : 'N'}</span>
+    <span className="op-left"><strong className="hc-name">{NAME_INST[inst]}</strong><span className="op-strat">{d?.bid ? d.bid.toLocaleString('en-US', { maximumFractionDigits: 2 }) : 'menunggu EA v1.08'}</span></span>
+    <span className={`op-pnl ${pct == null ? 'mute' : pct > 0 ? 'pos' : pct < 0 ? 'neg' : ''}`}>{pct == null ? '—' : pctText(pct)}</span>
+  </button>;
+}
+function Mt5Tiles({ onOpen }: { onOpen: (i: Inst) => void }) {
+  return <section className="group"><div className="hcards"><Mt5Tile inst="xau" onOpen={onOpen} /><Mt5Tile inst="nas" onOpen={onOpen} /></div></section>;
 }
