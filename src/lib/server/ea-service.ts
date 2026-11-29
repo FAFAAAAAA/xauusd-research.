@@ -64,8 +64,11 @@ export async function handleEaReport(db: Db, raw: string, opts: { fetchImpl?: Fe
     await repo.setAppSetting(db, 'mt5_quotes', { q, at: now });
     const wallet = num(b.wallet), upnl = num(b.upnl);
     if (Number.isFinite(wallet)) {   // floating in real time too (same numbers as the balance report, every few seconds)
-      const cur = await repo.getAppSetting<{ pos?: Record<string, number> } | null>(db, 'mt5_balance', null);
-      await repo.setAppSetting(db, 'mt5_balance', { wallet, upnl: Number.isFinite(upnl) ? upnl : 0, pos: cur?.pos ?? {}, at: now });
+      // per method floating (xau / nas) every few seconds too, so each open position's P&L moves live
+      const pos: Record<string, number> = {};
+      if (b.pos && typeof b.pos === 'object') for (const k of ['xau', 'nas']) { const x = num((b.pos as Record<string, unknown>)[k]); if (Number.isFinite(x)) pos[k] = x; }
+      const cur = Object.keys(pos).length ? null : await repo.getAppSetting<{ pos?: Record<string, number> } | null>(db, 'mt5_balance', null);
+      await repo.setAppSetting(db, 'mt5_balance', { wallet, upnl: Number.isFinite(upnl) ? upnl : 0, pos: Object.keys(pos).length ? pos : cur?.pos ?? {}, at: now });
     }
     return { status: 200, body: { ok: true } };
   }

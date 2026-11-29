@@ -915,7 +915,16 @@ void PushQuotes()
    if(gUseNas) { string n = QuoteJson("nas", NS); if(n != "") q += (q != "" ? "," : "") + n; }
    if(q == "") return;
    double bal = AccountInfoDouble(ACCOUNT_BALANCE), eq = AccountInfoDouble(ACCOUNT_EQUITY);
-   Report(StringFormat("{\"key\":\"%s\",\"event\":\"quotes\",\"wallet\":%.2f,\"upnl\":%.2f,\"q\":{%s}}", InpEaKey, bal / gMoneyDiv, (eq - bal) / gMoneyDiv, q));
+   double px = 0, pn = 0;   // floating P&L of our positions per method (profit + swap), like the balance report
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0) continue;
+      long mg = PositionGetInteger(POSITION_MAGIC);
+      double v = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
+      if(mg == InpXauMagic || mg == InpLvlMagic) px += v; else if(mg == InpNasMagic) pn += v;
+   }
+   Report(StringFormat("{\"key\":\"%s\",\"event\":\"quotes\",\"wallet\":%.2f,\"upnl\":%.2f,\"pos\":{\"xau\":%.2f,\"nas\":%.2f},\"q\":{%s}}", InpEaKey, bal / gMoneyDiv, (eq - bal) / gMoneyDiv, px / gMoneyDiv, pn / gMoneyDiv, q));
 }
 //--- every 30 s one symbol/timeframe history packet (M15, H1, H4, D1 of gold and Nasdaq in turn: all refreshed every few minutes)
 void PushBars()
