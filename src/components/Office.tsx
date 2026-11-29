@@ -4084,9 +4084,19 @@ function drawFireworks(c: C, t: number) {
 }
 /** a robot vacuum doing slow rounds across the lobby (parked at its dock by the wall at night) */
 function robovac(t: number, night: boolean): Item {
-  const per = 70, f = (t % per) / per, u = f < 0.5 ? f * 2 : 2 - f * 2;            // there and back
-  const lane = Math.floor(t / per) % 3, y = night ? 2.0 : [3.3, 3.9, 2.8][lane];
-  const x = night ? 9.0 : 3.2 + u * 8.2, dir = f < 0.5 ? 1 : -1;
+  // a loop around the free middle of the lobby (owner: it has to visibly move): about 0.6 tile a second, a short stop at each corner
+  const P: Array<[number, number]> = [[3.3, 2.8], [10.9, 2.8], [10.9, 4.0], [5.6, 4.0], [5.6, 3.3], [9.4, 3.3], [9.4, 2.8]];
+  const seg = P.map((p, i) => Math.hypot(P[(i + 1) % P.length][0] - p[0], P[(i + 1) % P.length][1] - p[1]));
+  const SPD = 0.6, PAUSE = 1.2, total = seg.reduce((s0, d) => s0 + d / SPD + PAUSE, 0);
+  let u = t % total, x = P[0][0], y = P[0][1], dir = 1;
+  for (let i = 0; i < P.length; i++) {
+    const d = seg[i] / SPD, [ax, ay] = P[i], [bx, by] = P[(i + 1) % P.length];
+    if (u < PAUSE) { x = ax; y = ay; dir = bx >= ax ? 1 : -1; break; }
+    u -= PAUSE;
+    if (u < d) { const k0 = u / d; x = ax + (bx - ax) * k0; y = ay + (by - ay) * k0; dir = bx >= ax ? 1 : -1; break; }
+    u -= d;
+  }
+  if (night) { x = 9.0; y = 2.0; }
   return { x0: x - 0.2, y0: y - 0.2, x1: x + 0.2, y1: y + 0.2, draw: (c) => {
     ell(c, x, y, 0, 0.24, 'rgba(0,0,0,.18)');
     cyl(c, x, y, 0.3, 0.22, 1.6, '#2a2b30', '#1e1f23');
