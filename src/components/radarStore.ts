@@ -1,6 +1,6 @@
 'use client';
 /* One shared Radar feed for the Trade page and the office (29 Nov 2026): one poller, the last answer kept in memory and in
- * sessionStorage, so the card and the wall board show at once when a page opens (it was a spinner / an empty board until the
+ * localStorage (30 Nov: survives closing the app, so the office board is there at once on the next open; older than 12 h = dropped), so the card and the wall board show at once when a page opens (it was a spinner / an empty board until the
  * first slow call came back) and both always show the same list. */
 import { useEffect, useState } from 'react';
 
@@ -8,15 +8,15 @@ export interface RadarItemView { sym: string; strat: 'snr' | 'btc' | 'mb' | 'lst
 export interface RadarView { bar: number; builtAt: number; items: RadarItemView[]; btcUp: boolean; btcDrop: number | null; building?: boolean }
 export interface RadarState { view: RadarView | null; err: boolean }
 
-const KEY = 'radar-view-v1';
+const KEY = 'radar-view-v1', MAX_AGE = 12 * 3_600_000;
 let state: RadarState = { view: null, err: false };
-if (typeof window !== 'undefined') try { const s = sessionStorage.getItem(KEY); if (s) state = { view: JSON.parse(s), err: false }; } catch { /* private mode / no storage */ }
+if (typeof window !== 'undefined') try { const s = localStorage.getItem(KEY); const v = s ? JSON.parse(s) as RadarView & { savedAt?: number } : null; if (v && Date.now() - (v.savedAt ?? 0) < MAX_AGE) state = { view: v, err: false }; } catch { /* private mode / no storage */ }
 const subs = new Set<(s: RadarState) => void>();
 let timer = 0, busy = false, started = false, asked = 0;
 
 function set(s: RadarState) {
   state = s; subs.forEach((f) => f(s));
-  if (s.view) try { sessionStorage.setItem(KEY, JSON.stringify(s.view)); } catch { /* full / blocked */ }
+  if (s.view) try { localStorage.setItem(KEY, JSON.stringify({ ...s.view, savedAt: Date.now() })); } catch { /* full / blocked */ }
 }
 async function load() {
   window.clearTimeout(timer);
