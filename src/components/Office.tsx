@@ -24,6 +24,7 @@ export interface OfficeData {
   cal?: Array<{ title: string; at: number; impact?: 'high' | 'medium'; name?: string }>;               // big US news coming up (CPI, FOMC, NFP…)
   btc?: number | null;                                       // Bitcoin % change today (from the 00:00 UTC daily open), realtime
   cashflow?: { crypto?: CashMove[]; forex?: CashMove[] };    // deposits / withdrawals / transfers reported by the bot and the EA
+  radar?: Array<{ sym: string; strat: string; side: string; dist: number | null }>;   // coins close to a bot signal (the Trade page radar)
 }
 export type ScreenLine = { k: string; v: string; color?: string; sub?: string; subColor?: string };
 
@@ -84,7 +85,7 @@ const PEOPLE: Person[] = [
 ];
 const WORKERS = ['alt', 'big', 'xau', 'nas', 'tg'];
 /** pastel bubble behind each cat-menu icon */
-const MENU_TINT: Record<string, string> = { perusahaan: '#dbeafe', dadakan: '#ffe4e6', laporan: '#dcfce7', galeri: '#fef3c7', foto: '#e0e7ff', kopi: '#fde68a', pizza: '#fecaca', senam: '#cffafe', kucing: '#bae6fd', ultah: '#fbcfe8', trade: '#d1fae5' };
+const MENU_TINT: Record<string, string> = { suara: '#ede9fe', perusahaan: '#dbeafe', dadakan: '#ffe4e6', laporan: '#dcfce7', galeri: '#fef3c7', foto: '#e0e7ff', kopi: '#fde68a', pizza: '#fecaca', senam: '#cffafe', kucing: '#bae6fd', ultah: '#fbcfe8', trade: '#d1fae5' };
 const LIFT = { x: 11.65, y: 0.6 };
 const LIFT_WAIT = 1.6;             // where people wait in front of the lift doors
 const CAB_Y = -0.7;                // the cabin runs in a shaft behind the back wall (seen through a glass panel)
@@ -199,7 +200,7 @@ function freeFor(ctx: EvCtx, id: string, busyOk = false) {
   const a = ctx.agents[id], s = ctx.S[id]; if (!a || !s) return false;
   if (s.sleep || s.label === 'BELUM AKTIF' || s.label === 'KIRIM PESAN' || s.label === 'ALARM') return false;
   if (!busyOk && s.label.startsWith('POSISI')) return false;
-  if ((id === 'bos' || id === 'vet' || id === 'akun') && awayHours(ctx.wall)) return false;
+  if ((id === 'bos' || id === 'vet' || id === 'akun' || id === 'risk') && awayHours(ctx.wall)) return false;
   if (id === 'risk' && s.label !== 'RISIKO AMAN') return false;          // Rina is busy warning people
   return ctx.wall >= a.scoldUntil;
 }
@@ -212,11 +213,43 @@ function confetti(c: C, x: number, y: number, t: number) {
   const cols = ['#e5484d', '#f2c230', '#2ee59d', '#4c7dff', '#c792ea'];
   for (let k = 0; k < 26; k++) { const ph = (t * 0.35 + hash(`cf${k}`)) % 1, dx = (hash(`cx${k}`) - 0.5) * 70 + Math.sin(t * 2 + k) * 3; c.fillStyle = cols[k % 5]; c.fillRect(cx + dx, cy - 30 + ph * 60, 1.6, 1); }
 }
+/** sound effects (29 Nov 2026, optional, off by default, the cat menu turns them on): made with WebAudio, no files */
+const SFX: { on: boolean; ctx: AudioContext | null; last: Record<string, number> } = { on: false, ctx: null, last: {} };
+function sfx(kind: 'clap' | 'whip' | 'ding' | 'fanfare' | 'chirp') {
+  if (!SFX.on || typeof window === 'undefined' || document.visibilityState !== 'visible') return;
+  const nowMs = Date.now(); if (nowMs - (SFX.last[kind] ?? 0) < (kind === 'chirp' ? 9000 : 1200)) return; SFX.last[kind] = nowMs;
+  try {
+    const ac = SFX.ctx ?? (SFX.ctx = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)());
+    if (ac.state === 'suspended') void ac.resume();
+    const t0 = ac.currentTime, out = ac.createGain(); out.gain.value = 0.35; out.connect(ac.destination);
+    const noise = (start: number, dur: number, vol: number, hp: number) => {
+      const len = Math.max(1, Math.floor(ac.sampleRate * dur)), buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+      const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); src.buffer = buf; f.type = 'highpass'; f.frequency.value = hp; g.gain.value = vol;
+      src.connect(f); f.connect(g); g.connect(out); src.start(t0 + start);
+    };
+    const tone = (start: number, freq: number, dur: number, vol: number, type: OscillatorType = 'sine') => {
+      const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.value = freq;
+      g.gain.setValueAtTime(0.0001, t0 + start); g.gain.exponentialRampToValueAtTime(vol, t0 + start + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + start + dur);
+      o.connect(g); g.connect(out); o.start(t0 + start); o.stop(t0 + start + dur + 0.05);
+    };
+    if (kind === 'clap') for (let i = 0; i < 22; i++) noise(i * 0.075 + Math.random() * 0.05, 0.06, 0.5 + Math.random() * 0.4, 900);
+    if (kind === 'whip') { noise(0, 0.09, 1.2, 2500); tone(0, 1800, 0.05, 0.15, 'square'); }
+    if (kind === 'ding') { tone(0, 1318.5, 0.9, 0.25); tone(0.18, 1046.5, 1.1, 0.22); }
+    if (kind === 'fanfare') [523.3, 659.3, 784, 1046.5].forEach((f, i) => tone(i * 0.13, f, i === 3 ? 0.8 : 0.25, 0.25, 'triangle'));
+    if (kind === 'chirp') for (let i = 0; i < 3; i++) { const o = ac.createOscillator(), g = ac.createGain(), st = t0 + i * 0.16; o.frequency.setValueAtTime(3200, st); o.frequency.exponentialRampToValueAtTime(4800, st + 0.07); g.gain.setValueAtTime(0.0001, st); g.gain.exponentialRampToValueAtTime(0.06, st + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, st + 0.09); o.connect(g); g.connect(out); o.start(st); o.stop(st + 0.1); }
+  } catch { /* no audio on this device */ }
+}
+/** Radar (29 Nov 2026): coins close to a signal, from the Trade page radar. ALT watches the altcoins, BIG the big coins */
+let RADAR: NonNullable<OfficeData['radar']> = [];
+const radarFor = (id: string) => RADAR.filter((x) => (id === 'big' ? x.strat === 'btc' : id === 'alt' ? x.strat === 'snr' : false) && x.dist != null && x.dist <= 0.33)
+  .sort((a, b) => (a.dist ?? 9) - (b.dist ?? 9));
+const REKOR = { at: 0 };
 /** take-profit parties (29 Nov 2026): where, the profit text, and for how long */
 const CELEB: Array<{ room: number; x: number; y: number; text: string; t0: number; until: number }> = [];
 function celebItem(e: (typeof CELEB)[number], wall: number): Item {
   return { x0: e.x + 0.3, y0: e.y + 0.3, x1: e.x + 0.4, y1: e.y + 0.4, draw: (c, t) => {
-    const el = (wall - e.t0) / 1000, left = (e.until - wall) / 1000; if (left <= 0) return;
+    const el = (wall - e.t0) / 1000, left = (e.until - wall) / 1000; if (left <= 0 || el < 0) return;
     const fade = Math.min(1, left / 1.5);
     const [cx, cy] = iso(e.x, e.y, 34), cols = ['#e5484d', '#f2c230', '#2ee59d', '#4c7dff', '#c792ea', '#ff8ad8'];
     c.globalAlpha = fade;
@@ -371,6 +404,18 @@ function makeEvent(kind: string, ctx: EvCtx): Ev | null {
       { act: at('RAPAT MINGGUAN', ['Oke, kembali kerja!', '#1e1f23']), dwell: S(60) },
     ];
     return ev(plans, 115, { random: false });
+  }
+  if (kind === 'rekor') {
+    // the office money reached a new all-time high: everybody in front of the LIVE board, confetti, the boss gives a speech
+    const who = [...workers(true), ...['akun', 'risk', 'it', 'ob', 'jaga'].filter((id) => freeFor(ctx, id, true))]; if (!who.length) return null;
+    const pos: Array<[number, number]> = [[7.2, 2.6], [8.1, 2.6], [9.0, 2.6], [9.9, 2.6], [10.8, 2.6], [7.6, 3.4], [8.5, 3.4], [9.4, 3.4], [10.3, 3.4]];
+    const plans: Record<string, Step[]> = {}, amt = `$${REKOR.at.toFixed(2)}`;
+    who.slice(0, pos.length).forEach((id, i) => { const at = (label: string, more: Partial<Spot> = {}) => sp(`ev-rekor-${id}`, 1, pos[i][0], pos[i][1], 'ny', label, more);
+      plans[id] = [{ act: at('LIHAT SALDO'), dwell: S(12) }, { act: at('REKOR SALDO!', { pose: 'jump', say: i < 3 ? [any1(['Rekor baru!', 'Tembus tertinggi!', 'Mantap tim!']), GR] : undefined }), dwell: S(8) }, { act: at('TEPUK TANGAN', { pose: 'jump' }), dwell: S(10) }]; });
+    if (freeFor(ctx, 'bos', true)) plans.bos = [{ act: sp('ev-rekor-bos', 1, 9.0, 4.3, 'ny', 'PIDATO', { say: [`Saldo kantor rekor: ${amt}!`, GR] }), dwell: S(10) }, { act: sp('ev-rekor-bos', 1, 9.0, 4.3, 'ny', 'PIDATO', { say: ['Tetap disiplin, jangan serakah!', BK] }), dwell: S(10) }, { act: sp('ev-rekor-bos', 1, 9.0, 4.3, 'ny', 'SELEBRASI', { pose: 'jump' }), dwell: S(10) }];
+    CELEB.push({ room: 1, x: 8.6, y: 2.2, text: `REKOR ${amt}`, t0: wall + 12_000, until: wall + 34_000 });
+    window.setTimeout(() => sfx('fanfare'), 12_000);
+    return ev(plans, 36, { random: false });
   }
   if (kind === 'kucing') {
     // Udin fills the cat's bowl
@@ -829,7 +874,13 @@ function scheduleEvents(ctx: EvCtx) {
   if (h === 23 && m < 4 && EV.done.rekap !== day) want.unshift('rekap');
   if (h === 22 && m >= 30 && m < 45 && EV.done.laporan !== day) want.push('laporan');               // Sari's daily report
   if (new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getDate() === 1 && h === 22 && m < 25 && EV.done.bulanan !== day) want.push('bulanan');     // monthly meeting: last day of the month, 22:00
-  if (newCash(data, wall)) want.unshift('modal');                                                     // deposit / withdrawal
+  if (newCash(data, wall)) want.unshift('modal');
+  // all-time high of the money in the office (wallets, no floating): a big party, once a day at most
+  { const tot = (data.binance?.wallet ?? 0) + (data.mt5?.wallet ?? 0);
+    if (tot > 0) { let best = 0; try { best = Number(localStorage.getItem('office-best') ?? 0) || 0; } catch { /* private mode */ }
+      if (!best) { try { localStorage.setItem('office-best', String(tot)); } catch { /* ignore */ } }
+      else if (tot > best * 1.005 && EV.done.rekor !== day && !newCash(data, wall) && h >= 7 && h < 23) { REKOR.at = tot; want.unshift('rekor'); try { localStorage.setItem('office-best', String(tot)); } catch { /* ignore */ } }
+      else if (tot > best) { try { localStorage.setItem('office-best', String(tot)); } catch { /* ignore */ } } } }                                                     // deposit / withdrawal
   if (CALL.at) {
     const k = CALL.kind, fresh = wall - CALL.at < 8000; CALL.at = 0;
     const e = fresh ? makeEvent(k, ctx) : null;
@@ -861,7 +912,7 @@ function scheduleEvents(ctx: EvCtx) {
 }
 
 /* ---------- status from real data ---------- */
-export type Status = { label: string; color: string; sleep: boolean; tag?: { text: string; color: string } | null; tp?: boolean; sl?: boolean };
+export type Status = { label: string; color: string; sleep: boolean; tag?: { text: string; color: string } | null; tp?: boolean; sl?: boolean; mood?: 'up' | 'down' };
 const money = (n: number) => `${n < 0 ? '−' : '+'}$${Math.abs(n).toFixed(2)}`;
 const weekendMt5 = (t: number) => { const d = new Date(t), wd = d.getUTCDay(), h = d.getUTCHours(); return wd === 6 || (wd === 0 && h < 22) || (wd === 5 && h >= 21); };
 /* ---------- the business side: numbers Sari (accountant) and Rina (risk manager) work with, all from the journal ---------- */
@@ -898,6 +949,14 @@ export function statuses(data: OfficeData, now: number): Record<string, Status> 
   const bOn = !!data.binance && now - data.binance.at < SILENT, mOn = !!data.mt5 && now - data.mt5.at < SILENT;
   const recent = (key: string) => data.trades.filter((t) => key.split('|').includes(t.strategy) && t.result !== 'open' && t.closedAt && now - t.closedAt < 15 * 60_000).sort((a, b) => (b.closedAt ?? 0) - (a.closedAt ?? 0))[0];
   const one = (key: string, online: boolean, live: Live, closed: boolean, posKey: (t: JournalTrade) => string): Status => {
+    const st = one0(key, online, live, closed, posKey);
+    // mood (29 Nov 2026): two take profits in a row = in high spirits, two stop losses in a row = down (last 3 days)
+    const last = data.trades.filter((t) => key.split('|').includes(t.strategy) && (t.result === 'tp' || t.result === 'sl') && t.closedAt && now - t.closedAt < 3 * 86_400_000)
+      .sort((a, b) => (b.closedAt ?? 0) - (a.closedAt ?? 0)).slice(0, 2);
+    if (last.length === 2 && last[0].result === last[1].result) st.mood = last[0].result === 'tp' ? 'up' : 'down';
+    return st;
+  };
+  const one0 = (key: string, online: boolean, live: Live, closed: boolean, posKey: (t: JournalTrade) => string): Status => {
     const mine = open.filter((t) => key.split('|').includes(t.strategy));
     const r = recent(key);
     const flash = r ? { text: `${r.result === 'tp' ? '🎉 TP' : r.result === 'sl' ? 'SL' : 'TUTUP'} ${coin(r)} ${money(Number(r.pnl ?? 0))}`, color: Number(r.pnl) >= 0 ? '#2ee59d' : '#ff6b6b' } : null;
@@ -1907,7 +1966,7 @@ interface Agent {
   x: number; y: number; vx: number; vy: number; face: Face; path: Array<[number, number]>; act: Spot; until: number; dist: number; speed: number;
   carry: Prop | null; carryUntil: number; patrol: number; last: string; run: boolean;
   scoldUntil: number; scoldBy: string; bubble: { text: string; until: number; color: string } | null; chase: number; celebrated: string; angryAt: number; sadFor?: string; whipKey?: string; whipT?: number;
-  queue?: Array<{ act: Spot; dwell: number }>; kick?: boolean; talkAt?: number;
+  queue?: Array<{ act: Spot; dwell: number }>; kick?: boolean; talkAt?: number; radarSeen?: string; whistleAt?: number;
   ride?: Ride;      // riding the glass lift
 }
 /** two-bone limb (thigh + shin, upper arm + forearm): finds the joint so both bones keep their length */
@@ -1953,6 +2012,8 @@ function exprOf(p: Person, a: Agent, st: Status, t: number): Expr {
   if (/DIMARAHI|SL!|LESU/.test(L) || (st.sl && !((Date.now() - (CHEERED[p.id] ?? -1e15)) >= 0 && Date.now() - (CHEERED[p.id] ?? 0) < 15 * 60_000))) return 'sedih';
   if (/MENGHIBUR|DIHIBUR/.test(L)) return 'senang';
   if (/LIHAT TV|ALARM|KAGET/.test(L) || (EV.cur?.kind === 'pasar' && L === 'LIHAT TV')) return 'kaget';
+  if (/SIAGA SINYAL/.test(L)) return Math.sin(t * 1.3 + hash(p.id)) > 0 ? 'kaget' : 'fokus';
+  if (/SEMANGAT/.test(L)) return 'ketawa';
   if (/NGANTUK|TIDUR SIANG|REBAHAN/.test(L)) return 'ngantuk';
   if (/KUCING|PIZZA|KUE|MAKAN|KOPI|DRAKOR/.test(L) && !/BIKIN/.test(L)) return Math.sin(t * 0.5 + hash(p.id) * 4) > 0.3 ? 'cinta' : 'senang';
   if (/SALAMAN|DIPUJI|TERIMA KASIH/.test(L)) return 'malu';
@@ -1964,10 +2025,16 @@ function exprOf(p: Person, a: Agent, st: Status, t: number): Expr {
     const neg = /−|-\$/.test(st.tag.text) || st.tag.color === '#ff6b6b' || st.tag.color === '#e5242b';
     return neg ? 'cemas' : 'senang';
   }
-  if (/MEMANTAU|ANALISA|CHART|POSISI|CEK CCTV|CATAT|LAPORAN|NGITUNG/.test(L) || st.label.startsWith('POSISI')) return 'fokus';
+  if (/MEMANTAU|ANALISA|CHART|POSISI|CEK CCTV|CATAT|LAPORAN|NGITUNG|RADAR/.test(L) || st.label.startsWith('POSISI')) return st.mood === 'up' && Math.sin(t * 0.4 + hash(p.id)) > 0.3 ? 'senang' : 'fokus';
+  if (st.mood === 'up') return 'senang';
+  if (st.mood === 'down') return Math.sin(t * 0.35 + hash(p.id) * 5) > -0.2 ? 'sedih' : 'biasa';
   return 'biasa';
 }
+/** Friday (29 Nov 2026): batik shirts for everybody but the suits and uniforms */
+const BATIK: Record<string, string> = { alt: '#8a4b2a', big: '#2f4b7a', xau: '#9a6a1c', nas: '#5a2d5c', tg: '#3b6b5a', risk: '#7a3040', akun: '#a2582c', it: '#4a3a28', ob: '#6b4a2e', vet: '#7d5a6e' };
+const fridayNow = () => new Date().getDay() === 5;
 function drawPerson(c: C, p: Person, a: Agent, t: number, st: Status, whipT: number | null) {
+  if (BATIK[p.id] && fridayNow()) p = { ...p, shirt: BATIK[p.id] };
   const walking = a.path.length > 0;
   const [sx, sy] = iso(a.x, a.y);
   const shaking = Date.now() < a.scoldUntil;
@@ -2046,6 +2113,11 @@ function drawPerson(c: C, p: Person, a: Agent, t: number, st: Status, whipT: num
     const shirt = () => { c.beginPath(); c.moveTo(cx - 1.8, ty); c.quadraticCurveTo(cx - shW, ty + 0.1, cx - shW, ty + 2.3); c.lineTo(cx - wW, bot); c.lineTo(cx + wW, bot); c.lineTo(cx + shW, ty + 2.3); c.quadraticCurveTo(cx + shW, ty + 0.1, cx + 1.8, ty); c.closePath(); };
     c.fillStyle = tg; shirt(); c.fill();
     c.save(); shirt(); c.clip(); c.fillStyle = 'rgba(60,30,30,.15)'; c.fillRect(cx + 1.2, ty, 6, torso + 1); c.fillStyle = 'rgba(255,255,255,.12)'; c.fillRect(cx - shW, ty, 1.6, torso + 1);
+    if (BATIK[p.id] && fridayNow()) {      // batik: small parang stripes and dots
+      c.strokeStyle = 'rgba(242,215,160,.55)'; c.lineWidth = 0.35;
+      for (let k = -3; k < 6; k++) { c.beginPath(); c.moveTo(cx - 6 + k * 2.2, ty); c.quadraticCurveTo(cx - 5 + k * 2.2, ty + torso / 2, cx - 6 + k * 2.2 + 3, ty + torso + 1); c.stroke(); }
+      c.fillStyle = 'rgba(242,215,160,.6)'; for (let k = 0; k < 6; k++) { c.beginPath(); c.arc(cx - 3 + (k % 3) * 3, ty + 1.6 + Math.floor(k / 3) * 3, 0.35, 0, 7); c.fill(); }
+    }
     if (front) {
       if (p.id === 'bos' && p.tie) {        // dark suit: white shirt, red tie, lapels
         c.fillStyle = '#f4f2ee'; c.beginPath(); c.moveTo(cx - 1.7, ty); c.lineTo(cx + 1.7, ty); c.lineTo(cx, ty + 5); c.closePath(); c.fill();
@@ -2383,8 +2455,13 @@ function choose(p: Person, S: Record<string, Status>, a: Agent, taken: Set<strin
   if (p.id === 'tamu') return { act: sp('ev-tamu-out', 2, 13.5, 0.7, 'ny', 'PULANG', { prop: 'vanish' }), dwell: 60_000 };
   if (p.id === 'kurir') return { act: sp('ev-kurir-out', FLAT ? 2 : a.room, LIFT.x, LIFT.y, 'ny', 'PULANG', { prop: 'vanish' }), dwell: 60_000 };
   // Marcel and Ny. Vetrycia go home at night (the bots keep working overtime), and clock in again in the morning
-  if ((p.id === 'bos' || p.id === 'vet' || p.id === 'akun') && awayHours(now)) return { act: sp(`pulang-${p.id}`, 2, LIFT.x, LIFT.y, 'ny', 'PULANG', { prop: 'vanish' }), dwell: 120_000 };
-  if ((p.id === 'bos' || p.id === 'vet' || p.id === 'akun') && a.act.id === `pulang-${p.id}`) { a.queue = [{ act: { ...p.seat, label: p.id === 'vet' ? 'NONTON DRAKOR' : p.id === 'akun' ? 'PEMBUKUAN' : 'NGITUNG CUAN', prop: p.id === 'vet' ? 'tablet' : p.id === 'akun' ? 'laptop' : undefined }, dwell: rnd(20, 30) }]; return { act: { ...X.absen, id: `absen-${p.id}`, label: 'ABSEN PAGI' }, dwell: rnd(2.5, 4) }; }
+  if ((p.id === 'bos' || p.id === 'vet' || p.id === 'akun' || p.id === 'risk') && awayHours(now)) return { act: sp(`pulang-${p.id}`, 2, LIFT.x, LIFT.y, 'ny', 'PULANG', { prop: 'vanish' }), dwell: 120_000 };
+  if ((p.id === 'bos' || p.id === 'vet' || p.id === 'akun' || p.id === 'risk') && a.act.id === `pulang-${p.id}`) { a.queue = [{ act: { ...p.seat, label: p.id === 'vet' ? 'NONTON DRAKOR' : p.id === 'akun' ? 'PEMBUKUAN' : p.id === 'risk' ? 'CEK RISIKO' : 'NGITUNG CUAN', prop: p.id === 'vet' ? 'tablet' : p.id === 'akun' || p.id === 'risk' ? 'laptop' : undefined }, dwell: rnd(20, 30) }]; return { act: { ...X.absen, id: `absen-${p.id}`, label: 'ABSEN PAGI' }, dwell: rnd(2.5, 4) }; }
+  // lunch (12:00-12:59): most people eat together in the pantry
+  if (lunch(now) && ['alt', 'big', 'xau', 'nas', 'tg', 'akun', 'risk', 'it'].includes(p.id) && !s?.sleep && !s?.label.startsWith('POSISI') && !a.act.id.startsWith('eat') && Math.random() < 0.6) {
+    const f = ROAM.filter((q) => q.zone === 'eat' && !taken.has(q.id));
+    if (f.length) return { act: { ...variant(f[Math.floor(Math.random() * f.length)], now), label: 'MAKAN SIANG BARENG', prop: 'food' }, dwell: rnd(30, 50) };
+  }
   if (p.id === 'ob') {           // Udin the office boy: cleaning, coffee for the boss, water gallons, feeding the cat
     const h = new Date(now).getHours(), late = h >= 21 || h < 6, bos = all.bos;
     if (a.act.id !== p.seat.id && r < 0.25) return { act: p.seat, dwell: rnd(8, 16) };
@@ -2487,7 +2564,7 @@ function choose(p: Person, S: Record<string, Status>, a: Agent, taken: Set<strin
     // where they are right now (at the desk, or wherever the news reached them: no walk back first)
     const atDesk = a.room === p.seat.room && Math.hypot(a.x - p.seat.x, a.y - p.seat.y) < 0.6;
     const here: Spot = atDesk ? { ...p.seat } : sp(`tp-${p.id}`, a.room, a.x, a.y, a.face, 'SELEBRASI TP');
-    CELEB.push({ room: here.room, x: here.x, y: here.y, text: amt, t0: now, until: now + 11_000 });
+    CELEB.push({ room: here.room, x: here.x, y: here.y, text: amt, t0: now, until: now + 11_000 }); sfx('clap');
     while (CELEB.length > 6) CELEB.shift();
     const base = atDesk ? near(p.id, 'TEPUK TANGAN') : sp(`near-tp-${p.id}`, a.room, a.x + 0.8, a.y + 0.5, 'nx', 'TEPUK TANGAN');
     const fans = shuffle(Object.keys(all).filter((id) => id !== p.id && !['vet', 'tamu', 'kurir', 'jaga'].includes(id) && all[id].room === here.room && !all[id].queue?.length
@@ -2503,6 +2580,21 @@ function choose(p: Person, S: Record<string, Status>, a: Agent, taken: Set<strin
   }
   if (s.sl && a.sadFor !== (s.tag?.text ?? '')) { a.sadFor = s.tag?.text ?? ''; return { act: { ...p.seat, label: 'LESU KENA SL', say: [any1(['Yah… kena SL', 'Aduh, SL…', 'Huft…']), '#1e1f23'] }, dwell: 9000 }; }
   if (a.run) { a.run = false; return { act: p.seat, dwell: rnd(25, 45) }; }
+  // Radar: a coin of theirs is close to the level (or already through it, waiting for the H4 close): on alert at the desk / the TV
+  const hot = radarFor(p.id)[0];
+  if (hot && (a.radarSeen !== `${hot.sym}:${(hot.dist ?? 1) <= 0}` || r < 0.45)) {
+    a.radarSeen = `${hot.sym}:${(hot.dist ?? 1) <= 0}`;
+    const c0 = hot.sym.replace(/USDT$/, ''), passed = (hot.dist ?? 1) <= 0;
+    const line = passed ? any1([`${c0} sudah tembus! Tunggu H4 tutup…`, `${c0} lewat level! Deg-degan!`, `Ayo ${c0}, tutup di situ!`]) : any1([`${c0} hampir sinyal!`, `${c0} mendekati level…`, `Pantau ${c0}, dikit lagi!`]);
+    if (r < 0.7 || a.act.id !== p.seat.id) return { act: { ...p.seat, label: passed ? 'SIAGA SINYAL' : 'PANTAU RADAR', say: [line, passed ? GR : BK] }, dwell: rnd(14, 24) };
+    return { act: { ...SPOTS.find((q) => q.id === 'tv')!, id: `radar-tv-${p.id}`, label: 'LIHAT CHART', alt: undefined, say: [line, BK] }, dwell: rnd(6, 10) };
+  }
+  // mood from the last trades
+  if (s.mood === 'up' && r < 0.12) return { act: { ...p.seat, label: 'SEMANGAT', say: [any1(['♪ fiuit~ ♪', 'Lagi on fire nih!', 'Dua TP berturut-turut!', '♪ la la la ♪']), GR] }, dwell: rnd(12, 20) };
+  if (s.mood === 'down' && r < 0.25) {
+    if (Math.random() < 0.5 && all.risk && !taken.has(`curhat-risk`)) return { act: { ...PEOPLE.find((q) => q.id === 'risk')!.seat, id: 'curhat-risk', x: 8.95, y: 4.9, face: 'nx', pose: 'stand', label: 'CURHAT', say: [any1(['Bu, SL dua kali…', 'Lagi apes nih bu', 'Harus gimana bu?']), BK] }, dwell: rnd(7, 10) };
+    return { act: pick(SPOTS.filter((q) => ['coffee', 'water', 'win1', 'win2', 'win3'].includes(q.id))), dwell: rnd(10, 16) };
+  }
   // a colleague just hit a stop loss: go and cheer them up (one person per stop loss, the desk partner first if free)
   if (!s.sl && WORKERS.includes(p.id) && p.id !== 'tg') {
     const sad = [PARTNER[p.id], ...WORKERS].find((id) => id && id !== p.id && id !== 'tg' && S[id]?.sl && all[id] && !COMFORT.has(`${id}:${S[id].tag?.text ?? ''}`));
@@ -2759,11 +2851,12 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
   const snapRef = useRef(snap); snapRef.current = snap;
   // ---- the cat menu (top right): one button, many actions ----
   const [menu, setMenu] = useState(false);
+  useEffect(() => { try { SFX.on = localStorage.getItem('office-sound') === '1'; } catch { /* private mode */ } }, []);
   const [toast, setToast] = useState('');
   const say = (t: string) => { setToast(t); window.setTimeout(() => setToast(''), 2600); };
   const MENU: Array<[string, string, string]> = [
     ['perusahaan', '🏢', 'Perusahaan'], ['dadakan', '📢', 'Panggil rapat'], ['laporan', '📊', 'Minta laporan'], ['galeri', '🖼️', 'Galeri momen'], ['foto', '📷', 'Foto kantor'], ['kopi', '☕', 'OB bagi kopi'],
-    ['pizza', '🍕', 'Pesan pizza'], ['senam', '🤸', 'Senam bareng'], ['kucing', '🐟', 'Kasih makan kucing'], ['ultah', '🎂', 'Pesta kejutan'], ['trade', '📈', 'Buka Trade'],
+    ['pizza', '🍕', 'Pesan pizza'], ['senam', '🤸', 'Senam bareng'], ['kucing', '🐟', 'Kasih makan kucing'], ['ultah', '🎂', 'Pesta kejutan'], ['suara', SFX.on ? '🔊' : '🔇', SFX.on ? 'Suara: nyala' : 'Suara: mati'], ['trade', '📈', 'Buka Trade'],
   ];
   const act = (k: string) => {
     setMenu(false);
@@ -2771,6 +2864,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
     if (k === 'foto') { window.setTimeout(() => { snapRef.current(`foto-${Date.now()}`, 'Foto kantor'); say('📷 Tersimpan di Galeri momen'); }, 300); return; }
     if (k === 'trade') { swipeRef.current?.(); return; }
     if (k === 'perusahaan') { setCoSet(true); return; }
+    if (k === 'suara') { SFX.on = !SFX.on; try { localStorage.setItem('office-sound', SFX.on ? '1' : '0'); } catch { /* private mode */ } if (SFX.on) sfx('ding'); say(SFX.on ? '🔊 Efek suara nyala' : '🔇 Efek suara mati'); return; }
     CALL.kind = k; CALL.at = Date.now(); CALL.res = '';
     const started: Record<string, string> = { laporan: '📊 Akuntan bawa laporan ke Marcel', dadakan: '📢 Semua dipanggil rapat!', kopi: '☕ OB bikin kopi buat semua', pizza: '🍕 Pizza dipesan!', senam: '🤸 Ayo senam!', kucing: '🐟 OB kasih makan kucing', ultah: '🎂 Pesta kejutan!' };
     let n = 0;
@@ -2912,7 +3006,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
       { const v = view.current, vk = `${v.z}:${v.tx}:${v.ty}:${k}`; if (vk !== sprView) { sprView = vk; SPR.moving = Date.now(); } }
       const t = tm / 1000, wall = Date.now(), S0 = stRef.current;
       const S: Record<string, Status> = { ...S0, ...(EV.cur?.courier && wall < EV.cur.until ? { kurir: { label: 'TAMU', color: '#f2c230', sleep: false, tag: null } } : {}), ...(EV.cur?.guest && wall < EV.cur.until ? { tamu: { label: 'TAMU', color: '#f2c230', sleep: false, tag: null } } : {}) };
-      CAL = dataRef.current.cal ?? []; BTCP = dataRef.current.btc ?? null;
+      CAL = dataRef.current.cal ?? []; BTCP = dataRef.current.btc ?? null; RADAR = dataRef.current.radar ?? [];
       if (wall - evAt > 500) { evAt = wall; scheduleEvents({ agents, S, wall, data: dataRef.current }); runScenes({ agents, S, wall, data: dataRef.current }); }
       for (const id of WORKERS) { const s = S[id]; MODES[id] = !s || s.label === 'BELUM AKTIF' || s.sleep ? 'off' : s.label.startsWith('POSISI') ? 'pos' : 'idle'; }
       MODES.tgSend = S.tg?.label === 'KIRIM PESAN' ? 'pos' : 'off';
@@ -2927,7 +3021,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
         if (!a) a = agents[p.id] = { room: p.seat.room, pending: null, hiddenUntil: 0, x: p.seat.x, y: p.seat.y, vx: 0, vy: 0, face: p.seat.face, path: [], act: p.id === 'vet' ? { ...p.seat, prop: 'tablet' } : p.seat, until: wall + 2000 + Math.random() * 9000, dist: 0, speed: 1.45, carry: null, carryUntil: 0, patrol: 0, last: s.label, run: false, scoldUntil: 0, scoldBy: '', bubble: null, chase: 0, celebrated: s.tp ? s.tag?.text ?? '' : '', angryAt: wall - 6000 };
         // every app open looks different (owner, 29 Nov 2026: "not everybody sitting still"): most of the staff are already
         // up and about — some busy somewhere in the office, some walking — and the ones at a desk get up within seconds
-        if (fresh && !s.sleep && !['tamu', 'kurir', 'vet'].includes(p.id) && !((p.id === 'bos' || p.id === 'akun') && awayHours(wall))) {
+        if (fresh && !s.sleep && !['tamu', 'kurir', 'vet'].includes(p.id) && !((p.id === 'bos' || p.id === 'akun' || p.id === 'risk') && awayHours(wall))) {
           const holding = s.label.startsWith('POSISI'), roll = Math.random();
           // mostly on their own floor (one lift for everybody: no queue in front of it right after opening)
           const home = Math.random() < 0.75 ? p.seat.room : -1;
@@ -2965,7 +3059,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
           const from = a.room, dA = Math.abs(LIFTPOS.r - from) * 1100, dB = 1700, dC = Math.abs(nx.room - from) * 1400, dD = 1700;
           const ride: Ride = { from, to: nx.room, start: LIFTPOS.r, t0: wall, dA, dB, dC, dD, dur: dA + dB + dC + dD };
           const dur = ride.dur;
-          a.ride = ride; LIFTCTL.busyUntil = wall + dur; LIFTCTL.ride = ride; LIFTCTL.who = p.id;
+          a.ride = ride; LIFTCTL.busyUntil = wall + dur; LIFTCTL.ride = ride; LIFTCTL.who = p.id; window.setTimeout(() => sfx('ding'), dA + dB + dC);
           a.room = nx.room; a.x = lwX(nx.room); a.y = LIFT_WAIT; a.vx = a.vy = 0; a.hiddenUntil = wall + dur; a.face = 'py';
           a.act = nx; a.until = Math.max(a.until, wall + dur); a.path = findPath(grids[a.room], a.x, a.y, nx.x, nx.y);
           continue;
@@ -2974,14 +3068,15 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
         const forced = ((s.sleep || s.label === 'KIRIM PESAN' || s.label === 'ALARM') && a.act.id !== p.seat.id) || bosYelling;
         const changed = a.last !== s.label; a.last = s.label;
         const tpNews = !!s.tp && !s.sleep && a.celebrated !== (s.tag?.text ?? '') && !inEvent(p.id, wall) && !a.pending;    // a take profit just came in: celebrate now
-        if ((!a.path.length && wall > a.until) || forced || a.kick || tpNews || (changed && s.label.startsWith('POSISI'))) {
+        const hot0 = radarFor(p.id)[0], radarNews = !!hot0 && !s.sleep && !inEvent(p.id, wall) && !a.pending && !a.queue?.length && a.radarSeen !== `${hot0.sym}:${(hot0.dist ?? 1) <= 0}` && wall - (a.talkAt ?? 0) > 0;
+        if ((!a.path.length && wall > a.until) || forced || a.kick || tpNews || radarNews || (changed && s.label.startsWith('POSISI'))) {
           a.kick = false;
           taken.delete(a.act.id);
           if (a.act.prop && ['cup', 'food', 'can', 'paper', 'book'].includes(a.act.prop) && a.act.id !== 'plant') { a.carry = a.act.prop; a.carryUntil = wall + 20_000; }
           const nx = choose(p, S, a, taken, wall, agents);
           a.act = nx.act; a.until = wall + nx.dwell; taken.add(a.act.id); a.pending = null;
           if (a.act.room !== a.room) { a.pending = a.act; a.act = liftSpot(a.room, p.id, a.pending.room < a.room); }
-          a.speed = a.run ? 2.7 : p.id === 'jaga' && s.label === 'ALARM' ? 2.6 : p.id === 'vet' && a.act.whip ? 2.5 : p.id === 'bos' && a.act.whip ? 2.1 : 1.35 + hash(p.id) * 0.25;
+          a.speed = (a.run ? 2.7 : p.id === 'jaga' && s.label === 'ALARM' ? 2.6 : p.id === 'vet' && a.act.whip ? 2.5 : p.id === 'bos' && a.act.whip ? 2.1 : 1.35 + hash(p.id) * 0.25) * (s.mood === 'up' ? 1.2 : s.mood === 'down' ? 0.8 : 1);
           a.path = Math.hypot(a.act.x - a.x, a.act.y - a.y) > 0.02 ? findPath(grids[a.room], a.x, a.y, a.act.x, a.act.y) : [];
           if (!a.path.length && a.act.say) a.bubble = { text: a.act.say[0], until: wall + 3800, color: a.act.say[1] };
           if (p.id === 'kurir' && a.act.id === 'ev-kurir-out') a.carry = null;
@@ -3019,7 +3114,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
                 a.act = { ...a.act, label: sl ? 'MARAH (SL!)' : 'MARAH' };
                 v.scoldUntil = wall + dur; v.scoldBy = p.id; v.path = []; v.face = faceTo(a.x - v.x, a.y - v.y);
                 const yell = sl ? SL_YELL : YELL;
-                a.bubble = { text: yell[Math.floor(Math.random() * yell.length)], until: wall + dur, color: '#e5242b' };
+                a.bubble = { text: yell[Math.floor(Math.random() * yell.length)], until: wall + dur, color: '#e5242b' }; sfx('whip');
                 v.bubble = { text: SORRY[Math.floor(Math.random() * 4)], until: wall + dur, color: '#1e1f23' };
                 if (!v.act.id.startsWith('seat-')) { v.run = true; v.until = 0; }
               }
@@ -3137,7 +3232,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
         if (r === 1) drawPositions(c, posRef.current, t);
         drawBoards(c, r, wall, t);
         drawWeather(c, r, t);
-        if (!nightNow && !WEATHER.kind) drawBirds(c, r, t);
+        if (!nightNow && !WEATHER.kind) { drawBirds(c, r, t); if (r === 1 && Math.random() < 0.002) sfx('chirp'); }
         if (SEASON) drawSeason(c, r, t);
         if (SHAPE === 'tower') drawLift(c, r, Math.abs(r - liftPos) < 0.999 ? liftPos : null, liftDoor, nightNow, t, rider?.inCab ? drawRiders : null);
         for (const m of MOPS) if (m.room === r) { const k = 1 - (wall - m.t) / 25_000; ell(c, m.x, m.y, 0.2, 0.32, `rgba(205,232,255,${0.22 * k})`); ell(c, m.x - 0.08, m.y - 0.05, 0.25, 0.1, `rgba(255,255,255,${0.35 * k})`); }
@@ -3187,6 +3282,13 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
         c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = 'rgba(6,10,28,.14)'; c.fillRect(0, 0, cv.width, cv.height); c.restore();   // night: lighter rooms (owner, 15 Nov)
         c.globalCompositeOperation = 'lighter';
         const glow = (x: number, y: number, z: number, r: number, col: string) => { const [gx, gy] = iso(x, y, z); const g = c.createRadialGradient(gx, gy, 0, gx, gy, r); g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(gx - r, gy - r, 2 * r, 2 * r); };
+        if (awayHours(wall) && !FLAT) {       // the bosses went home: their floor's lights are off
+          c.globalCompositeOperation = 'source-over';
+          c.setTransform(k * V.z, 0, 0, k * V.z, k * (V.tx + roomX(0) * V.z), k * (V.ty + roomY(0) * V.z));
+          const hull = [iso(0, NY, 0), iso(NX, NY, 0), iso(NX, 0, 0), iso(NX, 0, WALL + 18), iso(0, 0, WALL + 18), iso(0, NY, WALL + 18)];
+          c.fillStyle = 'rgba(4,8,22,.38)'; c.beginPath(); c.moveTo(hull[0][0], hull[0][1]); for (const q of hull.slice(1)) c.lineTo(q[0], q[1]); c.closePath(); c.fill();
+          c.globalCompositeOperation = 'lighter';
+        }
         for (let r = 0; r < ROOMS; r++) {
           c.setTransform(k * V.z, 0, 0, k * V.z, k * (V.tx + roomX(r) * V.z), k * (V.ty + roomY(r) * V.z));
           if (r === 1) { for (const y0 of [1.0, 3.4, 6.0, 8.4]) { glow(0.9, y0 + 0.1, 22, 26, 'rgba(255,200,90,.26)'); glow(0.8, y0 + 0.9, 26, 16, 'rgba(90,170,255,.15)'); } glow(8.9, 0, 56, 40, 'rgba(80,160,255,.16)'); }

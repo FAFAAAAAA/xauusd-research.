@@ -43,6 +43,17 @@ export default function OfficeDock({ full = false, onSwipe }: { full?: boolean; 
     tick(); const id = window.setInterval(tick, 60_000);
     return () => { off = true; window.clearInterval(id); };
   }, []);
+  // Radar (coins close to a bot signal) for the office: ALT / BIG go on alert (every 2 minutes; the server caches it)
+  const [radar, setRadar] = useState<OfficeData['radar']>([]);
+  useEffect(() => {
+    let off = false;
+    const load = () => { if (document.visibilityState === 'visible') fetch('/api/radar', { signal: AbortSignal.timeout(20_000) }).then((r) => (r.ok ? r.json() : null)).then((x) => {
+      if (off || !x?.ok) return;
+      setRadar((x.data?.items ?? []).filter((i: { strat: string }) => i.strat !== 'lst').map((i: { sym: string; strat: string; side: string; dist: number | null }) => ({ sym: i.sym, strat: i.strat, side: i.side, dist: i.dist })));
+    }).catch(() => {}); };
+    load(); const id = window.setInterval(load, 120_000);
+    return () => { off = true; window.clearInterval(id); };
+  }, []);
   // big US news coming up (CPI, FOMC, NFP…) for the countdown board in the lobby (every 30 minutes)
   const [cal, setCal] = useState<Array<{ title: string; at: number }>>([]);
   useEffect(() => {
@@ -95,7 +106,7 @@ export default function OfficeDock({ full = false, onSwipe }: { full?: boolean; 
   }, [full]);
   const cls = full ? 'office-home' : 'office-dock';
   const View = (p: { data: OfficeData; screen: ScreenLine[] }) => <Office data={p.data} now={now} screen={p.screen} full={full} onSwipe={onSwipe} />;
-  if (!j) return <div className={cls}>{View({ data: { trades: [], market, cal, btc }, screen: [] })}</div>;   // the building shows at once, people appear when the data arrives
+  if (!j) return <div className={cls}>{View({ data: { trades: [], market, cal, btc, radar }, screen: [] })}</div>;   // the building shows at once, people appear when the data arrives
   // realtime floating P&L per crypto position from the mark price (falls back to the bot report)
   const posB: Record<string, number> = { ...(j.binance?.pos ?? {}) };
   let floatB = 0, liveB = false;
@@ -109,7 +120,7 @@ export default function OfficeDock({ full = false, onSwipe }: { full?: boolean; 
   }
   for (const v of Object.values(posB)) floatB += v;
   if (!liveB && j.binance) floatB = j.binance.upnl ?? floatB;
-  const data: OfficeData = { ...j, market, cal, btc, binance: j.binance ? { ...j.binance, pos: posB } : j.binance };
+  const data: OfficeData = { ...j, market, cal, btc, radar, binance: j.binance ? { ...j.binance, pos: posB } : j.binance };
   const today = new Date(now); today.setHours(0, 0, 0, 0);
   const closedToday = j.trades.filter((t) => t.result !== 'open' && t.closedAt && t.closedAt >= today.getTime());
   // office money = Binance + MT5 (owner, 22 Nov 2026: MT5 is a real-money account now); MT5 floating comes from the EA report
