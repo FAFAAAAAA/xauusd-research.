@@ -88,7 +88,7 @@ export function liveSignalFrom(extra: Record<string, unknown> | null | undefined
 // 4 Dec 2026: only the parts the bot runs (ALTS + BIGB, live config: same risk per trade, max 6 + 6, at most 10 open;
 // scalping_lab/alt_sell_lab, M30 155 coins Jan 2021 - Oct 2026, the lower of rolling and bootstrap)
 export const DRIFT_LIMIT: Record<string, { limit: number; median: number }> = {
-  a2: { limit: -13.0, median: 6.0 }, bh: { limit: -10.0, median: 3.4 },
+  a2: { limit: -13.4, median: 5.7 }, bh: { limit: -10.1, median: 3.4 },
 };
 export interface DriftRow { strategy: string; n: number; sumR: number | null; limit: number; median: number; status: 'ok' | 'waspada' | 'alarm' | 'kurang' }
 export function driftReport(trades: readonly JournalTrade[]): DriftRow[] {

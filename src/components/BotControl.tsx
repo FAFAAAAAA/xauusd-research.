@@ -15,8 +15,8 @@ const nf = (x: number) => String(x).replace('.', ',');
 
 /** backtest ALTS + BIGB (bot 2026.12.04.1, same risk per trade, max 6 + 6, at most 10 open), 155 coins Jan 2021 - Oct 2026,
  *  12-month windows every 7 days: balance multiple (median / worst 10%) and usual deepest drop, by risk % per trade
- *  (scalping_lab/alt_sell_lab/live_numbers.py, 4 Dec 2026) */
-const EXP: Array<[number, number, number, number]> = [[0, 1, 1, 0], [1, 2.11, 1.67, 20], [1.5, 2.84, 2.02, 29], [2, 3.67, 2.39, 37], [2.5, 4.54, 2.75, 44], [3, 5.39, 3.02, 51], [4, 6.93, 3.35, 63], [5, 7.65, 3.27, 72]];
+ *  (scalping_lab/alt_sell_lab/live_numbers_a10.py, 5 Dec 2026; ALTS SL 1.0 ATR) */
+const EXP: Array<[number, number, number, number]> = [[0, 1, 1, 0], [1, 2.0, 1.66, 20], [1.5, 2.65, 2.0, 29], [2, 3.39, 2.32, 38], [2.5, 4.14, 2.59, 45], [3, 4.89, 2.78, 53], [4, 6.29, 2.85, 65], [5, 6.8, 2.43, 75]];
 function expect(r: number) {
   const x = Math.max(0, Math.min(5, r));
   const i = Math.max(1, EXP.findIndex((p) => p[0] >= x)), a = EXP[i - 1], b = EXP[i], t = (x - a[0]) / (b[0] - a[0] || 1);
@@ -120,7 +120,7 @@ export function BotControlCard() {
   ];
 
   const ver = ap?.version || '';
-  const latest = ver >= '2026.12.04.1';
+  const latest = ver >= '2026.12.05.1';
   const riskTxt = mode === 'usdt' ? `$${nf(v<number>('risk_usdt', 5))}` : `${nf(riskPct)}%`;
   return (
     <>

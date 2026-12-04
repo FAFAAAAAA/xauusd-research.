@@ -1,6 +1,6 @@
 /**
  * Radar: coins that are CLOSE to a bot signal, read from Binance public market data with the bot's own rules
- * (public/bot/snr_bot.py 2026.12.04.1: snr_signal + a2_filter, bh_btc_trigger). Nothing is traded here.
+ * (public/bot/snr_bot.py 2026.12.05.1: snr_signal + a2_filter, bh_btc_trigger). Nothing is traded here.
  * 4 Dec 2026: the bot runs only ALTS + BIGB, so the radar shows only those two.
  *
  *  ALTS SELL: liquid coins (30 d avg >= $20 jt, top 120 by 24 h volume), D1 close < EMA50, EMA100(H4) < EMA400(H4).
@@ -14,7 +14,7 @@ const SPOT = 'https://data-api.binance.vision/api/v3';
 const H4 = 4 * 3_600_000;
 const NOT_COINS = new Set(['USDCUSDT', 'BTCDOMUSDT', 'FDUSDUSDT', 'USDPUSDT', 'TUSDUSDT', 'DEFIUSDT', 'BTCUSDT']);
 const PV = 5, KEEP = 10, MIN_VOL = 20_000_000, NEAR = 1.0;
-const A2_SLK = 1.2, A2_BODY = 1.5, BH_TRIG = 0.022, BH_SLK = 1.8;
+const A2_SLK = 1.0, A2_BODY = 1.5, BH_TRIG = 0.022, BH_SLK = 1.8;
 export const RADAR_VERSION = 2;
 
 type K = [number, number, number, number, number, number];   // open ms, o, h, l, c, quote volume
@@ -90,7 +90,7 @@ export async function buildRadar(now: number, enabled: { a2: boolean; bh: boolea
       const below = altSupports(h4).filter((lv) => lv <= close); if (!below.length) return;
       const lv = Math.max(...below);
       if ((close - lv) / atr > 3) return;   // far away even before the live price
-      const sl = lv + A2_SLK * atr;          // the bot sets SL = signal close + 1.2 ATR; the close is not known yet, so the line uses the support
+      const sl = lv + A2_SLK * atr;          // the bot sets SL = signal close + 1.0 ATR; the close is not known yet, so the line uses the support
       items.push({ sym, strat: 'a2', side: 'SELL', level: lv, trigger: lv, sl, tp: lv - 2 * (sl - lv), atr, note: `support H4, body ≥ ${String(A2_BODY).replace('.', ',')} ATR` });
     });
   }

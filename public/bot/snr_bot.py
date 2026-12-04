@@ -59,7 +59,7 @@ ALTS part 'a2' (SELL, research 4 Dec 2026 "ALTS + BIGB 12j", rank #2; config a2_
   Checked at every H4 close on EVERY liquid USDT coin (except BTC).
   Signal   = the v1 support break above (same snr_signal), D1 close < EMA50(D1), BTC 24h >= -4%, PLUS
              bearish body (open - close) >= 1.5 x ATR14(H4) and EMA100(H4) < EMA400(H4) (1500 H4 candles).
-  SL       = H4 close + 1.2 x ATR14(H4), only when that is 1%..15% away;  TP = 2 x risk;  time-stop 21 days.
+  SL       = H4 close + 1.0 x ATR14(H4) (5 Dec 2026, owner: closer stop; was 1.2), only when that is 1%..15% away;  TP = 2 x risk;  time-stop 21 days.
   Several signals at once -> ranked by body / ATR14(H4) descending.  Max 6 positions, risk = a2_risk_mult x the risk per trade
   (default 1.0: exactly the risk set on the website / in the config).
 
@@ -71,7 +71,7 @@ BIGB part 'bh' (BUY, same research; config bh_enabled / max_bh_positions / bh_ri
   a2 + bh together never hold more than gross_r_max (10) x the risk per trade open (backtest: 4R with weights 0.35/0.40).
   config "profile": "alt2_bh1" = run ONLY a2 + bh (every other part is forced off, also when the website sends it on;
   a2 / bh start on and can still be switched off from the website).
-  Backtest 155 coins 2021-Okt 2026, costs + funding: PF 1.48, DD 14R, 29.6 trades/month, 74% green months (not a promise).
+  Backtest 155 coins 2021-Okt 2026, costs + funding: PF 1.45, 30 trades/month, 73% green months (not a promise).
 
   BZ is retired (19 Nov 2026): the website always sends it OFF.
   Each part has its own position cap (ALT, BIG, MACD, LISTING, Z7, BZ, V2B SELL, V2B BUY) and one position per coin across all parts.
@@ -109,7 +109,7 @@ STOP_FILE = os.path.join(HERE, 'stop.flag')
 RESET_FILE = os.path.join(HERE, 'reset.flag')
 BAT_FILE = os.path.join(HERE, 'start_bot.bat')
 TASK = 'SNR Bot'
-BOT_VERSION = '2026.12.04.1'
+BOT_VERSION = '2026.12.05.1'
 LOCK_PORT = 47219
 
 DEFAULT_CONFIG = {
@@ -177,7 +177,7 @@ Z7_RATIO, Z7_BODY, Z7_SLK, Z7_H4_LIMIT = 0.65, 1.5, 1.5, 300
 V2S_N, V2S_BODY, V2S_BR, V2S_SLK, V2S_MAX_SL, V2S_H8_LIMIT = 20, 1.0, 0.55, 0.5, 0.10, 300
 V2B_N, V2B_BRK, V2B_SLK, V2B_H4_LIMIT, V2B_D1_LIMIT = 20, 0.4, 1.0, 400, 400
 V2B_COINS = ('ETHUSDT', 'SOLUSDT', 'DOGEUSDT')
-A2_BODY, A2_SLK, A2_SL_MIN, A2_SL_MAX, A2_H4_LONG, A2_HOURS = 1.5, 1.2, 0.010, 0.15, 1500, 504
+A2_BODY, A2_SLK, A2_SL_MIN, A2_SL_MAX, A2_H4_LONG, A2_HOURS = 1.5, 1.0, 0.010, 0.15, 1500, 504
 BH_TRIG, BH_SLK, BH_SL_MIN, BH_SL_MAX, BH_HOURS, BH_H1_LIMIT = 0.022, 1.8, 0.005, 0.10, 12, 1000
 BH_COINS = ('BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT', 'DOGEUSDT')
 # profile -> (settings forced and locked against the website, defaults the website may still change)
@@ -464,7 +464,7 @@ def v2b_coin_sl(h4, d1):
 
 def a2_filter(h4):
     """ALTS filters on the LAST closed H4 candle (call only after snr_signal hit on the same candle). h4 = long history (1500).
-    Bearish body >= 1.5 x ATR14(H4) (Wilder), EMA100(H4) < EMA400(H4), SL = close + 1.2 x ATR14 within 1%..15%.
+    Bearish body >= 1.5 x ATR14(H4) (Wilder), EMA100(H4) < EMA400(H4), SL = close + A2_SLK (1.0) x ATR14 within 1%..15%.
     Returns (sl, body_atr) or None."""
     if len(h4) < 401: return None
     k = len(h4) - 1; o, c = h4[k][1], h4[k][4]

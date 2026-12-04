@@ -11,16 +11,16 @@ const bz = RISK_STATS.bz;
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const r1 = (x: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toLocaleString('id-ID', { maximumFractionDigits: 2 })}R`;
 export const STRATEGY_INFO: Record<string, Info> = {
-  // 4 Dec 2026: the parts the bot runs (2026.12.04.1, profile alt2_bh1). Same risk per trade on both, at most 10 open, 155 coins
-  // M30 Jan 2021 - Oct 2026, fee 0.12% + slippage + real funding (scalping_lab/alt_sell_lab, deep2.py + live_numbers.py).
+  // 4 Dec 2026: the parts the bot runs (2026.12.05.1, profile alt2_bh1; ALTS SL 1.0 ATR since 5 Dec 2026). Same risk per trade on both, at most 10 open, 155 coins
+  // M30 Jan 2021 - Oct 2026, fee 0.12% + slippage + real funding (scalping_lab/alt_sell_lab, live_numbers_a10.py).
   a2: {
     name: 'ALTS', side: 'SELL', coins: 'Semua altcoin likuid',
     rules: ['Koin sedang turun: close D1 di bawah EMA50 D1, dan EMA100 di bawah EMA400 (H4)', 'Volume 30 hari rata-rata ≥ $20 jt',
       'Candle H4 tutup menembus support (low terendah 5 candle kiri-kanan) dengan body merah ≥ 1,5 × ATR H4',
-      'Dilewati bila BTC sudah turun > 4% dalam 24 jam', 'SL close + 1,2 × ATR H4 (jarak 1% sampai 15%) · TP 2 × risiko · tutup paksa setelah 21 hari',
+      'Dilewati bila BTC sudah turun > 4% dalam 24 jam', 'SL close + 1,0 × ATR H4 (jarak 1% sampai 15%) · TP 2 × risiko · tutup paksa setelah 21 hari',
       'Maks 6 posisi, yang body-nya paling besar duluan'],
-    facts: [['Win', '44%'], ['Trade/bulan', '±14'], ['Rata-rata', '+0,26R'], ['Per tahun', '±+45R'], ['Turun terdalam', '30R'], ['Profit factor', '1,44']],
-    years: [['2021', -8.7], ['2022', 84.2], ['2023', 35.8], ['2024', 38.3], ['2025', 105.7], ['2026', 5.6]],
+    facts: [['Win', '44%'], ['Trade/bulan', '±15'], ['Rata-rata', '+0,25R'], ['Per tahun', '±+44R'], ['Turun terdalam', '33R'], ['Profit factor', '1,40']],
+    years: [['2021', -10.2], ['2022', 77.5], ['2023', 37.4], ['2024', 47.1], ['2025', 96.3], ['2026', 5.8]],
     note: 'Pengganti ALT lama (4 Des 2026). Diuji di 155 koin tanpa memilih koin, 4 grid jam H4 dan data 5m asli. Rugi di 2021 (pasar naik): BIGB yang menutupinya. 2026 s/d Okt.',
   },
   bh: {
@@ -28,7 +28,7 @@ export const STRATEGY_INFO: Record<string, Info> = {
     rules: ['BTC naik ≥ 2,2% dalam 2 jam (candle H1 pertama yang melewati 2,2%)', 'BTC sedang naik: close D1 di atas EMA50 D1 dan close H1 di atas EMA200 H1',
       'BUY 6 koin besar sekaligus', 'SL close − 1,8 × ATR H1 (jarak 0,5% sampai 10%) · TP 2 × risiko', 'Tutup paksa setelah 12 jam bila TP/SL belum kena', 'Maks 6 posisi'],
     facts: [['Win', '51%'], ['Trade/bulan', '±15'], ['Rata-rata', '+0,20R'], ['Per tahun', '±+37R'], ['Turun terdalam', '26R'], ['Tutup 12 jam', '49%']],
-    years: [['2021', 78.8], ['2022', 1.1], ['2023', 44.1], ['2024', 77.8], ['2025', -13.5], ['2026', 27.1]],
+    years: [['2021', 78.8], ['2022', 1.1], ['2023', 44.8], ['2024', 77.8], ['2025', -14.6], ['2026', 27.1]],
     note: 'Pasangan ALTS (4 Des 2026): untung saat pasar naik, justru saat ALTS sepi. Hampir separuh trade ditutup oleh batas 12 jam. 2026 s/d Okt.',
   },
   snr: {

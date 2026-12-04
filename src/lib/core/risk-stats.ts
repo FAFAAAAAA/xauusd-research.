@@ -11,10 +11,10 @@ export interface RiskStats {
   worstYearR: number; worst12mR: number; maxOpen: number; medianSl: number; p25Sl: number; p75Sl: number;
 }
 export const RISK_STATS: Record<'v1' | 'v2' | 'v3' | 'v1v2' | 'v1v2v3' | 'nas' | 'btc' | 'alt' | 'snr' | 'bz' | 'p2', RiskStats> = {
-  // ALTS + BIGB 12h (bot 2026.12.04.1, profile alt2_bh1): same risk per trade on both parts, max 6 ALTS + 6 BIGB, at most 10 open,
-  // 155 Binance coins M30, Jan 2021 - Oct 2026, fee 0.12% + slippage + real funding (scalping_lab/alt_sell_lab/live_numbers.py, 4 Dec 2026).
+  // ALTS + BIGB 12h (bot 2026.12.05.1, profile alt2_bh1, ALTS SL 1.0 ATR): same risk per trade on both parts, max 6 ALTS + 6 BIGB, at most 10 open,
+  // 155 Binance coins M30, Jan 2021 - Oct 2026, fee 0.12% + slippage + real funding (scalping_lab/alt_sell_lab/live_numbers_a10.py, 5 Dec 2026).
   // medianSl / p25Sl / p75Sl = SL in % of price.
-  "p2": {"trades": 2070, "years": 5.8, "perMonth": 29.58, "winRate": 0.4778, "avgR": 0.2301, "perMonthR": 6.807, "maxDdR": 38.2, "maxLossStreak": 19, "worstMonthR": -18.6, "bestMonthR": 39.0, "negMonthsPct": 0.27, "worstYearR": 32.7, "worst12mR": 46.4, "maxOpen": 10, "medianSl": 2.88, "p25Sl": 2.06, "p75Sl": 3.94},
+  "p2": {"trades": 2112, "years": 5.8, "perMonth": 30.18, "winRate": 0.4763, "avgR": 0.222, "perMonthR": 6.701, "maxDdR": 38.3, "maxLossStreak": 17, "worstMonthR": -20.2, "bestMonthR": 38.9, "negMonthsPct": 0.27, "worstYearR": 32.9, "worst12mR": 40.9, "maxOpen": 10, "medianSl": 2.6, "p25Sl": 1.92, "p75Sl": 3.46},
   // BZ (Binance Futures, Bollinger squeeze SELL on EVERY liquid coin, bot part 'bz'): research portfolio max 2 open BZ positions, 1 per coin,
   // ~440 coins with 30-day volume >= $20M, 1h Binance data Jul 2020 – Nov 2026, fee+slippage 0.12%. Simultaneous signals in RANDOM order
   // (25 runs; this is the run with the median total). medianSl / p25Sl / p75Sl = SL in % of price. Generated 15 Nov 2026.
