@@ -5,7 +5,8 @@
  * Secrets and account switches (API key, testnet, dry_run, report key) are NOT remote on purpose: they stay on the VPS.
  */
 export type BotKey =
-  | 'risk_mode' | 'risk_percent' | 'risk_usdt' | 'max_positions' | 'max_buy_positions' | 'buy_enabled' | 'mb_enabled' | 'max_mb_positions' | 'lst_enabled' | 'max_lst_positions' | 'z7_enabled' | 'max_z7_positions' | 'bz_enabled' | 'max_bz_positions'
+  | 'risk_mode' | 'risk_percent' | 'risk_usdt' | 'max_positions' | 'max_buy_positions' | 'buy_enabled' | 'mb_enabled' | 'max_mb_positions' | 'lst_enabled' | 'max_lst_positions' | 'z7_enabled' | 'max_z7_positions' | 'bz_enabled' | 'max_bz_positions' | 'v2s_enabled' | 'max_v2s_positions' | 'v2b_enabled' | 'max_v2b_positions'
+  | 'a2_enabled' | 'max_a2_positions' | 'bh_enabled' | 'max_bh_positions'
   | 'stop_balance_usdt' | 'max_loss_streak' | 'leverage_auto' | 'leverage' | 'margin_isolated'
   | 'daily_summary' | 'summary_hours_kst' | 'exclude';
 export type BotVal = number | boolean | string | number[] | string[];
@@ -18,7 +19,7 @@ export const BOT_SPEC: Record<BotKey, Spec> = {
   risk_mode: { t: 'mode' },
   risk_percent: { t: 'num', lo: 0.1, hi: 5, dp: 1 },
   risk_usdt: { t: 'num', lo: 0.5, hi: 500, dp: 2 },
-  max_positions: { t: 'num', lo: 1, hi: 6, dp: 0 },
+  max_positions: { t: 'num', lo: 0, hi: 6, dp: 0 },
   max_buy_positions: { t: 'num', lo: 0, hi: 4, dp: 0 },
   buy_enabled: { t: 'bool' },
   mb_enabled: { t: 'bool' },
@@ -29,6 +30,14 @@ export const BOT_SPEC: Record<BotKey, Spec> = {
   max_z7_positions: { t: 'num', lo: 0, hi: 4, dp: 0 },
   bz_enabled: { t: 'bool' },
   max_bz_positions: { t: 'num', lo: 0, hi: 4, dp: 0 },
+  v2s_enabled: { t: 'bool' },
+  max_v2s_positions: { t: 'num', lo: 0, hi: 6, dp: 0 },
+  v2b_enabled: { t: 'bool' },
+  max_v2b_positions: { t: 'num', lo: 0, hi: 3, dp: 0 },
+  a2_enabled: { t: 'bool' },
+  max_a2_positions: { t: 'num', lo: 0, hi: 6, dp: 0 },
+  bh_enabled: { t: 'bool' },
+  max_bh_positions: { t: 'num', lo: 0, hi: 6, dp: 0 },
   stop_balance_usdt: { t: 'num', lo: 0, hi: 100000, dp: 0 },
   max_loss_streak: { t: 'num', lo: 0, hi: 30, dp: 0 },
   leverage_auto: { t: 'bool' },
@@ -39,6 +48,10 @@ export const BOT_SPEC: Record<BotKey, Spec> = {
   exclude: { t: 'syms' },
 };
 export const BOT_KEYS = Object.keys(BOT_SPEC) as BotKey[];
+/** older bot parts, retired 4 Dec 2026: always OFF */
+export const RETIRED_OFF: Partial<Record<BotKey, BotVal>> = {
+  max_positions: 0, buy_enabled: false, mb_enabled: false, lst_enabled: false, z7_enabled: false, v2s_enabled: false, v2b_enabled: false,
+};
 export const DEFAULT_BOT_CONTROL: BotControl = { set: {}, paused: false, resetAt: 0, closeAllAt: 0, updatedAt: 0 };
 
 const num = (x: unknown) => (typeof x === 'number' ? x : typeof x === 'string' && x.trim() ? Number(x) : NaN);
@@ -75,6 +88,9 @@ export function cleanBotControl(x: unknown, now = Date.now()): BotControl {
   // BZ (Bollinger squeeze SELL) retired 19 Nov 2026: always sent OFF so the bot never opens BZ again,
   // even when the VPS config file still says bz_enabled = true. Open BZ positions finish on their own SL/TP.
   set.bz_enabled = false; set.max_bz_positions = 0;
+  // 4 Dec 2026: the bot runs only ALTS + BIGB (bot 2026.12.04.1, profile alt2_bh1). Every older part is always sent OFF, so a
+  // bot without the profile stops opening them too. Their open positions finish on their own SL/TP.
+  Object.assign(set, RETIRED_OFF);
   if (o.riskPercent != null && !('risk_mode' in raw) && set.risk_percent != null) set.risk_mode = 'percent';
   const t = (v: unknown) => (Number.isFinite(num(v)) && num(v) > 0 ? num(v) : 0);
   return { set, paused: o.paused === true, resetAt: t(o.resetAt), closeAllAt: t(o.closeAllAt), updatedAt: t(o.updatedAt) || now };
@@ -90,7 +106,7 @@ export function cleanApplied(x: unknown): BotApplied | null {
 
 export interface BotLogEntry { at: number; items: string[] }
 const LABELS: Record<BotKey, string> = {
-  risk_mode: 'Cara risiko', risk_percent: 'Risiko', risk_usdt: 'Risiko USD', max_positions: 'Maks ALT', max_buy_positions: 'Maks BIG', buy_enabled: 'BIG', mb_enabled: 'MACD', max_mb_positions: 'Maks MACD', lst_enabled: 'LISTING', max_lst_positions: 'Maks LISTING', z7_enabled: 'Z7', max_z7_positions: 'Maks Z7', bz_enabled: 'BZ', max_bz_positions: 'Maks BZ',
+  risk_mode: 'Cara risiko', risk_percent: 'Risiko', risk_usdt: 'Risiko USD', max_positions: 'Maks ALT', max_buy_positions: 'Maks BIG', buy_enabled: 'BIG', mb_enabled: 'MACD', max_mb_positions: 'Maks MACD', lst_enabled: 'LISTING', max_lst_positions: 'Maks LISTING', z7_enabled: 'Z7', max_z7_positions: 'Maks Z7', bz_enabled: 'BZ', max_bz_positions: 'Maks BZ', v2s_enabled: 'V2B SELL', max_v2s_positions: 'Maks V2B SELL', v2b_enabled: 'V2B BUY', max_v2b_positions: 'Maks V2B BUY', a2_enabled: 'ALTS', max_a2_positions: 'Maks ALTS', bh_enabled: 'BIGB', max_bh_positions: 'Maks BIGB',
   stop_balance_usdt: 'Rem saldo', max_loss_streak: 'Rem beruntun', leverage_auto: 'Leverage otomatis', leverage: 'Leverage', margin_isolated: 'Margin Isolated',
   daily_summary: 'Ringkasan', summary_hours_kst: 'Jam ringkasan', exclude: 'Koin dikecualikan',
 };

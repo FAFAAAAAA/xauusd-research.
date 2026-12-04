@@ -2,7 +2,7 @@ import { after } from 'next/server';
 import { api } from '@/lib/server/api';
 import { getDb } from '@/lib/server/db';
 import * as repo from '@/lib/server/repo';
-import { buildRadar, radarView, type RadarData } from '@/lib/server/radar';
+import { buildRadar, radarView, RADAR_VERSION, type RadarData } from '@/lib/server/radar';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -16,7 +16,7 @@ export async function GET() {
     const now = Date.now(), bar = Math.floor(now / H4) * H4;
     const data = await repo.getAppSetting<RadarData | null>(db, 'radar_cache', null);
     // a new H4 candle (a minute after the close so Binance has it) or a stale / missing cache: rebuild once
-    const stale = !data || (data.bar !== bar && now - bar > 60_000) || now - data.builtAt > H4 + 600_000;
+    const stale = !data || data.v !== RADAR_VERSION || (data.bar !== bar && now - bar > 60_000) || now - data.builtAt > H4 + 600_000;
     let building = false;
     if (stale) {
       const lock = await repo.getAppSetting<{ at: number } | null>(db, 'radar_building', null);
@@ -29,11 +29,15 @@ export async function GET() {
             // parts switched off in Kontrol bot are left out (values the website sends; unset = the bot's default: on)
             const ctl = await repo.getAppSetting<{ set?: Record<string, unknown> } | null>(db2, 'bot_control', null);
             const on = (k: string) => ctl?.set?.[k] !== false;
-            const fresh = await buildRadar(Date.now(), { btc: on('buy_enabled'), mb: on('mb_enabled'), lst: on('lst_enabled') });
+            const cap = (k: string, dflt: number) => Number(ctl?.set?.[k] ?? dflt);
+            const fresh = await buildRadar(Date.now(), {
+              a2: on('a2_enabled') && cap('max_a2_positions', 6) > 0,
+              bh: on('bh_enabled') && cap('max_bh_positions', 6) > 0,
+            });
             // Binance refused / timed out on many coins (rate limit, slow network): keep the last good levels and try again in
             // ~90 s (the lock stays) instead of saving a half-empty radar until the next H4 close
             const bad = (fresh.failed ?? 0) > Math.max(3, 0.2 * (fresh.tried ?? 0));
-            if (bad && data && Date.now() - data.builtAt < 2 * H4) {
+            if (bad && data && data.v === RADAR_VERSION && Date.now() - data.builtAt < 2 * H4) {
               await repo.logSystemError(db2, 'radar', `radar: ${fresh.failed}/${fresh.tried} koin gagal dibaca dari Binance, data lama dipakai, dicoba lagi`, {});
               return;
             }

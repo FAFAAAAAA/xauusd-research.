@@ -43,8 +43,38 @@ Z7 part (compression breakdown SELL, research 27-28 Nov 2026, on EVERY liquid US
              Backtest 448 coins incl. delisted 2020-2026: PF 1.29 (IS 1.29 / OOS 1.30), costs x3 PF 1.18.
              OFF by default (28 Nov 2026): on all liquid coins it raises the drawdown of the whole bot (29.5R -> 39.9R).
 
+V2B SELL part (H8 breakdown SELL on EVERY liquid USDT coin, research V2_B; config v2s_enabled / max_v2s_positions):
+  Checked at every official 8h candle close (00/08/16 UTC).
+  Filter   = D1 close < EMA50(D1), EMA50(H8) < EMA200(H8), BTC 24h return >= -4%, 30d avg quote volume >= min_volume_usdt.
+  Entry    = H8 candle closes below lowest low of previous 20 H8 bars (first close below), bearish body >= 1.0 x ATR14(H8),
+             body / (high - low) >= 0.55, SL = LL20 + 0.5 x ATR14(H8) with SL distance <= 10%; TP = 2 x risk (RR 1:2).
+             Several signals at once -> ranked by body / ATR14(H8) descending.
+
+V2B BUY part (BTC H4 breakout -> BUY ETH, SOL, DOGE, research V2_B; config v2b_enabled / v2b_coins / max_v2b_positions):
+  Trigger  = on BTCUSDT: D1 close > EMA50(D1), H4 close > EMA200(H4), H4 candle closes above highest high of previous 20 H4 bars
+             (first close above) by at least 0.4 x ATR14(H4).
+  Entry    = Market BUY on ETHUSDT, SOLUSDT, DOGEUSDT; SL = coin H4 close - 1.0 x ATR14(D1); TP = 2 x risk (RR 1:2).
+
+ALTS part 'a2' (SELL, research 4 Dec 2026 "ALTS + BIGB 12j", rank #2; config a2_enabled / max_a2_positions / a2_risk_mult):
+  Checked at every H4 close on EVERY liquid USDT coin (except BTC).
+  Signal   = the v1 support break above (same snr_signal), D1 close < EMA50(D1), BTC 24h >= -4%, PLUS
+             bearish body (open - close) >= 1.5 x ATR14(H4) and EMA100(H4) < EMA400(H4) (1500 H4 candles).
+  SL       = H4 close + 1.2 x ATR14(H4), only when that is 1%..15% away;  TP = 2 x risk;  time-stop 21 days.
+  Several signals at once -> ranked by body / ATR14(H4) descending.  Max 6 positions, risk = a2_risk_mult x the risk per trade
+  (default 1.0: exactly the risk set on the website / in the config).
+
+BIGB part 'bh' (BUY, same research; config bh_enabled / max_bh_positions / bh_risk_mult / bh_coins):
+  Checked at every H1 close. Trigger on BTCUSDT: H1 close / H1 close 2 bars back - 1 >= 2.2% while the bar before was still below
+  2.2% (first cross), BTC D1 close > EMA50(D1), BTC H1 close > EMA200(H1).
+  Entry    = market BUY on BTC ETH SOL BNB XRP DOGE; SL = coin H1 close - 1.8 x ATR14(H1) (0.5%..10% away); TP = 2 x risk;
+             time-stop 12 hours (closed at market).  Max 6 positions, risk = bh_risk_mult x the risk per trade (default 1.0).
+  a2 + bh together never hold more than gross_r_max (10) x the risk per trade open (backtest: 4R with weights 0.35/0.40).
+  config "profile": "alt2_bh1" = run ONLY a2 + bh (every other part is forced off, also when the website sends it on;
+  a2 / bh start on and can still be switched off from the website).
+  Backtest 155 coins 2021-Okt 2026, costs + funding: PF 1.48, DD 14R, 29.6 trades/month, 74% green months (not a promise).
+
   BZ is retired (19 Nov 2026): the website always sends it OFF.
-  Each part has its own position cap (ALT, BIG, MACD, LISTING, Z7, BZ) and one position per coin across all parts.
+  Each part has its own position cap (ALT, BIG, MACD, LISTING, Z7, BZ, V2B SELL, V2B BUY) and one position per coin across all parts.
 
 Remote settings (website Atur -> Kontrol bot, checked every ~60 s): risk %, max SELL / BUY positions and Pause (no new positions).
   The website never sends orders; the bot applies these values itself. Empty on the website = use snr_bot_config.json.
@@ -79,7 +109,7 @@ STOP_FILE = os.path.join(HERE, 'stop.flag')
 RESET_FILE = os.path.join(HERE, 'reset.flag')
 BAT_FILE = os.path.join(HERE, 'start_bot.bat')
 TASK = 'SNR Bot'
-BOT_VERSION = '2026.11.29.1'
+BOT_VERSION = '2026.12.04.1'
 LOCK_PORT = 47219
 
 DEFAULT_CONFIG = {
@@ -103,8 +133,22 @@ DEFAULT_CONFIG = {
     "max_z7_positions": 3,           # maks posisi Z7 terbuka (backtest: 3)
     "bz_enabled": True,              # BZ = Bollinger squeeze SELL di semua koin likuid
     "max_bz_positions": 2,           # maks posisi BZ terbuka (backtest: 2)
+    "v2s_enabled": True,             # V2B SELL: breakdown H8 (00/08/16 UTC) di semua altcoin likuid (riset V2_B)
+    "max_v2s_positions": 3,          # maks posisi V2B SELL terbuka (1x risiko website; ubah 0..6 di website)
+    "v2b_enabled": True,             # V2B BUY: BTC breakout H4 -> BUY ETH, SOL, DOGE (riset V2_B)
+    "v2b_coins": ["ETHUSDT", "SOLUSDT", "DOGEUSDT"],
+    "max_v2b_positions": 3,          # maks posisi V2B BUY terbuka (maks 3)
+    "profile": "",                   # "alt2_bh1" = HANYA ALTS + BIGB (riset 4 Des 2026); part lain dipaksa mati
+    "a2_enabled": False,             # ALTS: support break H4 + body >= 1,5 ATR + EMA100 < EMA400 (H4), semua koin likuid
+    "max_a2_positions": 6,           # maks posisi ALTS (backtest: 6)
+    "a2_risk_mult": 1.0,             # risiko ALTS = 1,0 x risiko per trade dari website / config (backtest: bobot 0,35 vs BIGB 0,40)
+    "bh_enabled": False,             # BIGB: BTC naik >= 2,2% dalam 2 jam -> BUY 6 koin besar, tutup paksa setelah 12 jam
+    "max_bh_positions": 6,           # maks posisi BIGB (backtest: 6)
+    "bh_risk_mult": 1.0,             # risiko BIGB = 1,0 x risiko per trade dari website / config
+    "bh_coins": ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT"],
+    "gross_r_max": 10.0,             # total risiko terbuka ALTS + BIGB maksimal, dalam "risiko per trade" (backtest 4R / 0,375 ≈ 10 posisi)
     "stop_balance_usdt": 0,          # rem: tidak buka posisi baru bila saldo Futures di bawah angka ini (0 = mati)
-    "max_loss_streak": 7,            # rem kalah beruntun: setelah N kali SL berturut-turut tidak buka posisi baru (0 = mati); lanjut lagi: python snr_bot.py --reset
+    "max_loss_streak": 20,           # rem kalah beruntun (backtest ALTS + BIGB: 19 kalah beruntun): setelah N kali SL berturut-turut tidak buka posisi baru (0 = mati); lanjut lagi: python snr_bot.py --reset
     "leverage": 5,                   # leverage tetap per koin (dipakai hanya bila leverage_auto = false)
     "leverage_auto": True,           # leverage per posisi = 0,5 / jarak SL (maks 20x): margin ≈ 2x risiko, likuidasi ±2x lebih jauh dari SL
     "margin_isolated": True,         # true = margin Isolated per posisi (lebih aman), false = Cross
@@ -130,8 +174,20 @@ LST_BAR, LST_SL, LST_MAX_AGE = 24, 0.10, 4 * 86400        # LISTING: entry at th
 BIG_COINS = ('BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT', 'DOGEUSDT')
 BZ_N, BZ_K, BZ_Q, BZ_W, BZ_SLK, BZ_H4_LIMIT = 20, 2.0, 0.2, 120, 1.5, 200
 Z7_RATIO, Z7_BODY, Z7_SLK, Z7_H4_LIMIT = 0.65, 1.5, 1.5, 300
+V2S_N, V2S_BODY, V2S_BR, V2S_SLK, V2S_MAX_SL, V2S_H8_LIMIT = 20, 1.0, 0.55, 0.5, 0.10, 300
+V2B_N, V2B_BRK, V2B_SLK, V2B_H4_LIMIT, V2B_D1_LIMIT = 20, 0.4, 1.0, 400, 400
+V2B_COINS = ('ETHUSDT', 'SOLUSDT', 'DOGEUSDT')
+A2_BODY, A2_SLK, A2_SL_MIN, A2_SL_MAX, A2_H4_LONG, A2_HOURS = 1.5, 1.2, 0.010, 0.15, 1500, 504
+BH_TRIG, BH_SLK, BH_SL_MIN, BH_SL_MAX, BH_HOURS, BH_H1_LIMIT = 0.022, 1.8, 0.005, 0.10, 12, 1000
+BH_COINS = ('BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT', 'XRPUSDT', 'DOGEUSDT')
+# profile -> (settings forced and locked against the website, defaults the website may still change)
+PROFILES = {'alt2_bh1': ({'max_positions': 0, 'buy_enabled': False, 'mb_enabled': False, 'lst_enabled': False, 'z7_enabled': False,
+                          'bz_enabled': False, 'v2s_enabled': False, 'v2b_enabled': False}, {'a2_enabled': True, 'bh_enabled': True})}
+REPORT_AS = {}                               # journal keys sent to the website (a2 / bh are known since 4 Dec 2026)
+H1 = 3600
 NOT_COINS = ('USDCUSDT', 'BTCDOMUSDT', 'FDUSDUSDT', 'USDPUSDT', 'TUSDUSDT', 'DEFIUSDT')
 H4 = 4 * 3600
+H8 = 8 * 3600
 
 log = logging.getLogger('snr')
 
@@ -355,11 +411,100 @@ def z7_signal(h4):
     return pl, a14
 
 
+def v2s_signal(h8, d1):
+    """V2B SELL (identical to V2_B research): D1 close < EMA50(D1), EMA50(H8) < EMA200(H8), fresh close below lowest low of previous
+    20 H8 bars, strong bearish candle (body >= 1.0 x ATR14 H8 and body/range >= 0.55), SL = LL20 + 0.5 x ATR14(H8) within 10%.
+    Returns (ll20, sl, body_atr) or None."""
+    if len(h8) < 210 or len(d1) < 60: return None
+    d1c = [r[4] for r in d1]
+    if not d1c[-1] < ema_last(d1c, 50): return None
+    k = len(h8) - 1
+    c = [r[4] for r in h8]
+    if not ema_last(c, 50) < ema_last(c, 200): return None
+    ll = min(r[3] for r in h8[k - V2S_N:k])
+    prev_ll = min(r[3] for r in h8[k - 1 - V2S_N:k - 1])
+    if not (c[k] < ll and c[k - 1] >= prev_ll): return None
+    o, hi, lo = h8[k][1], h8[k][2], h8[k][3]
+    body = o - c[k]; rng = hi - lo
+    a14 = wilder(h8, 14)[k]
+    if not (a14 > 0 and body >= V2S_BODY * a14 and rng > 0 and body / rng >= V2S_BR): return None
+    sl = ll + V2S_SLK * a14
+    if not (c[k] > 0 and 0 < (sl - c[k]) / c[k] <= V2S_MAX_SL): return None
+    return ll, sl, body / a14
+
+
+def v2b_btc_signal(h4, d1):
+    """V2B BUY trigger on BTCUSDT (identical to V2_B research): D1 close > EMA50(D1), H4 close > EMA200(H4), fresh H4 close above
+    highest high of previous 20 H4 bars by at least 0.4 x ATR14(H4). Returns (hh20, atr14_h4) or None."""
+    if len(h4) < 210 or len(d1) < 60: return None
+    d1c = [r[4] for r in d1]
+    if not d1c[-1] > ema_last(d1c, 50): return None
+    k = len(h4) - 1
+    c = [r[4] for r in h4]
+    if not c[k] > ema_last(c, 200): return None
+    hh = max(r[2] for r in h4[k - V2B_N:k])
+    prev_hh = max(r[2] for r in h4[k - 1 - V2B_N:k - 1])
+    if not (c[k] > hh and c[k - 1] <= prev_hh): return None
+    a14 = wilder(h4, 14)[k]
+    if not (a14 > 0 and (c[k] - hh) >= V2B_BRK * a14): return None
+    return hh, a14
+
+
+def v2b_coin_sl(h4, d1):
+    """V2B BUY per-coin stop loss: last closed H4 close - 1.0 x Wilder ATR14(D1). Returns (close, sl) or None."""
+    if not h4 or len(d1) < 25: return None
+    close = h4[-1][4]
+    a1d = wilder(d1, 14)[-1]
+    if not (close > 0 and a1d > 0): return None
+    sl = close - V2B_SLK * a1d
+    rk = (close - sl) / close
+    if not (0.005 <= rk <= 0.20): return None
+    return close, sl
+
+
+def a2_filter(h4):
+    """ALTS filters on the LAST closed H4 candle (call only after snr_signal hit on the same candle). h4 = long history (1500).
+    Bearish body >= 1.5 x ATR14(H4) (Wilder), EMA100(H4) < EMA400(H4), SL = close + 1.2 x ATR14 within 1%..15%.
+    Returns (sl, body_atr) or None."""
+    if len(h4) < 401: return None
+    k = len(h4) - 1; o, c = h4[k][1], h4[k][4]
+    a4 = wilder(h4, 14)[k]
+    if not (a4 > 0 and c > 0 and (o - c) >= A2_BODY * a4): return None
+    cl = [r[4] for r in h4]
+    if not ema_last(cl, 100) < ema_last(cl, 400): return None
+    sl = c + A2_SLK * a4
+    if not (A2_SL_MIN <= (sl - c) / c <= A2_SL_MAX): return None
+    return sl, (o - c) / a4
+
+
+def bh_btc_trigger(h1, d1):
+    """BIGB trigger on BTCUSDT for the LAST closed H1 candle: 2h return >= 2.2% (first cross), D1 close > EMA50(D1),
+    H1 close > EMA200(H1). Returns the 2h return or None."""
+    if len(h1) < 210 or len(d1) < 51: return None
+    c = [r[4] for r in h1]
+    r2, r2p = c[-1] / c[-3] - 1, c[-2] / c[-4] - 1
+    if not (r2 >= BH_TRIG and r2p < BH_TRIG): return None
+    d1c = [r[4] for r in d1]
+    if not (d1c[-1] > ema_last(d1c, 50) and c[-1] > ema_last(c, 200)): return None
+    return r2
+
+
+def bh_coin_sl(h1):
+    """BIGB per-coin stop: last closed H1 close - 1.8 x Wilder ATR14(H1), 0.5%..10% away. Returns (close, sl) or None."""
+    if len(h1) < 30: return None
+    c = h1[-1][4]; a1 = wilder(h1, 14)[-1]
+    if not (c > 0 and a1 > 0): return None
+    sl = c - BH_SLK * a1
+    if not (BH_SL_MIN <= (c - sl) / c <= BH_SL_MAX): return None
+    return c, sl
+
+
 def strat_of(p):
     return p.get('strat') or ('btc' if p.get('side') == 'BUY' else 'snr')
 
 
-STRAT_NAME = {'snr': 'ALT', 'btc': 'BIG', 'mb': 'MACD', 'lst': 'LISTING', 'z7': 'Z7', 'bz': 'BZ'}
+STRAT_NAME = {'snr': 'ALT', 'btc': 'BIG', 'mb': 'MACD', 'lst': 'LISTING', 'z7': 'Z7', 'bz': 'BZ', 'v2s': 'V2B SELL', 'v2b': 'V2B BUY', 'a2': 'ALTS', 'bh': 'BIGB'}
+PARTS = ('snr', 'btc', 'mb', 'lst', 'z7', 'bz', 'v2s', 'v2b', 'a2', 'bh')
 
 
 def closed_klines(api, sym, interval, limit, now_s):
@@ -407,6 +552,10 @@ def fetch_control(cfg, applied):
 class Bot:
     def __init__(self, cfg):
         self.cfg, self.api, self.st = cfg, Binance(cfg), load_state()
+        lock, dflt = PROFILES.get(cfg.get('profile') or '', ({}, {}))
+        self.lock = dict(lock)                                             # settings a profile forces (website cannot change them)
+        if cfg.get('profile') and not self.lock: log.warning('profile "%s" tidak dikenal — diabaikan', cfg['profile'])
+        cfg.update(self.lock); cfg.update(dflt)                             # dflt: on by default, the website may switch them off
         self.filters = {}
         self.base = {k: (list(v) if isinstance(v, list) else v) for k, v in ((k, cfg.get(k)) for k in self.REMOTE)}   # values from the config file
         self.paused = False; self.ctl_at = 0
@@ -437,9 +586,17 @@ class Bot:
         self.buy_coins = [x for x in bc if x in self.filters and x not in set(self.cfg['exclude']) and x not in self.coins]
         if bc: log.info('BUY v1 BTC: %s', ', '.join(self.buy_coins) or 'tidak ada koin aktif')
         ex = set(self.cfg['exclude'])
-        self.bz_all = [x for x in self.filters if x not in ex and x not in NOT_COINS] if (self.cfg.get('bz_enabled') or self.cfg.get('mb_enabled') or self.cfg.get('z7_enabled')) else []
+        v2bc = list(self.cfg.get('v2b_coins') or V2B_COINS) if self.cfg.get('v2b_enabled') else []
+        self.v2b_coins = [x for x in v2bc if x in self.filters and x not in ex]
+        if v2bc: log.info('V2B BUY (pemicu BTC H4): %s', ', '.join(self.v2b_coins) or 'tidak ada koin aktif')
+        bhc = list(self.cfg.get('bh_coins') or BH_COINS) if self.cfg.get('bh_enabled') else []
+        self.bh_coins = [x for x in bhc if x in self.filters and x not in ex]
+        if bhc: log.info('BIGB (BTC +2,2%% dalam 2 jam, tiap jam): %s', ', '.join(self.bh_coins) or 'tidak ada koin aktif')
+        self.bz_all = [x for x in self.filters if x not in ex and x not in NOT_COINS] if (self.cfg.get('bz_enabled') or self.cfg.get('mb_enabled') or self.cfg.get('z7_enabled') or self.cfg.get('v2s_enabled') or self.cfg.get('a2_enabled')) else []
+        if self.cfg.get('a2_enabled') and not getattr(self, 'bz_liq', None): log.info('ALTS (support break H4 + body 1,5 ATR + EMA100<EMA400): semua koin likuid (%d koin USDT di Binance)', len(self.bz_all))
         old = getattr(self, 'bz_liq', None) or {'day': -1, 'syms': []}; keep = set(self.bz_all)
         self.bz_liq = {'day': old['day'] if self.bz_all else -1, 'syms': [x for x in old['syms'] if x in keep]}
+        if self.cfg.get('v2s_enabled') and old['day'] == -1: log.info('V2B SELL (breakdown H8 00/08/16 UTC): semua koin likuid (%d koin USDT di Binance)', len(self.bz_all))
         if self.cfg.get('mb_enabled') and old['day'] == -1: log.info('MACD BUY: semua altcoin likuid (bukan koin BIG)')
         if self.cfg.get('z7_enabled') and old['day'] == -1: log.info('Z7 (compression breakdown SELL): semua koin likuid (%d koin USDT di Binance)', len(self.bz_all))
         if self.cfg.get('bz_enabled') and old['day'] == -1: log.info('BZ (Bollinger squeeze SELL): semua koin likuid (%d koin USDT di Binance)', len(self.bz_all))
@@ -507,10 +664,18 @@ class Bot:
     # ----- scan at every H4 close -----
     def scan(self, now_s):
         sigs = []
-        alt = self.coins
-        drop = self.btc_drop(now_s)
+        bucket = now_s // H4 * H4
+        is_h8 = bucket % H8 == 0
+        alt = self.coins if int(self.cfg.get('max_positions') or 0) > 0 else []
+        v2s_on = bool(self.cfg.get('v2s_enabled')) and int(self.cfg.get('max_v2s_positions') or 0) > 0 and is_h8
+        a2_on = bool(self.cfg.get('a2_enabled')) and int(self.cfg.get('max_a2_positions') or 0) > 0
+        drop = self.btc_drop(now_s) if (alt or v2s_on or a2_on) else None
         if drop is not None and drop < -ALT_BTC_DROP:
-            log.info('ALT: BTC sudah turun %.1f%% dalam 24 jam — ALT SELL tidak dicek', drop * 100); alt = []
+            if alt: log.info('ALT: BTC sudah turun %.1f%% dalam 24 jam — ALT SELL tidak dicek', drop * 100); alt = []
+            if v2s_on: log.info('V2B SELL: BTC sudah turun %.1f%% dalam 24 jam — V2B SELL tidak dicek', drop * 100); v2s_on = False
+            if a2_on: log.info('ALTS: BTC sudah turun %.1f%% dalam 24 jam — ALTS tidak dicek', drop * 100); a2_on = False
+        if a2_on:
+            sigs.extend(self.scan_a2(now_s))
         for sym in alt:
             try:
                 d1 = closed_klines(self.api, sym, '1d', D1_LIMIT, now_s)
@@ -526,6 +691,43 @@ class Bot:
             except Exception as e:
                 log.warning('%s: %s', sym, e)
             time.sleep(0.15)
+        if v2s_on:
+            v2s_cands = []
+            for sym in self.bz_coins(now_s):
+                try:
+                    h8 = closed_klines(self.api, sym, '8h', V2S_H8_LIMIT, now_s)
+                    if len(h8) < 210 or h8[-1][0] + H8 > now_s + 5 or now_s - (h8[-1][0] + H8) > 900: continue
+                    # quick pre-check before fetching D1 (cuts API calls ~95% with identical result)
+                    if not (h8[-1][4] < min(r[3] for r in h8[-1 - V2S_N:-1]) and h8[-1][1] > h8[-1][4]): continue
+                    d1 = closed_klines(self.api, sym, '1d', D1_LIMIT, now_s)
+                    s = v2s_signal(h8, d1)
+                    if s: v2s_cands.append((s[2], (sym, 'SELL', s[1], h8[-1][4], s[0], 'v2s')))
+                except Exception as e:
+                    log.warning('V2B SELL %s: %s', sym, e)
+                time.sleep(0.05)
+            v2s_cands.sort(key=lambda x: x[0], reverse=True)   # strongest body/ATR breakdown first (deterministic)
+            sigs.extend(x[1] for x in v2s_cands)
+        v2b = getattr(self, 'v2b_coins', []) if (self.cfg.get('v2b_enabled') and int(self.cfg.get('max_v2b_positions') or 0) > 0) else []
+        if v2b:
+            try:
+                bh4 = closed_klines(self.api, 'BTCUSDT', '4h', V2B_H4_LIMIT, now_s)
+                if bh4 and bh4[-1][0] + H4 <= now_s + 5 and now_s - (bh4[-1][0] + H4) <= 600:
+                    bd1 = closed_klines(self.api, 'BTCUSDT', '1d', V2B_D1_LIMIT, now_s)
+                    bs = v2b_btc_signal(bh4, bd1)
+                    if bs:
+                        log.info('V2B BUY: BTC breakout H4 di atas high 20 bar (%.2f) — cek %s', bs[0], ', '.join(v2b))
+                        for sym in v2b:
+                            try:
+                                h4 = closed_klines(self.api, sym, '4h', 5, now_s)
+                                if not h4 or h4[-1][0] + H4 > now_s + 5 or now_s - (h4[-1][0] + H4) > 600: continue
+                                d1 = closed_klines(self.api, sym, '1d', V2B_D1_LIMIT, now_s)
+                                cs = v2b_coin_sl(h4, d1)
+                                if cs: sigs.append((sym, 'BUY', cs[1], cs[0], bs[0], 'v2b'))
+                            except Exception as e:
+                                log.warning('V2B BUY %s: %s', sym, e)
+                            time.sleep(0.1)
+            except Exception as e:
+                log.warning('V2B BUY BTC: %s', e)
         big = getattr(self, 'buy_coins', [])
         if big and not self.btc_up(now_s):
             log.info('BIG: BTC di bawah EMA200 H4 — BIG BUY tidak dicek'); big = []
@@ -568,19 +770,81 @@ class Bot:
             time.sleep(0.05)
         return sigs
 
+    def scan_a2(self, now_s):
+        """ALTS at the H4 close that just happened: every liquid coin except BTC. Cheap checks first (D1 trend, v1 support break,
+        body) on 601 candles; only the few hits fetch 1500 H4 candles for EMA100/EMA400. Ranked by body/ATR (strongest first)."""
+        cands = []
+        for sym in self.bz_coins(now_s):
+            if sym == 'BTCUSDT': continue
+            try:
+                d1 = closed_klines(self.api, sym, '1d', D1_LIMIT, now_s)
+                if len(d1) < 60: continue
+                closes = [r[4] for r in d1]
+                if not closes[-1] < ema_last(closes, 50): continue
+                h4 = closed_klines(self.api, sym, '4h', H4_LIMIT + 1, now_s)[-H4_LIMIT:]
+                if not h4 or h4[-1][0] + H4 > now_s + 5 or now_s - (h4[-1][0] + H4) > 600: continue
+                s = snr_signal(h4)
+                if not s or not (h4[-1][1] - h4[-1][4]) >= 0.9 * A2_BODY * s[1]: continue     # cheap pre-check (exact check below)
+                long = closed_klines(self.api, sym, '4h', A2_H4_LONG, now_s)
+                if not long or long[-1][0] != h4[-1][0]: continue
+                f = a2_filter(long)
+                if f: cands.append((f[1], (sym, 'SELL', f[0], long[-1][4], s[0], 'a2')))
+            except Exception as e:
+                log.warning('ALTS %s: %s', sym, e)
+            time.sleep(0.05)
+        cands.sort(key=lambda x: x[0], reverse=True)
+        return [x[1] for x in cands]
+
+    def scan_bh(self, now_s):
+        """BIGB at the H1 close that just happened: BTC trigger, then the stop of every bh coin from its own H1 candles."""
+        coins = getattr(self, 'bh_coins', [])
+        if not coins or not self.cfg.get('bh_enabled') or int(self.cfg.get('max_bh_positions') or 0) <= 0: return []
+        try:
+            h1 = closed_klines(self.api, 'BTCUSDT', '1h', BH_H1_LIMIT, now_s)
+            if not h1 or h1[-1][0] + H1 > now_s + 5 or now_s - (h1[-1][0] + H1) > 600: return []
+            d1 = closed_klines(self.api, 'BTCUSDT', '1d', D1_LIMIT, now_s)
+            r2 = bh_btc_trigger(h1, d1)
+        except Exception as e:
+            log.warning('BIGB BTC: %s', e); return []
+        if r2 is None: return []
+        log.info('BIGB: BTC naik %.2f%% dalam 2 jam — cek %s', r2 * 100, ', '.join(coins))
+        sigs = []
+        for sym in sorted(coins):                                  # same order as the backtest (equal score -> by symbol)
+            try:
+                c1 = closed_klines(self.api, sym, '1h', 500, now_s)
+                if not c1 or c1[-1][0] != h1[-1][0]: continue
+                cs = bh_coin_sl(c1)
+                if cs: sigs.append((sym, 'BUY', cs[1], cs[0], round(r2 * 100, 2), 'bh'))
+            except Exception as e:
+                log.warning('BIGB %s: %s', sym, e)
+            time.sleep(0.05)
+        return sigs
+
     def open_signals(self, sigs, quiet=False):
         """open the signals of one check (H4 scan or hourly LISTING check) within the per-part caps and the brakes"""
-        random.shuffle(sigs)                                   # several signals at once: random order (as in the backtest)
+        # v2s stays strictly sorted by body/ATR descending (from scan); other parts keep random order (as in backtest)
+        # a2 (body/ATR order) before bh (symbol order), as in the backtest (score a2 >= 1.5 > bh 1.0)
+        ordered = [x for x in sigs if x[5] == 'a2'] + [x for x in sigs if x[5] == 'bh']
+        v2s_sigs = [x for x in sigs if x[5] == 'v2s']
+        other_sigs = [x for x in sigs if x[5] not in ('v2s', 'a2', 'bh')]
+        random.shuffle(other_sigs)
+        sigs = ordered + v2s_sigs + other_sigs
         live = self.positions()
         busy = set(self.st['positions']) | {s for s, a in live.items() if a != 0}
         own = self.st['positions']                              # positions per part; unknown live positions: short = SNR, long = BUY
-        n_side = {g: {k for k, v in own.items() if strat_of(v) == g} for g in ('snr', 'btc', 'mb', 'lst', 'z7', 'bz')}
+        n_side = {g: {k for k, v in own.items() if strat_of(v) == g} for g in PARTS}
         n_side['snr'] |= {k for k, a in live.items() if a < 0 and k not in own}; n_side['btc'] |= {k for k, a in live.items() if a > 0 and k not in own}
         cap = {'snr': int(self.cfg['max_positions']), 'btc': int(self.cfg.get('max_buy_positions') or 0),
                'mb': int(self.cfg.get('max_mb_positions') or 0) if self.cfg.get('mb_enabled') else 0,
                'lst': int(self.cfg.get('max_lst_positions') or 0) if self.cfg.get('lst_enabled') else 0,
                'z7': int(self.cfg.get('max_z7_positions') or 0) if self.cfg.get('z7_enabled') else 0,
-               'bz': int(self.cfg.get('max_bz_positions') or 0) if self.cfg.get('bz_enabled') else 0}
+               'bz': int(self.cfg.get('max_bz_positions') or 0) if self.cfg.get('bz_enabled') else 0,
+               'v2s': int(self.cfg.get('max_v2s_positions') or 0) if self.cfg.get('v2s_enabled') else 0,
+               'v2b': int(self.cfg.get('max_v2b_positions') or 0) if self.cfg.get('v2b_enabled') else 0,
+               'a2': int(self.cfg.get('max_a2_positions') or 0) if self.cfg.get('a2_enabled') else 0,
+               'bh': int(self.cfg.get('max_bh_positions') or 0) if self.cfg.get('bh_enabled') else 0}
+        gross_max = float(self.cfg.get('gross_r_max') or 0)
+        gross = sum(float(v.get('w', 0)) for v in own.values() if strat_of(v) in ('a2', 'bh'))
         stop = float(self.cfg.get('stop_balance_usdt') or 0)
         if sigs and stop > 0 and not self.cfg['dry_run']:
             bal = self.balance()
@@ -600,10 +864,16 @@ class Bot:
             nm = STRAT_NAME[strat]
             if not self.cfg['dry_run'] and len(n_side[strat]) >= cap[strat]:
                 log.info('Sinyal %s %s %s dilewati: sudah %d posisi %s', nm, side, sym, len(n_side[strat]), nm); continue
-            log.info('Sinyal %s %s %s: close %s menembus %s %s', nm, side, sym, close, {'btc': 'high 50 H4', 'snr': 'support', 'mb': 'dua lembah MACD, low zona', 'lst': '24 jam setelah listing', 'z7': 'low H4 sebelumnya (pasar sepi lalu jebol)', 'bz': 'band bawah Bollinger (squeeze)'}[strat], level)
-            try: self.open_pos(sym, side, sl, close, strat)
-            except RuntimeError as e: log.error('%s: order gagal: %s', sym, e)
+            w = float(self.cfg.get(f'{strat}_risk_mult') or 0) if strat in ('a2', 'bh') else 1.0
+            if strat in ('a2', 'bh'):
+                if not w > 0: continue
+                if not self.cfg['dry_run'] and gross_max > 0 and gross + w > gross_max + 1e-9:
+                    log.info('Sinyal %s %s %s dilewati: total risiko terbuka %.2fR + %.2fR > %.2fR', nm, side, sym, gross, w, gross_max); continue
+            log.info('Sinyal %s %s %s: close %s menembus %s %s', nm, side, sym, close, {'btc': 'high 50 H4', 'snr': 'support', 'mb': 'dua lembah MACD, low zona', 'lst': '24 jam setelah listing', 'z7': 'low H4 sebelumnya (pasar sepi lalu jebol)', 'bz': 'band bawah Bollinger (squeeze)', 'v2s': 'low 20 H8 (breakdown kuat)', 'v2b': 'BTC high 20 H4', 'a2': 'support (body kuat, tren turun H4)', 'bh': 'BTC naik % dalam 2 jam'}[strat], level)
+            try: ok = self.open_pos(sym, side, sl, close, strat, w)
+            except RuntimeError as e: log.error('%s: order gagal: %s', sym, e); ok = False
             busy.add(sym); n_side[strat].add(sym)
+            if ok and strat in ('a2', 'bh'): gross += w
         if not sigs and not quiet: log.info('Tidak ada sinyal.')
 
     def scan_listing(self, now_s):
@@ -671,12 +941,13 @@ class Bot:
         log.info('%d koin likuid hari ini (MACD / BZ)', len(out))
         return out
 
-    def open_pos(self, sym, side, sl, close, strat=None):
-        """market order on `side` (SELL = v1 SNR, BUY = v1 BTC), then SL and TP (RR 1:2) as Binance algo orders (closePosition)"""
+    def open_pos(self, sym, side, sl, close, strat=None, w=1.0):
+        """market order on `side` (SELL = v1 SNR, BUY = v1 BTC), then SL and TP (RR 1:2) as Binance algo orders (closePosition).
+        w = risk multiplier of the part (a2 0.35, bh 0.40; others 1.0). Returns True when the position is open with SL/TP."""
         f = self.filters[sym]
         s = 1 if side == 'BUY' else -1; ex = 'SELL' if side == 'BUY' else 'BUY'
         if not s * (close - sl) > 0: log.warning('%s: SL %.8f di sisi yang salah dari harga %.8f — dilewati', sym, sl, close); return
-        risk = self.risk_usdt()
+        risk = self.risk_usdt() * w
         qty = step_floor(risk / (s * (close - sl)), f['step'])
         qty = min(qty, f['maxQty'])
         if qty < f['minQty'] or qty * close < f['minNotional']:
@@ -735,9 +1006,12 @@ class Bot:
         strat = strat or ('btc' if side == 'BUY' else 'snr')
         self.st['positions'][sym] = {'ticket': ticket, 'side': side, 'strat': strat, 'entry': entry, 'sl': sl_r, 'tp': tp_r, 'qty': filled, 'opened': t, 'trim_id': trim_id, 'sl_id': a.get('algoId'), 'tp_id': b.get('algoId')}
         if trail: self.st['positions'][sym].update(trail=True, sl0=sl_r)
+        if strat in ('a2', 'bh'):
+            self.st['positions'][sym].update(w=w, expire=t + 3600 * (A2_HOURS if strat == 'a2' else BH_HOURS))
         save_state(self.st)
         log.info('%s %s %s qty %s @ %s | SL %s | %s', STRAT_NAME.get(strat, strat), side, sym, filled, entry, fmt(sl_r, f['tick']), 'tanpa TP (SL ikut naik)' if trail else 'TP ' + fmt(tp_r, f['tick']))
-        report(self.cfg, {'event': 'open', 'strategy': strat, 'ticket': ticket, 'symbol': sym, 'side': side, 'price': entry, 'sl': sl_r, 'tp': tp_r, 'lot': filled, 'time': t, 'trail': trail})
+        report(self.cfg, {'event': 'open', 'strategy': REPORT_AS.get(strat, strat), 'ticket': ticket, 'symbol': sym, 'side': side, 'price': entry, 'sl': sl_r, 'tp': tp_r, 'lot': filled, 'time': t, 'trail': trail})
+        return True
 
     def close_now(self, sym, qty, side='SELL'):
         try: self.api.post('/fapi/v1/order', {'symbol': sym, 'side': 'SELL' if side == 'BUY' else 'BUY', 'type': 'MARKET', 'quantity': fmt(qty, self.filters[sym]['step']), 'reduceOnly': 'true'})
@@ -753,7 +1027,13 @@ class Bot:
             log.warning('Posisi tidak terbaca (%s) — cek ulang nanti, tidak ada yang diubah.', e); return
         for sym, p in list(self.st['positions'].items()):
             side = p.get('side', 'SELL'); ex = 'SELL' if side == 'BUY' else 'BUY'
-            if (live.get(sym, 0) > 0) if side == 'BUY' else (live.get(sym, 0) < 0): p.pop('miss', None); continue    # still open
+            if (live.get(sym, 0) > 0) if side == 'BUY' else (live.get(sym, 0) < 0):                                # still open
+                p.pop('miss', None)
+                if p.get('expire') and time.time() >= p['expire'] and time.time() - p.get('time_close_at', 0) > 120:
+                    log.info('%s: batas waktu %s tercapai (%d jam) — posisi ditutup di harga pasar', sym, STRAT_NAME.get(strat_of(p), ''), (p['expire'] - p['opened']) // 3600)
+                    p['time_close_at'] = int(time.time()); save_state(self.st)
+                    self.close_now(sym, abs(live[sym]), side)          # booked as a close on the next check (SL/TP cancelled there)
+                continue
             # The position is not in the list. Do NOT touch anything until the close is CONFIRMED by closing BUY trades
             # (8 Nov 2026: an empty/partial positionRisk answer made the bot cancel the SL/TP of a position that was still open).
             p['miss'] = p.get('miss', 0) + 1
@@ -790,7 +1070,8 @@ class Bot:
                 reason = 'tp' if abs(exit_px - p['tp']) <= 0.25 * r1 else 'sl' if abs(exit_px - p['sl']) <= 0.25 * r1 else 'manual'
             log.info('Posisi %s ditutup (%s) | hasil %.2f USDT', sym, reason.upper(), pnl)
             self.bal_pushed = 0                                   # send the new balance on the next loop
-            report(self.cfg, {'event': 'close', 'strategy': strat_of(p), 'ticket': p['ticket'], 'symbol': sym, 'side': side, 'price': exit_px or p['entry'], 'profit': round(pnl, 2),
+            if reason == 'manual' and p.get('time_close_at'): log.info('%s: ditutup oleh batas waktu (bukan TP/SL)', sym)
+            report(self.cfg, {'event': 'close', 'strategy': REPORT_AS.get(strat_of(p), strat_of(p)), 'ticket': p['ticket'], 'symbol': sym, 'side': side, 'price': exit_px or p['entry'], 'profit': round(pnl, 2),
                               'reason': reason, 'lot': p['qty'], 'entry': p['entry'], 'sl': p.get('sl0', p['sl']), 'tp': p['tp'], 'trail': bool(p.get('trail')),
                               'time': int(max(float(x['time']) for x in buys) / 1000) if buys else int(time.time())})
             cl = self.st.setdefault('closed', []); cl.append([int(time.time()), round(pnl, 4), reason]); del cl[:-300]
@@ -860,12 +1141,18 @@ class Bot:
         notify(self.cfg, f"Ringkasan {kst.strftime('%H:%M')} (waktu Korea) — bot aktif.\nSaldo Futures: {bal:.2f} USDT\n"
                          f"Sejak ringkasan terakhir: {len(done)} trade selesai (TP {tp}, SL {sl}), hasil {res:+.2f} USDT\nPosisi terbuka: {pos}")
 
-    REMOTE = {'risk_mode': ('mode',), 'risk_percent': ('num', 0.1, 5, 1), 'risk_usdt': ('num', 0.5, 500, 2), 'max_positions': ('num', 1, 6, 0),
-              'max_buy_positions': ('num', 0, 4, 0), 'buy_enabled': ('bool',), 'mb_enabled': ('bool',), 'max_mb_positions': ('num', 0, 4, 0), 'lst_enabled': ('bool',), 'max_lst_positions': ('num', 0, 4, 0), 'z7_enabled': ('bool',), 'max_z7_positions': ('num', 0, 4, 0), 'bz_enabled': ('bool',), 'max_bz_positions': ('num', 0, 4, 0), 'stop_balance_usdt': ('num', 0, 100000, 0), 'max_loss_streak': ('num', 0, 30, 0),
+    REMOTE = {'risk_mode': ('mode',), 'risk_percent': ('num', 0.1, 5, 1), 'risk_usdt': ('num', 0.5, 500, 2), 'max_positions': ('num', 0, 6, 0),
+              'max_buy_positions': ('num', 0, 4, 0), 'buy_enabled': ('bool',), 'mb_enabled': ('bool',), 'max_mb_positions': ('num', 0, 4, 0), 'lst_enabled': ('bool',), 'max_lst_positions': ('num', 0, 4, 0), 'z7_enabled': ('bool',), 'max_z7_positions': ('num', 0, 4, 0), 'bz_enabled': ('bool',), 'max_bz_positions': ('num', 0, 4, 0),
+              'v2s_enabled': ('bool',), 'max_v2s_positions': ('num', 0, 6, 0), 'v2b_enabled': ('bool',), 'max_v2b_positions': ('num', 0, 3, 0),
+              'a2_enabled': ('bool',), 'max_a2_positions': ('num', 0, 6, 0), 'bh_enabled': ('bool',), 'max_bh_positions': ('num', 0, 6, 0),
+              'stop_balance_usdt': ('num', 0, 100000, 0), 'max_loss_streak': ('num', 0, 30, 0),
               'leverage_auto': ('bool',), 'leverage': ('num', 1, 20, 0), 'margin_isolated': ('bool',), 'daily_summary': ('bool',),
               'summary_hours_kst': ('hours',), 'exclude': ('syms',)}
-    LABEL = {'risk_mode': 'mode risiko', 'risk_percent': 'risiko %', 'risk_usdt': 'risiko USDT', 'max_positions': 'maks SELL', 'max_buy_positions': 'maks BIG',
-             'buy_enabled': 'BIG aktif', 'mb_enabled': 'MACD aktif', 'max_mb_positions': 'maks MACD', 'lst_enabled': 'LISTING aktif', 'max_lst_positions': 'maks LISTING', 'z7_enabled': 'Z7 aktif', 'max_z7_positions': 'maks Z7', 'bz_enabled': 'BZ aktif', 'max_bz_positions': 'maks BZ', 'stop_balance_usdt': 'rem saldo', 'max_loss_streak': 'rem kalah beruntun', 'leverage_auto': 'leverage otomatis',
+    LABEL = {'risk_mode': 'mode risiko', 'risk_percent': 'risiko %', 'risk_usdt': 'risiko USDT', 'max_positions': 'maks ALT', 'max_buy_positions': 'maks BIG',
+             'buy_enabled': 'BIG aktif', 'mb_enabled': 'MACD aktif', 'max_mb_positions': 'maks MACD', 'lst_enabled': 'LISTING aktif', 'max_lst_positions': 'maks LISTING', 'z7_enabled': 'Z7 aktif', 'max_z7_positions': 'maks Z7', 'bz_enabled': 'BZ aktif', 'max_bz_positions': 'maks BZ',
+             'v2s_enabled': 'V2B SELL aktif', 'max_v2s_positions': 'maks V2B SELL', 'v2b_enabled': 'V2B BUY aktif', 'max_v2b_positions': 'maks V2B BUY',
+             'a2_enabled': 'ALTS aktif', 'max_a2_positions': 'maks ALTS', 'bh_enabled': 'BIGB aktif', 'max_bh_positions': 'maks BIGB',
+             'stop_balance_usdt': 'rem saldo', 'max_loss_streak': 'rem kalah beruntun', 'leverage_auto': 'leverage otomatis',
              'leverage': 'leverage', 'margin_isolated': 'margin isolated', 'daily_summary': 'ringkasan', 'summary_hours_kst': 'jam ringkasan', 'exclude': 'koin dikecualikan'}
 
     @staticmethod
@@ -905,12 +1192,13 @@ class Bot:
         remote = c.get('set') if isinstance(c.get('set'), dict) else {}
         changes, reload = [], False
         for k, spec in self.REMOTE.items():
+            if k in self.lock: continue                                     # fixed by the profile
             v = self.remote_val(spec, remote.get(k))
             want = self.base[k] if v is None else v
             if want != self.cfg.get(k):
                 self.cfg[k] = want
                 changes.append(f"{self.LABEL[k]} {(', '.join(map(str, want)) or '-') if isinstance(want, list) else ('ya' if want is True else 'tidak' if want is False else want)}")
-                if k in ('exclude', 'buy_enabled', 'bz_enabled', 'mb_enabled', 'z7_enabled'): reload = True
+                if k in ('exclude', 'buy_enabled', 'bz_enabled', 'mb_enabled', 'z7_enabled', 'v2s_enabled', 'v2b_enabled', 'a2_enabled', 'bh_enabled'): reload = True
         paused = c.get('paused') is True
         if paused != self.paused:
             self.paused = paused
@@ -975,11 +1263,18 @@ class Bot:
         nmb = int(self.cfg.get('max_mb_positions') or 0) if self.cfg.get('mb_enabled') else 0
         nz7 = int(self.cfg.get('max_z7_positions') or 0) if self.cfg.get('z7_enabled') else 0
         nls = int(self.cfg.get('max_lst_positions') or 0) if self.cfg.get('lst_enabled') else 0
-        log.info('Mode: %s · risiko %s · maks %d ALT + %d BIG + %d MACD + %d LISTING + %d Z7%s · leverage %s', 'DRY RUN (tanpa order)' if self.cfg['dry_run'] else 'TRADING',
+        nv2s = int(self.cfg.get('max_v2s_positions') or 0) if self.cfg.get('v2s_enabled') else 0
+        nv2b = int(self.cfg.get('max_v2b_positions') or 0) if self.cfg.get('v2b_enabled') else 0
+        log.info('Mode: %s · risiko %s · maks %d ALT + %d BIG + %d MACD + %d LISTING + %d Z7 + %d V2B SELL + %d V2B BUY%s · leverage %s', 'DRY RUN (tanpa order)' if self.cfg['dry_run'] else 'TRADING',
                  f"{self.cfg['risk_percent']}% saldo" if self.cfg['risk_mode'] == 'percent' else f"{self.cfg['risk_usdt']} USDT", self.cfg['max_positions'],
-                 int(self.cfg.get('max_buy_positions') or 0) if self.buy_coins else 0, nmb, nls, nz7, f' + {nbz} BZ' if nbz else '', 'otomatis (0,5 / jarak SL, maks 20x)' if self.cfg.get('leverage_auto', True) else f"{self.cfg['leverage']}x")
+                 int(self.cfg.get('max_buy_positions') or 0) if self.buy_coins else 0, nmb, nls, nz7, nv2s, nv2b, f' + {nbz} BZ' if nbz else '', 'otomatis (0,5 / jarak SL, maks 20x)' if self.cfg.get('leverage_auto', True) else f"{self.cfg['leverage']}x")
+        if self.lock: log.info('PROFIL %s: part lama dikunci mati (website tidak bisa menyalakannya); aktif: %s', self.cfg['profile'], ' + '.join(STRAT_NAME[p] for p in ('a2', 'bh') if self.cfg.get(f'{p}_enabled')) or 'tidak ada')
+        for p in ('a2', 'bh'):
+            if self.cfg.get(f'{p}_enabled'):
+                log.info('%s: maks %s posisi · risiko %.2f x 1R · batas waktu %d jam · total risiko ALTS + BIGB maks %sR', STRAT_NAME[p], self.cfg.get(f'max_{p}_positions'),
+                         float(self.cfg.get(f'{p}_risk_mult') or 0), A2_HOURS if p == 'a2' else BH_HOURS, self.cfg.get('gross_r_max'))
         last_sync = time.time()
-        notify(self.cfg, f"Bot mulai ({'DRY RUN' if self.cfg['dry_run'] else 'TRADING'}, {'testnet' if self.cfg['testnet'] else 'akun asli'}): {len(self.coins)} koin ALT + {len(self.buy_coins)} koin BIG{' + semua altcoin likuid (MACD)' if nmb else ''}{' + koin baru listing' if nls else ''}, risiko {self.cfg['risk_usdt'] if self.cfg['risk_mode'] == 'usdt' else str(self.cfg['risk_percent']) + '%'} per trade, maks {self.cfg['max_positions']} ALT + {int(self.cfg.get('max_buy_positions') or 0) if self.buy_coins else 0} BIG + {nmb} MACD + {nls} LISTING + {nz7} Z7{f' + {nbz} BZ' if nbz else ''}{' · JEDA dari website' if self.paused else ''}.")
+        notify(self.cfg, f"Bot mulai{' [profil ' + self.cfg['profile'] + ': ALTS + BIGB]' if self.lock else ''} ({'DRY RUN' if self.cfg['dry_run'] else 'TRADING'}, {'testnet' if self.cfg['testnet'] else 'akun asli'}): {len(self.coins)} koin ALT + {len(self.buy_coins)} koin BIG{' + semua altcoin likuid (MACD)' if nmb else ''}{' + koin baru listing' if nls else ''}{' + V2B SELL (H8)' if nv2s else ''}{' + V2B BUY (ETH/SOL/DOGE)' if nv2b else ''}, risiko {self.cfg['risk_usdt'] if self.cfg['risk_mode'] == 'usdt' else str(self.cfg['risk_percent']) + '%'} per trade, maks {self.cfg['max_positions']} ALT + {int(self.cfg.get('max_buy_positions') or 0) if self.buy_coins else 0} BIG + {nmb} MACD + {nls} LISTING + {nz7} Z7 + {nv2s} V2B SELL + {nv2b} V2B BUY{f' + {nbz} BZ' if nbz else ''}{' · JEDA dari website' if self.paused else ''}.")
         self.push_balance()
         while True:
             if time.time() - self.ctl_at > 60: self.control()
@@ -1001,6 +1296,10 @@ class Bot:
                 sigs = self.scan(now_s)
                 self.open_signals(sigs)
             hb = now_s // 3600 * 3600
+            if self.cfg.get('bh_enabled') and hb > self.st.get('last_bh', 0) and now_s - hb >= 20:     # every H1 close: BIGB (after the H4 scan)
+                self.st['last_bh'] = hb; save_state(self.st)
+                sigs = self.scan_bh(now_s)
+                if sigs: self.open_signals(sigs, quiet=True)
             if self.cfg.get('lst_enabled') and hb > self.st.get('last_lst', 0) and now_s - hb >= 20:   # every hour: coins listed 24 h ago
                 self.st['last_lst'] = hb
                 sigs = self.scan_listing(now_s); save_state(self.st)
@@ -1033,7 +1332,7 @@ def sync_command(args):
         sys.exit('Bot masih berjalan. Hentikan dulu: python snr_bot.py --stop  (tunggu ±40 detik), lalu jalankan --sync lagi.')
     setup_log(); cfg = load_config()
     strat = next((a.split('=', 1)[1] for a in args if a.startswith('strat=')), 'bz')
-    if strat not in STRAT_NAME: sys.exit('strat harus snr, btc, mb, lst, z7 atau bz')
+    if strat not in STRAT_NAME: sys.exit('strat harus ' + ', '.join(STRAT_NAME))
     syms = [a.upper() for a in args if not a.startswith('strat=')]
     api = Binance(cfg); api.sync_time()
     st = load_state(); st.setdefault('positions', {})

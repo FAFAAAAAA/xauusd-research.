@@ -9,32 +9,26 @@ import { useRadar, type RadarItemView } from './radarStore';
 
 const CandleChart = dynamic(() => import('./CandleChart'), { ssr: false });
 
-/* Radar (29 Nov 2026, Trade page under "Posisi terbuka"): coins close to a bot signal, from /api/radar (bot rules on public
+/* Radar (29 Nov 2026, Trade page under "Posisi terbuka"; ALTS + BIGB only since 4 Dec 2026): coins close to a bot signal, from /api/radar (bot rules on public
  * Binance data, levels rebuilt every H4 close, live price each minute). Tap a coin: chart with the signal's lines. Read only. */
 type Item = RadarItemView;
-const NAME = { snr: 'ALT', btc: 'BIG', mb: 'MACD', lst: 'LISTING' } as const;
-const TFS = [['15m', 'M15'], ['1h', 'H1'], ['4h', 'H4'], ['1d', 'D1']] as const;
+const NAME = { a2: 'ALTS', bh: 'BIGB' } as const;
+const TFS = [['15m', 'M15'], ['1h', 'H1'], ['4h', 'H4'], ['8h', 'H8'], ['1d', 'D1']] as const;
 type Iv = (typeof TFS)[number][0];
 const toCandle = (k: any[]) => ({ time: Number(k[0]), open: Number(k[1]), high: Number(k[2]), low: Number(k[3]), close: Number(k[4]), volume: k[5] != null ? Number(k[5]) : null } as Candle);
 const fetchK = (sym: string, iv: string, limit: number) => Promise.any([
   fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=${sym}&interval=${iv}&limit=${limit}`).then((r) => (r.ok ? r.json() : Promise.reject())),
-  fetch(`/api/klines?symbol=${sym}&interval=${iv}&startTime=${Date.now() - limit * ({ '15m': 9e5, '1h': 36e5, '4h': 144e5, '1d': 864e5 } as Record<string, number>)[iv]}&endTime=${Date.now()}`).then((r) => (r.ok ? r.json() : Promise.reject())).then((j) => j?.candles ?? Promise.reject()),
+  fetch(`/api/klines?symbol=${sym}&interval=${iv}&startTime=${Date.now() - limit * ({ '15m': 9e5, '1h': 36e5, '4h': 144e5, '8h': 288e5, '1d': 864e5 } as Record<string, number>)[iv]}&endTime=${Date.now()}`).then((r) => (r.ok ? r.json() : Promise.reject())).then((j) => j?.candles ?? Promise.reject()),
 ]).then((rows) => (Array.isArray(rows) ? rows.map(toCandle) : null)).catch(() => null);
 
 const coin = (s: string) => s.replace(/USDT$/, '');
 /** how close a coin is to its signal, 0..1 (1 = the level is already passed, waiting for the candle close) */
-const closeness = (it: Item) => {
-  if (it.strat === 'lst') return it.at ? Math.min(1, Math.max(0, 1 - (it.at - Date.now()) / (24 * 36e5))) : 0;   // share of the 24 h wait gone
-  if (it.strat === 'mb') return 0.5;                                    // first of the two MACD valleys is there
-  return it.dist == null ? 0 : Math.min(1, Math.max(0, 1 - it.dist));   // 1 ATR away = empty ring, at the level = full
-};
-const passed = (it: Item) => (it.strat === 'snr' || it.strat === 'btc') && it.dist != null && it.dist <= 0;
-const sayClose = (it: Item) => (passed(it) ? 'sudah lolos level, tunggu candle tutup' : it.strat === 'mb' ? 'lembah MACD 1 dari 2' : it.strat === 'lst' ? 'menunggu 24 jam setelah listing' : `${Math.round(closeness(it) * 100)}% menuju level`);
+const closeness = (it: Item) => (it.dist == null ? 0 : Math.min(1, Math.max(0, 1 - it.dist)));   // 1 ATR away = empty, at the level = full
+const passed = (it: Item) => it.dist != null && it.dist <= 0;
+const sayClose = (it: Item) => (passed(it) ? 'sudah lolos level, tunggu candle tutup' : `${Math.round(closeness(it) * 100)}% menuju level`);
 /** filled share of the line: ¼ / ½ / ¾ as the price comes closer, full (green) when the level is already passed */
 const fill = (it: Item): number => {
   if (passed(it)) return 1;
-  if (it.strat === 'lst') { const left = (it.at ?? 0) - Date.now(); return left <= 0 ? 1 : left <= 6 * 36e5 ? 0.75 : left <= 12 * 36e5 ? 0.5 : 0.25; }
-  if (it.strat === 'mb') return 0.5;                                   // first of the two MACD valleys is there
   const d = it.dist ?? 1;
   return d <= 0.33 ? 0.75 : d <= 0.66 ? 0.5 : 0.25;
 };
@@ -46,7 +40,7 @@ function Gauge({ it }: { it: Item }) {
 }
 
 function RadarChart({ it, tz }: { it: Item; tz: string }) {
-  const [iv, setIv] = useState<Iv>(it.strat === 'lst' ? '1h' : '4h');
+  const [iv, setIv] = useState<Iv>(it.strat === 'bh' ? '1h' : '4h');
   const [data, setData] = useState<{ iv: Iv; candles: Candle[] } | null>(null);
   const [err, setErr] = useState(false);
   // the chart is built after the sheet has slid up (building it during the slide made the animation stutter on iPhone)
@@ -65,10 +59,8 @@ function RadarChart({ it, tz }: { it: Item; tz: string }) {
   // lines only, no words: the price label on the right axis carries the colour (grey = level / entry, red = SL, green = TP)
   const levels = useMemo<ChartLevel[]>(() => {
     const L: ChartLevel[] = [];
-    if (it.strat === 'snr') L.push({ price: it.level, title: '', color: '#5f6873', width: 1 });
-    if (it.strat === 'btc') { L.push({ price: it.level, title: '', color: '#87909c', dashed: true, width: 1 }); L.push({ price: it.trigger, title: '', color: '#5f6873', width: 1 }); }
-    if (it.strat === 'mb') { L.push({ price: it.level, title: '', color: '#87909c', dashed: true, width: 1 }); L.push({ price: it.trigger, title: '', color: '#5f6873', width: 1 }); }
-    if (it.strat === 'lst') L.push({ price: it.trigger, title: '', color: '#5f6873', width: 1 });
+    if (it.strat === 'a2') L.push({ price: it.level, title: '', color: '#5f6873', width: 1 });
+    if (it.strat === 'bh') { L.push({ price: it.level, title: '', color: '#87909c', dashed: true, width: 1 }); L.push({ price: it.trigger, title: '', color: '#5f6873', width: 1 }); }
     L.push({ price: it.sl, title: '', color: '#cf6674', width: 1 }, { price: it.tp, title: '', color: '#389b78', width: 1 });
     return L;
   }, [it]);
@@ -94,7 +86,7 @@ export default function Radar({ tz }: { tz: string }) {
         {[...v.items].sort((a, b) => fill(b) - fill(a) || (a.dist ?? 9) - (b.dist ?? 9) || (a.at ?? 0) - (b.at ?? 0)).map((it) => (
           <button key={`${it.strat}-${it.sym}`} className="hcard opencard" onClick={() => setOpen(it)}>
             <span className={`hc-side op-badge ${it.side === 'BUY' ? 'b' : 's'}`}>{it.side === 'BUY' ? 'B' : 'S'}</span>
-            <span className="op-left"><strong className="hc-name">{coin(it.sym)}</strong><span className="op-strat">{NAME[it.strat]}{it.strat === 'snr' && v.btcDrop != null && v.btcDrop < -0.04 ? ' · ditahan' : ''}</span></span>
+            <span className="op-left"><strong className="hc-name">{coin(it.sym)}</strong><span className="op-strat">{NAME[it.strat]}{it.strat === 'a2' && v.btcDrop != null && v.btcDrop < -0.04 ? ' · ditahan' : ''}</span></span>
             <span className="op-pnl"><Gauge it={it} /></span>
           </button>
         ))}

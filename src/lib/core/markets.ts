@@ -12,19 +12,20 @@ const ADAPTER: Record<string, Market> = { metode_crypto_donchian: 'crypto', meto
 /** strategy label of a backtest session ("metode <version>") → market */
 const VERSION: Record<string, Market> = { 'metode crypto-donchian-v1': 'crypto', 'metode alt-volbreak-v1': 'crypto', 'metode alt-breakdown-v1': 'crypto', 'metode snr-sell-v1': 'crypto', 'metode bz-v1': 'crypto' };
 /** journal / risk-calculator keys per market (in display order) */
-export const JOURNAL_KEYS: Record<Market, string[]> = { forex: ['v2', 'v1', 'nas', 'ibs', 'n2', 'n1'], crypto: ['snr', 'btc', 'mb', 'lst', 'z7', 'bz'] };
+export const JOURNAL_KEYS: Record<Market, string[]> = { forex: ['v2', 'v1', 'nas', 'ibs', 'n2', 'n1'], crypto: ['a2', 'bh', 'v2s', 'v2b', 'snr', 'btc', 'mb', 'lst', 'z7', 'bz'] };
 /** strategies the bot no longer runs (owner, 29 Nov 2026: the Trade page shows only what is in use; old trades stay in the journal) */
 // + EA v1.08 Nasdaq methods: the owner stays on EA v1.07 for now (29 Nov 2026), so their cards show only once they have trades
-export const RETIRED = new Set(['z7', 'bz', 'ibs', 'n2', 'n1']);
+// 4 Dec 2026: the Binance bot runs only ALTS + BIGB (profile alt2_bh1); every older crypto part is retired
+export const RETIRED = new Set(['v2s', 'v2b', 'snr', 'btc', 'mb', 'lst', 'z7', 'bz', 'ibs', 'n2', 'n1']);
 /** Nasdaq journal keys: v1 NAS + the EA v1.08 dip-buys (IBS, N2, N1; at most one NAS position for all of them) */
 export const NAS_KEYS = new Set(['nas', 'ibs', 'n2', 'n1']);
 export const isNasKey = (k: string) => NAS_KEYS.has(k);
 /** journal keys of the MetaTrader 5 EA (gold + Nasdaq) */
 export const isMt5Key = (k: string) => k === 'v2' || k === 'v1' || NAS_KEYS.has(k);
-export const RISK_KEYS: Record<Market, Array<'v2' | 'v1' | 'nas' | 'btc' | 'alt' | 'snr' | 'bz'>> = { forex: ['v2', 'v1', 'nas'], crypto: ['snr', 'bz'] };
+export const RISK_KEYS: Record<Market, Array<'v2' | 'v1' | 'nas' | 'btc' | 'alt' | 'snr' | 'bz' | 'p2'>> = { forex: ['v2', 'v1', 'nas'], crypto: ['p2'] };
 
 export const marketOfAdapter = (k: string): Market => ADAPTER[k] ?? 'forex';
 export const marketOfStrategy = (s: string): Market => VERSION[s] ?? 'forex';
 export const marketOfSymbol = (s: string): Market => (instrumentSpec(String(s))?.group === 'Kripto' ? 'crypto' : 'forex');
 /** journal key → market; 'lain' (other) shows in both */
-export const marketOfJournal = (k: string): Market | 'both' => (k === 'btc' || k === 'alt' || k === 'snr' || k === 'mb' || k === 'lst' || k === 'z7' || k === 'bz' ? 'crypto' : k === 'lain' ? 'both' : 'forex');
+export const marketOfJournal = (k: string): Market | 'both' => (k === 'a2' || k === 'bh' || k === 'btc' || k === 'alt' || k === 'snr' || k === 'mb' || k === 'lst' || k === 'z7' || k === 'bz' || k === 'v2s' || k === 'v2b' ? 'crypto' : k === 'lain' ? 'both' : 'forex');

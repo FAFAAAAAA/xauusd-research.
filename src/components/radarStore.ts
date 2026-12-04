@@ -4,11 +4,11 @@
  * first slow call came back) and both always show the same list. */
 import { useEffect, useState } from 'react';
 
-export interface RadarItemView { sym: string; strat: 'snr' | 'btc' | 'mb' | 'lst'; side: 'BUY' | 'SELL'; level: number; trigger: number; sl: number; tp: number; atr: number; note: string; at?: number; price: number | null; dist: number | null; status: string }
+export interface RadarItemView { sym: string; strat: 'a2' | 'bh'; side: 'BUY' | 'SELL'; level: number; trigger: number; sl: number; tp: number; atr: number; note: string; at?: number; price: number | null; dist: number | null; status: string }
 export interface RadarView { bar: number; builtAt: number; items: RadarItemView[]; btcUp: boolean; btcDrop: number | null; building?: boolean }
 export interface RadarState { view: RadarView | null; err: boolean }
 
-const KEY = 'radar-view-v1', MAX_AGE = 12 * 3_600_000;
+const KEY = 'radar-view-v2', MAX_AGE = 12 * 3_600_000;
 let state: RadarState = { view: null, err: false };
 if (typeof window !== 'undefined') try { const s = localStorage.getItem(KEY); const v = s ? JSON.parse(s) as RadarView & { savedAt?: number } : null; if (v && Date.now() - (v.savedAt ?? 0) < MAX_AGE) state = { view: v, err: false }; } catch { /* private mode / no storage */ }
 const subs = new Set<(s: RadarState) => void>();
