@@ -178,9 +178,9 @@ export function BotControlCard() {
         <div className="bc-card bx-detail" key={open}>
           <div className="bx-dh"><b>{({ pos: 'Posisi', brake: 'Rem', lev: 'Leverage & margin', sum: 'Ringkasan Telegram', ex: 'Koin dikecualikan', log: 'Riwayat setelan' } as Record<string, string>)[open]}</b><button type="button" aria-label="Tutup" onClick={() => setOpen(null)}>✕</button></div>
           {open === 'pos' ? <>
-            <Toggle k="a2_enabled" label="ALTS SELL (support H4 jebol, altcoin likuid)" sub="butuh bot versi 2026.12.04.1 · RR 1:2" dflt />
+            <Toggle k="a2_enabled" label="ALTS · SELL altcoin" sub="support H4 jebol · SL ±2,6% · TP 2× · maks 21 hari" dflt />
             {v<boolean>('a2_enabled', true) ? <Step k="max_a2_positions" label="Maks posisi ALTS" by={1} lo={0} hi={6} dflt={6} /> : null}
-            <Toggle k="bh_enabled" label="BIGB BUY (BTC naik 2,2% dalam 2 jam: 6 koin besar, tutup setelah 12 jam)" sub="butuh bot versi 2026.12.04.1 · RR 1:2" dflt />
+            <Toggle k="bh_enabled" label="BIGB · BUY 6 koin besar" sub="BTC naik 2,2% dalam 2 jam · TP 2× · maks 12 jam" dflt />
             {v<boolean>('bh_enabled', true) ? <Step k="max_bh_positions" label="Maks posisi BIGB" by={1} lo={0} hi={6} dflt={6} /> : null}
             <p className="bc-sub">Maksimal 10 posisi terbuka bersamaan. Strategi lama sudah dimatikan; posisinya yang masih terbuka selesai sendiri di SL/TP.</p>
           </> : null}

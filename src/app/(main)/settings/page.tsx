@@ -248,7 +248,7 @@ function EaSetup({ tz }: { tz: string }) {
         <a className="btn sm primary" href="/ea/NAS_v1_EA_v101.mq5" download>Unduh EA v1 NAS (NAS_v1_EA_v101.mq5)</a>
         <a className="btn sm primary" href="/ea/PROP_XAU_NAS_EA_v108.mq5" download>Unduh EA forex v1.08: v1.07 + harga live + NAS IBS, N2, N1 (maks 1 posisi Nasdaq) (PROP_XAU_NAS_EA_v108.mq5)</a>
         <a className="btn sm" href="/ea/PROP_XAU_NAS_EA_v107.mq5" download>EA forex v1.07 (lama)</a>
-        <a className="btn sm primary" href="/bot/snr_bot.py" download>Unduh bot Binance: ALTS + BIGB (snr_bot.py, versi 2026.12.05.2)</a>
+        <a className="btn sm primary" href="/bot/snr_bot.py" download>Unduh bot Binance (ALTS + BIGB)</a>
         <a className="btn sm" href="/ea/XAU_v2_EA_DIAGNOSTIK.mq5" download>Unduh EA Diagnostik (MT5)</a>
         <button className="btn sm" onClick={make}>{info?.configured ? 'Buat kunci baru' : 'Buat kunci EA'}</button>
         <button className="btn sm" onClick={async () => { try { const r = await call<any>('/api/ea/test', { method: 'POST' }); toast(r.sent?.every((x: string) => x === 'sent') ? 'Contoh pesan bot terkirim ke Telegram + 1 trade TES di jurnal (Trade → Crypto)' : `Telegram: ${(r.sent ?? []).join(', ')}`); } catch (e) { setErr((e as Error).message); } }}>Tes pesan bot di Telegram</button>
