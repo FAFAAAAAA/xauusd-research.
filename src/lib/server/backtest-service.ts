@@ -9,7 +9,7 @@ import { simulateTrade, fillPrice, type CostConfig } from '../core/tradesim';
 import { sessionOf } from '../core/time';
 import { TIMEFRAME_MS, type Candle, type Timeframe } from '../core/types';
 import { instrumentCosts, usdPerPoint } from '../core/instruments';
-import { fileProvider, parseFileSource } from './market-files';
+import { datasets, fileProvider, parseFileSource } from './market-files';
 
 const DAY = 86_400_000;
 export const MAX_RANGE_DAYS = 370;
@@ -110,6 +110,21 @@ export async function runBacktest(db: Db, v: BacktestInput) {
     const days = Math.max(HTF_WARMUP_DAYS, Math.ceil(((adapter.htfWindow?.[t] ?? HTF_WINDOW) * TIMEFRAME_MS[t] * 1.5) / DAY));
     htf[t] = await P.between(t, v.from - days * DAY, v.to);
   }
+  // reference instrument (BTC for ALTS / BIGB): its own closed candles, aligned on the same clock as the traded coin
+  const refDef = adapter.ref;
+  const refArr: Partial<Record<Timeframe, Candle[]>> = {};
+  if (refDef) {
+    const ds = datasets().filter((d) => d.symbol === refDef.symbol);
+    const base = ds.find((d) => d.tf === 'M30') ?? ds[0];
+    if (!base) throw new HttpError(422, `Strategi ini butuh data ${refDef.symbol} di folder data/market.`);
+    const rp = refDef.symbol === symbol && fp ? fp : fileProvider(refDef.symbol, base.tf);
+    for (const t of refDef.timeframes) {
+      const days = Math.max(HTF_WARMUP_DAYS, Math.ceil(((refDef.window?.[t] ?? HTF_WINDOW) * TIMEFRAME_MS[t] * 1.5) / DAY));
+      refArr[t] = rp.between(t, v.from - days * DAY, v.to);
+    }
+  }
+  const refPtr: Partial<Record<Timeframe, number>> = {}, refView: Partial<Record<Timeframe, readonly Candle[]>> = {};
+  for (const t of refDef?.timeframes ?? []) refPtr[t] = 0;
   const ptr: Partial<Record<Timeframe, number>> = {};
   const view: Partial<Record<Timeframe, readonly Candle[]>> = {};   // reused until a new HTF candle closes (fast on M1/M5 bases)
   for (const t of htfList) ptr[t] = 0;
@@ -134,11 +149,20 @@ export async function runBacktest(db: Db, v: BacktestInput) {
       ptr[t] = p;
       ctxHtf[t] = view[t];
     }
+    const ctxRef: Partial<Record<Timeframe, readonly Candle[]>> = {};
+    for (const t of refDef?.timeframes ?? []) {
+      const arr = refArr[t]!;
+      let p = refPtr[t]!;
+      while (p < arr.length && arr[p].time + TIMEFRAME_MS[t] <= now) p++;
+      if (p !== refPtr[t] || !refView[t]) refView[t] = arr.slice(Math.max(0, p - (refDef?.window?.[t] ?? HTF_WINDOW)), p);
+      refPtr[t] = p;
+      ctxRef[t] = refView[t];
+    }
     const window = m15.slice(Math.max(0, i + 1 - M15_WINDOW), i + 1);
     if (window.length < adapter.warmupCandles) continue;
     const res = runStrategyGuarded(adapter, {
       mode: 'BACKTEST', symbol, timeframe: tf, candles: window, now, zones: [], news: EMPTY_NEWS,
-      htf: ctxHtf, params: runParams, state,
+      htf: ctxHtf, ref: refDef ? ctxRef : undefined, params: runParams, state,
     });
     violations += res.violations.length;
     for (const ev of res.events) {

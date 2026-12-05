@@ -20,6 +20,8 @@ export interface StrategyContext {
   news: NewsSnapshot;
   /** Higher-timeframe candles (only when the adapter lists them in requiredTimeframes). The guard keeps CLOSED candles only. */
   htf?: Partial<Record<Timeframe, readonly Candle[]>>;
+  /** Candles of a second, reference instrument (BTC for ALTS / BIGB), only when the adapter declares `ref`. CLOSED candles only. */
+  ref?: Partial<Record<Timeframe, readonly Candle[]>>;
   params: Readonly<Record<string, unknown>>;
   /** State carried between calls within one replay run (e.g. last zone state for edge-triggering). */
   state: Record<string, unknown>;
@@ -64,6 +66,8 @@ export interface StrategyAdapter {
   requiredTimeframes?: Timeframe[];
   /** How many closed candles per higher timeframe the strategy needs (default 400). */
   htfWindow?: Partial<Record<Timeframe, number>>;
+  /** A reference instrument the strategy also reads (e.g. BTC as the market filter / trigger of an altcoin strategy). */
+  ref?: { symbol: string; timeframes: Timeframe[]; window?: Partial<Record<Timeframe, number>> };
   evaluate(ctx: StrategyContext): StrategyEventDraft[];
 }
 
@@ -100,6 +104,11 @@ export function runStrategyGuarded(adapter: StrategyAdapter, ctx: StrategyContex
       ? (Object.fromEntries(
           Object.entries(ctx.htf).map(([tf, arr]) => [tf, closedHtf(arr ?? [], TIMEFRAME_MS[tf as Timeframe], ctx.now)]),
         ) as StrategyContext['htf'])
+      : undefined,
+    ref: ctx.ref
+      ? (Object.fromEntries(
+          Object.entries(ctx.ref).map(([tf, arr]) => [tf, closedHtf(arr ?? [], TIMEFRAME_MS[tf as Timeframe], ctx.now)]),
+        ) as StrategyContext['ref'])
       : undefined,
   };
   let raw: StrategyEventDraft[] = [];

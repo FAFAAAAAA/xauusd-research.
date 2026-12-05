@@ -20,6 +20,7 @@ import { altVolbreakAdapter } from './alt';
 import { altBreakdownAdapter } from './alt2';
 import { snrSellAdapter } from './snrsell';
 import { bzAdapter } from './bz';
+import { altsAdapter, bigbAdapter } from './altsbigb';
 
 /**
  * Placeholder for the owner's SNR strategy. It is intentionally empty:
@@ -102,6 +103,8 @@ const REGISTRY: Record<string, StrategyAdapter> = {
   [altBreakdownAdapter.key]: altBreakdownAdapter,
   [snrSellAdapter.key]: snrSellAdapter,
   [bzAdapter.key]: bzAdapter,
+  [altsAdapter.key]: altsAdapter,
+  [bigbAdapter.key]: bigbAdapter,
   [snrSndAdapter.key]: snrSndAdapter,
   [customAdapter.key]: customAdapter,
   [snrSnd2Adapter.key]: snrSnd2Adapter,
