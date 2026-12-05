@@ -138,7 +138,15 @@ export async function handleEaReport(db: Db, raw: string, opts: { fetchImpl?: Fe
     const head = b.strategy === 'snr' || b.strategy === 'btc' || b.strategy === 'mb' || b.strategy === 'lst' || b.strategy === 'z7' || b.strategy === 'bz' || b.strategy === 'v2s' || b.strategy === 'v2b' || b.strategy === 'a2' || b.strategy === 'bh' ? 'Bot Binance' : 'EA';
     const level = b.level === 'error' ? '⚠️' : 'ℹ️';
     const key = createHash('sha256').update(`${now}:${txt}`).digest('hex').slice(0, 16);
-    const r = await sendTelegram(db, { deliveryKey: `ea:info:${key}`, mode: 'LIVE', text: `${level} <b>${escapeHtml(head)}</b>\n\n${escapeHtml(txt)}` }, { fetchImpl: opts.fetchImpl });
+    // bot 2026.12.05.2+: the first line is a title that starts with an emoji -> bold title, divider, body, small source + time footer.
+    // Older bots / the MT5 EA send one plain sentence -> the old layout.
+    const lines = txt.split('\n');
+    const fancy = lines.length > 1 && /^\p{Extended_Pictographic}/u.test(lines[0]);
+    const tz = fancy ? await repo.getAppSetting<string>(db, 'display_timezone', 'UTC') : 'UTC';
+    const text = fancy
+      ? `<b>${escapeHtml(lines[0])}</b>\n${LINE}\n${escapeHtml(lines.slice(1).join('\n'))}\n\n<i>${escapeHtml(head)} · ${escapeHtml(formatInTz(now, tz))}</i>`
+      : `${level} <b>${escapeHtml(head)}</b>\n\n${escapeHtml(txt)}`;
+    const r = await sendTelegram(db, { deliveryKey: `ea:info:${key}`, mode: 'LIVE', text }, { fetchImpl: opts.fetchImpl });
     return { status: 200, body: { ok: true, telegram: r.status } };
   }
   const ticket = String(b.ticket ?? '').replace(/[^0-9A-Za-z_-]/g, '').slice(0, 40);
@@ -198,7 +206,7 @@ export async function handleEaReport(db: Db, raw: string, opts: { fetchImpl?: Fe
   if (tg.live_enabled) {
     const tz = await repo.getAppSetting<string>(db, 'display_timezone', 'UTC');
     const t = trade;
-    const snrText = snrMessage(t, symbol, event, tz, now, lbl);
+    const snrText = snrMessage(t, symbol, event, tz, now, lbl, b.reason === 'time');
     const text = bot ? snrText : event === 'open'
       ? [`🤖 <b>${escapeHtml(who)} — ${t.side} terbuka</b>`, '', `<b>Entry:</b> <code>${fp(t.entry)}</code>`, `<b>SL:</b> <code>${fp(t.sl)}</code>`, `<b>TP:</b> <code>${fp(t.tp)}</code>`, `<b>Lot:</b> <code>${t.lot.toFixed(2)}</code>`,
         `<b>Waktu:</b> ${escapeHtml(formatInTz(t.openedAt, tz))}`].join('\n')
@@ -212,30 +220,44 @@ export async function handleEaReport(db: Db, raw: string, opts: { fetchImpl?: Fe
   return { status: 200, body: { ok: true, id, telegram } };
 }
 
-/** Telegram layout of the Binance v1 SNR bot: coin, SL/TP distance in %, risk in USDT, result in R and duration. */
-export function snrMessage(t: JournalTrade, symbol: string, event: 'open' | 'close', tz: string, now: number, label = 'ALT'): string {
+const LINE = '━━━━━━━━━━━━';
+/** time-stop of the bot parts (bot 2026.12.04.1+): ALTS 21 days, BIGB 12 hours */
+const TIME_STOP: Record<string, string> = { a2: '21 hari', bh: '12 jam' };
+
+/** Telegram layout of the Binance bot (5 Dec 2026): side + coin + part, SL/TP with distance, risk and target in USDT, time-stop;
+ *  close: result in USDT and R first, then reason, price path and duration. */
+export function snrMessage(t: JournalTrade, symbol: string, event: 'open' | 'close', tz: string, now: number, label = 'ALT', timeExit = false): string {
   const fp = (x: number) => (Math.abs(x) >= 100 ? x.toFixed(2) : Math.abs(x) >= 1 ? x.toFixed(4) : x.toPrecision(5));
-    const pctOf = (x: number) => `${x >= t.entry ? '+' : '−'}${(Math.abs(x / t.entry - 1) * 100).toFixed(2)}%`;
+  const pctOf = (x: number) => `${x >= t.entry ? '+' : '−'}${(Math.abs(x / t.entry - 1) * 100).toFixed(2)}%`;
+  const money = (x: number) => `${x >= 0 ? '+' : '−'}${Math.abs(x).toFixed(2)} USDT`;
   const riskUsd = Math.abs(t.entry - t.sl) * t.lot, trail = /SL ikut naik/.test(t.note);
   const dur = (ms: number) => { const m = Math.max(0, Math.round(ms / 60000)); return m >= 1440 ? `${Math.floor(m / 1440)}h ${Math.floor((m % 1440) / 60)}j` : `${Math.floor(m / 60)}j ${m % 60}m`; };
-  const coin = escapeHtml(symbol.replace(/USDT$/, '') || 'koin');
-  return event === 'open'
-    ? [`${t.side === 'SELL' ? '🔴' : '🟢'} <b>${t.side} ${coin}</b> · ${escapeHtml(label)}`, '━━━━━━━━━━━━',
-      `Entry   <code>${fp(t.entry)}</code>`, `SL      <code>${fp(t.sl)}</code>  (${pctOf(t.sl)})`, trail ? 'TP      tanpa TP · SL ikut naik' : `TP      <code>${fp(t.tp)}</code>  (${pctOf(t.tp)})`,
-      `Risiko  <b>${riskUsd.toFixed(2)} USDT</b> · ${t.lot} ${coin}`, '', `🕐 ${escapeHtml(formatInTz(t.openedAt, tz))}`].join('\n')
-    : [`${t.result === 'tp' ? (trail ? '✅ <b>Untung · SL ikut naik</b>' : '✅ <b>TP</b>') : t.result === 'sl' ? '❌ <b>SL</b>' : '⚪ <b>Ditutup manual</b>'} · <b>${coin}</b> · ${escapeHtml(label)}`, '━━━━━━━━━━━━',
-      `Hasil   <b>${(t.pnl ?? 0) >= 0 ? '+' : '−'}${Math.abs(t.pnl ?? 0).toFixed(2)} USDT</b>${riskUsd > 0 ? `  (${(t.pnl ?? 0) >= 0 ? '+' : '−'}${(Math.abs(t.pnl ?? 0) / riskUsd).toFixed(1)}R)` : ''}`,
-      `Harga   ${fp(t.entry)} → ${fp(t.exit ?? 0)}`, `Durasi  ${dur((t.closedAt ?? now) - t.openedAt)}`, '', `🕐 ${escapeHtml(formatInTz(t.closedAt ?? now, tz))}`].join('\n');
+  const c = escapeHtml(symbol.replace(/USDT$/, '') || 'koin'), lb = escapeHtml(label);
+  if (event === 'open') {
+    const reward = Math.abs(t.tp - t.entry) * t.lot;
+    return [`${t.side === 'SELL' ? '🔴' : '🟢'} <b>${t.side} ${c}</b>  ·  ${lb}`, LINE,
+      `Entry   <code>${fp(t.entry)}</code>`,
+      `SL      <code>${fp(t.sl)}</code>  (${pctOf(t.sl)})`,
+      trail ? 'TP      tanpa TP · SL ikut naik' : `TP      <code>${fp(t.tp)}</code>  (${pctOf(t.tp)})`,
+      `Risiko  <b>${riskUsd.toFixed(2)} USDT</b>${trail ? '' : `  →  target <b>${money(reward)}</b>`}`,
+      ...(TIME_STOP[t.strategy] ? [`⏱ Tutup otomatis maks ${TIME_STOP[t.strategy]}`] : []),
+      '', `🕐 ${escapeHtml(formatInTz(t.openedAt, tz))}`].join('\n');
+  }
+  const pnl = t.pnl ?? 0, r = riskUsd > 0 ? `  (${pnl >= 0 ? '+' : '−'}${(Math.abs(pnl) / riskUsd).toFixed(1)}R)` : '';
+  const head = t.result === 'tp' ? (trail ? '✅ <b>Untung · SL ikut naik' : '✅ <b>TP') : t.result === 'sl' ? '❌ <b>SL' : timeExit ? '⏱ <b>Batas waktu' : '⚪ <b>Ditutup manual';
+  return [`${head}  ${money(pnl)}</b>${r}`, `${c}  ·  ${lb} ${t.side}`, LINE,
+    `Harga   ${fp(t.entry)} → ${fp(t.exit ?? 0)}`, `Durasi  ${dur((t.closedAt ?? now) - t.openedAt)}`,
+    '', `🕐 ${escapeHtml(formatInTz(t.closedAt ?? now, tz))}`].join('\n');
 }
 
 /** Sends sample bot messages (open, close at TP, info) to Telegram and adds one TEST trade (closed at TP) to the journal. */
 export async function sendBotTest(db: Db, opts: { fetchImpl?: FetchLike; now?: number } = {}): Promise<{ sent: string[] }> {
   const now = opts.now ?? Date.now();
   const tz = await repo.getAppSetting<string>(db, 'display_timezone', 'UTC');
-  const t: JournalTrade = { id: 'test', strategy: 'snr', side: 'SELL', openedAt: now - 7 * 3_600_000 - 20 * 60_000, entry: 0.2345, sl: 0.2412, tp: 0.2211, lot: 597,
+  const t: JournalTrade = { id: 'test', strategy: 'a2', side: 'SELL', openedAt: now - 7 * 3_600_000 - 20 * 60_000, entry: 0.2345, sl: 0.2412, tp: 0.2211, lot: 597,
     closedAt: now, exit: 0.2211, result: 'tp', pnl: 7.95, note: 'Bot Binance SANDUSDT' };
-  const msgs = [snrMessage({ ...t, result: 'open', exit: null, closedAt: null, pnl: null }, 'SANDUSDT', 'open', tz, now), snrMessage(t, 'SANDUSDT', 'close', tz, now),
-    `ℹ️ <b>Bot Binance</b>\n\nRingkasan 08:00 (waktu Korea) — bot aktif.\nSaldo Futures: 207.95 USDT\nSejak ringkasan terakhir: 1 trade selesai (TP 1, SL 0), hasil +7.95 USDT\nPosisi terbuka: tidak ada`];
+  const msgs = [snrMessage({ ...t, result: 'open', exit: null, closedAt: null, pnl: null }, 'SANDUSDT', 'open', tz, now, 'ALTS'), snrMessage(t, 'SANDUSDT', 'close', tz, now, 'ALTS'),
+    `<b>📊 Ringkasan 08:00 (waktu Korea)</b>\n${LINE}\nSaldo     $207,95\nHasil     +$7,95 · 1 trade (TP 1 · SL 0)\nTerbuka   tidak ada\nKalah beruntun  0 / 20\n\n<i>Bot Binance · ${escapeHtml(formatInTz(now, tz))}</i>`];
   // a TEST row in the journal (closed at TP) so the owner can see how bot trades look there; deletable like any trade
   const all = await repo.getAppSetting<JournalTrade[]>(db, 'live_journal', []);
   const list = Array.isArray(all) ? all : [];

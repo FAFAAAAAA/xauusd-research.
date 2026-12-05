@@ -120,7 +120,7 @@ export function BotControlCard() {
   ];
 
   const ver = ap?.version || '';
-  const latest = ver >= '2026.12.05.1';
+  const latest = ver >= '2026.12.05.2';
   const riskTxt = mode === 'usdt' ? `$${nf(v<number>('risk_usdt', 5))}` : `${nf(riskPct)}%`;
   return (
     <>
