@@ -2,15 +2,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { createPortal } from 'react-dom';
-import { Seg, Sheet, Spinner } from './Status';
+import { SecHead, Seg, Sheet, Spinner } from './Status';
 import type { Candle } from '@/lib/core/types';
 import type { ChartLevel } from './CandleChart';
 import { useRadar, type RadarItemView } from './radarStore';
 
 const CandleChart = dynamic(() => import('./CandleChart'), { ssr: false });
 
-/* Radar (Trade page under "Posisi terbuka"; ALTS + BIGB): coins close to a bot signal, from /api/radar
- * (bot rules on public Binance data, levels rebuilt every H4 close, live price & BTC 24h projection every 15-60s). */
+/* Radar (29 Nov 2026, Trade page under "Posisi terbuka"; ALTS + BIGB only since 4 Dec 2026): coins close to a bot signal, from /api/radar (bot rules on public
+ * Binance data, levels rebuilt every H4 close, live price each minute). Tap a coin: chart with the signal's lines. Read only. */
 type Item = RadarItemView;
 const NAME = { a2: 'ALTS', bh: 'BIGB' } as const;
 const TFS = [['15m', 'M15'], ['1h', 'H1'], ['4h', 'H4'], ['8h', 'H8'], ['1d', 'D1']] as const;
@@ -22,41 +22,24 @@ const fetchK = (sym: string, iv: string, limit: number) => Promise.any([
 ]).then((rows) => (Array.isArray(rows) ? rows.map(toCandle) : null)).catch(() => null);
 
 const coin = (s: string) => s.replace(/USDT$/, '');
-const fmtPx = (n: number | null) => {
-  if (n == null || !Number.isFinite(n)) return '—';
-  const a = Math.abs(n);
-  const d = a >= 1000 ? 1 : a >= 100 ? 2 : a >= 1 ? 3 : a >= 0.01 ? 4 : 6;
-  return n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
-};
-const fmtPct = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v * 100).toFixed(1).replace('.', ',')}%`;
-
 /** how close a coin is to its signal, 0..1 (1 = the level is already passed, waiting for the candle close) */
-const closeness = (it: Item) => (it.dist == null ? 0 : Math.min(1, Math.max(0, 1 - it.dist)));
+const closeness = (it: Item) => (it.dist == null ? 0 : Math.min(1, Math.max(0, 1 - it.dist)));   // 1 ATR away = empty, at the level = full
 const passed = (it: Item) => it.dist != null && it.dist <= 0;
 const sayClose = (it: Item) => (passed(it) ? 'sudah lolos level, tunggu candle tutup' : `${Math.round(closeness(it) * 100)}% menuju level`);
-/** 1..4 active steps: 1 = red, 2-3 = amber, 4 = green (level passed) */
-const steps = (it: Item): number => {
-  if (passed(it)) return 4;
+/** filled share of the line: ¼ / ½ / ¾ as the price comes closer, full (green) when the level is already passed */
+const fill = (it: Item): number => {
+  if (passed(it)) return 1;
   const d = it.dist ?? 1;
-  return d <= 0.33 ? 3 : d <= 0.66 ? 2 : 1;
+  return d <= 0.33 ? 0.75 : d <= 0.66 ? 0.5 : 0.25;
 };
-
-/** 4-tick precision telemetry gauge: 1/4 red, 2-3/4 amber, 4/4 green */
-function Gauge({ it, held }: { it: Item; held: boolean }) {
-  const n = steps(it);
-  const tone = held ? 'held' : n === 4 ? 'go' : n >= 2 ? 'near' : 'far';
-  const label = held ? 'Tahan' : n === 4 ? 'Lolos' : `${n * 25}%`;
-  return (
-    <span className={`rd-meter ${tone}`} role="img" aria-label={sayClose(it)} title={sayClose(it)}>
-      <span className="rd-mlab">{label}</span>
-      <span className="rd-ticks" aria-hidden>
-        {[1, 2, 3, 4].map((k) => <i key={k} className={k <= n ? 'on' : ''} />)}
-      </span>
-    </span>
-  );
+/** a short line (owner's design, 29 Nov 2026): red under half, yellow from half, full bright green = level broken */
+function Gauge({ it }: { it: Item }) {
+  const f = fill(it), done = f >= 1;
+  const tone = done ? 'go' : f >= 0.5 ? 'near' : 'far';   // red under half, yellow from half, green = break
+  return <span className={`rd-line ${tone}`} role="img" aria-label={sayClose(it)} title={sayClose(it)}><i style={{ width: `${f * 100}%` }} /></span>;
 }
 
-function RadarChart({ it, tz, held }: { it: Item; tz: string; held: boolean }) {
+function RadarChart({ it, tz }: { it: Item; tz: string }) {
   const [iv, setIv] = useState<Iv>(it.strat === 'bh' ? '1h' : '4h');
   const [data, setData] = useState<{ iv: Iv; candles: Candle[] } | null>(null);
   const [err, setErr] = useState(false);
@@ -73,6 +56,7 @@ function RadarChart({ it, tz, held }: { it: Item; tz: string; held: boolean }) {
     }, 8000);
     return () => { off = true; window.clearInterval(id); };
   }, [it.sym, iv]);
+  // lines only, no words: the price label on the right axis carries the colour (grey = level / entry, red = SL, green = TP)
   const levels = useMemo<ChartLevel[]>(() => {
     const L: ChartLevel[] = [];
     if (it.strat === 'a2') L.push({ price: it.level, title: '', color: '#5f6873', width: 1 });
@@ -80,19 +64,7 @@ function RadarChart({ it, tz, held }: { it: Item; tz: string; held: boolean }) {
     L.push({ price: it.sl, title: '', color: '#cf6674', width: 1 }, { price: it.tp, title: '', color: '#389b78', width: 1 });
     return L;
   }, [it]);
-  const target = it.strat === 'bh' ? it.trigger : it.level;
-  const noteTone = held ? 'warn' : passed(it) ? 'go' : '';
   return <div className="stack" style={{ gap: 10 }}>
-    <div className="rd-strip">
-      <div><span className="k">Harga</span><strong>{fmtPx(it.price)}</strong></div>
-      <div><span className="k">{it.strat === 'bh' ? 'Pemicu' : 'Support'}</span><strong>{fmtPx(target)}</strong></div>
-      <div><span className="k">SL</span><strong className="neg">{fmtPx(it.sl)}</strong></div>
-      <div><span className="k">TP 2R</span><strong className="pos">{fmtPx(it.tp)}</strong></div>
-    </div>
-    <p className={`rd-note ${noteTone}`}>
-      <span>{it.status}</span>
-      {it.note ? <span className="rd-note-sub">{it.note}</span> : null}
-    </p>
     <Seg scroll label="Timeframe" options={TFS} value={iv} onChange={(v) => setIv(v)} />
     <div className="chartbox trade-review-chart rd-chart">
       {data && ready ? <CandleChart candles={data.candles} timezone={tz} fitKey={`radar-${it.sym}-${data.iv}`} drawKey={it.sym} initialBars={90} levels={levels} tf={{ options: TFS, value: iv, onChange: setIv }} />
@@ -106,85 +78,29 @@ export default function Radar({ tz }: { tz: string }) {
   useEffect(() => { import('./CandleChart').catch(() => undefined); }, []);   // chart code ready before the first tap
   const { view: v, err } = useRadar();
   const [open, setOpen] = useState<Item | null>(null);
-  const btcHeld = v?.btcDrop != null && v.btcDrop < -0.04;
-  const sorted = useMemo(
-    () => (v?.items ? [...v.items].sort((a, b) => steps(b) - steps(a) || (a.dist ?? 9) - (b.dist ?? 9) || (a.at ?? 0) - (b.at ?? 0)) : []),
-    [v?.items],
-  );
-  const checkedAt = v?.builtAt ? new Date(v.builtAt).toLocaleTimeString('id-ID', { timeZone: tz, hour: '2-digit', minute: '2-digit' }) : '';
-
-  return <section className="group rd-card">
-    <div className="rd-head">
-      <div className="rd-id">
-        <span className="rd-eye" aria-hidden>
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="12" cy="12" r="8.5" opacity="0.35" />
-            <circle cx="12" cy="12" r="4.5" opacity="0.65" />
-            <path d="M12 12l5.8-5.8" />
-            <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
-          </svg>
-        </span>
-        <div className="rd-title">
-          <div className="rd-title-row">
-            <h2>Radar</h2>
-            {sorted.length ? <span className="rd-count">{sorted.length}</span> : null}
-          </div>
-          {checkedAt ? <span className="rd-stamp">Dicek {checkedAt}</span> : null}
-        </div>
-      </div>
-      {v?.btcDrop != null ? (
-        <span className={`rd-btc ${btcHeld ? 'is-held' : ''}`} title="Proyeksi perubahan BTC 24 jam pada close H4 berikutnya">
-          <i className="rd-dot" aria-hidden />
-          <span>BTC 24j <strong>{fmtPct(v.btcDrop)}</strong>{btcHeld ? ' · ALTS ditahan' : ''}</span>
-        </span>
-      ) : null}
-    </div>
-
-    {!v ? (
-      err ? <p className="small mute rd-empty">Radar belum bisa dimuat, dicoba lagi otomatis.</p>
-        : <div className="rd-skel" aria-label="Memuat radar"><span /><span /><span /></div>
-    ) : !sorted.length ? (
-      <div className="rd-empty">
-        <p className="small mute">{v.building && !v.builtAt ? 'Radar sedang menghitung semua koin (± 1 menit)…' : 'Belum ada koin yang dekat level sinyal.'}</p>
-      </div>
-    ) : (
-      <div className="rd-list">
-        {sorted.map((it) => {
-          const held = it.strat === 'a2' && btcHeld;
-          const readyNow = passed(it) && !held;
-          const target = it.strat === 'bh' ? it.trigger : it.level;
-          const pctGap = it.price != null && target > 0 ? Math.abs(it.price - target) / it.price : null;
+  return <section className="group">
+    <SecHead title={<span className="rd-eye" role="img" aria-label="Radar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3.2" /><circle cx="13.2" cy="10.8" r="0.9" fill="currentColor" stroke="none" /></svg></span>} />
+    {!v ? (err ? <p className="small mute">Radar belum bisa dimuat, dicoba lagi otomatis.</p> : <div style={{ padding: 12 }}><Spinner /></div>)
+      : !v.items.length ? <p className="small mute">{v.building && !v.builtAt ? 'Radar sedang menghitung semua koin (± 1 menit)…' : `Belum ada koin yang dekat sinyal${v.builtAt ? ` · level dicek ${new Date(v.builtAt).toLocaleTimeString('id-ID', { timeZone: tz, hour: '2-digit', minute: '2-digit' })}` : ''}.`}</p>
+      : <div className="hcards">
+        {[...v.items].sort((a, b) => fill(b) - fill(a) || (a.dist ?? 9) - (b.dist ?? 9) || (a.at ?? 0) - (b.at ?? 0)).map((it) => {
+          const held = it.strat === 'a2' && v.btcDrop != null && v.btcDrop < -0.04;
           return (
-            <button key={`${it.strat}-${it.sym}`} className={`rd-row${readyNow ? ' is-go' : ''}${held ? ' is-held' : ''}`} onClick={() => setOpen(it)}>
-              <span className={`rd-side ${it.side === 'BUY' ? 'b' : 's'}`} aria-label={it.side}>{it.side === 'BUY' ? 'B' : 'S'}</span>
-              <span className="rd-mid">
-                <span className="rd-top">
-                  <strong className="rd-sym">{coin(it.sym)}</strong>
-                  <span className="rd-strat">{NAME[it.strat]}</span>
-                  {held ? <span className="rd-held-tag">Ditahan</span> : null}
+            <button key={`${it.strat}-${it.sym}`} className="hcard opencard" onClick={() => setOpen(it)}>
+              <span className={`hc-side op-badge ${it.side === 'BUY' ? 'b' : 's'}`}>{it.side === 'BUY' ? 'B' : 'S'}</span>
+              <span className="op-left">
+                <span className="rd-name-row">
+                  <strong className="hc-name">{coin(it.sym)}</strong>
+                  {held ? <i className="rd-held-dot" role="img" aria-label="Ditahan: BTC turun lebih dari 4% dalam 24 jam" title="Ditahan: BTC turun lebih dari 4% dalam 24 jam" /> : null}
                 </span>
-                <span className="rd-sub">
-                  <span>{fmtPx(it.price)}</span>
-                  <span className="rd-arr" aria-hidden>→</span>
-                  <span>{fmtPx(target)}</span>
-                  {pctGap != null ? <span className="rd-gap">· {passed(it) ? 'lolos' : `${(pctGap * 100).toFixed(1).replace('.', ',')}%`}</span> : null}
-                </span>
+                <span className="op-strat">{NAME[it.strat]}</span>
               </span>
-              <span className="rd-right">
-                <Gauge it={it} held={held} />
-                <span className="rd-chev" aria-hidden>›</span>
-              </span>
+              <span className="op-pnl"><Gauge it={it} /></span>
             </button>
           );
         })}
-      </div>
-    )}
-
-    {open ? createPortal(
-      <Sheet title={`${coin(open.sym)} · ${NAME[open.strat]} ${open.side === 'BUY' ? 'Buy' : 'Sell'}`} onClose={() => setOpen(null)}>
-        <div className="dt-sheet"><RadarChart it={open} tz={tz} held={open.strat === 'a2' && btcHeld} /></div>
-      </Sheet>,
-      (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body,
-    ) : null}
+      </div>}
+    {/* the sheet lives outside the card (portal): a chart inside the card switched the card's :has() styles on and off -> a laggy flash on close */}
+    {open ? createPortal(<Sheet title={`${coin(open.sym)} · ${NAME[open.strat]} ${open.side === 'BUY' ? 'Buy' : 'Sell'}`} onClose={() => setOpen(null)}><div className="dt-sheet"><RadarChart it={open} tz={tz} /></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
   </section>;
 }
