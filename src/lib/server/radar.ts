@@ -15,14 +15,14 @@ const H4 = 4 * 3_600_000;
 const NOT_COINS = new Set(['USDCUSDT', 'BTCDOMUSDT', 'FDUSDUSDT', 'USDPUSDT', 'TUSDUSDT', 'DEFIUSDT', 'BTCUSDT']);
 const PV = 5, KEEP = 10, MIN_VOL = 20_000_000, NEAR = 1.0;
 const A2_SLK = 1.0, A2_BODY = 1.5, BH_TRIG = 0.022, BH_SLK = 1.8;
-export const RADAR_VERSION = 2;
+export const RADAR_VERSION = 3;
 
 type K = [number, number, number, number, number, number];   // open ms, o, h, l, c, quote volume
 export type RadarStrat = 'a2' | 'bh';
 /** per coin, fixed until the next H4 close (ALTS) or the next minute (BIGB) */
 export interface RadarBase { sym: string; strat: RadarStrat; side: 'BUY' | 'SELL'; level: number; trigger: number; sl: number; tp: number; atr: number; note: string; at?: number }
 export interface RadarItem extends RadarBase { price: number | null; dist: number | null; status: string }
-export interface RadarData { v?: number; bar: number; builtAt: number; btcDrop: number | null; btcUp: boolean; bh?: boolean; items: RadarBase[]; tried?: number; failed?: number }
+export interface RadarData { v?: number; bar: number; builtAt: number; btcDrop: number | null; btcRef24?: number | null; btcUp: boolean; bh?: boolean; items: RadarBase[]; tried?: number; failed?: number }
 
 async function get(url: string): Promise<any> {
   const r = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(9000) });
@@ -74,6 +74,7 @@ export async function buildRadar(now: number, enabled: { a2: boolean; bh: boolea
   // BTC filter of ALTS (24 h drop) and the H4 trend shown on the page
   const btc = await klines('BTCUSDT', '4h', 1000, now).catch(() => [] as K[]);
   const btcDrop = btc.length >= 7 ? btc[btc.length - 1][4] / btc[btc.length - 7][4] - 1 : null;
+  const btcRef24 = btc.length >= 6 ? btc[btc.length - 6][4] : null;   // close 6 closed H4 bars back = 24 h reference at the upcoming H4 close
   const btcUp = btc.length >= 210 && btc[btc.length - 1][4] > emaLast(btc.map((r) => r[4]), 200);
   if (enabled.a2) {
     const tick: any[] = await get(`${FAPI}/ticker/24hr`).catch(() => []);
@@ -95,7 +96,7 @@ export async function buildRadar(now: number, enabled: { a2: boolean; bh: boolea
     });
   }
   if (!btc.length) FAILED += 5;   // without BTC the hold rule is unknown: treat as a bad build
-  return { v: RADAR_VERSION, bar, builtAt: Date.now(), btcDrop, btcUp, bh: enabled.bh, items, tried: TRIED, failed: FAILED };
+  return { v: RADAR_VERSION, bar, builtAt: Date.now(), btcDrop, btcRef24, btcUp, bh: enabled.bh, items, tried: TRIED, failed: FAILED };
 }
 
 /** BIGB trigger for the next H1 close (live, kept 60 s): null when BTC's trend filters are off or it would not be a first cross */
@@ -134,6 +135,8 @@ export async function radarView(data: RadarData, now: number) {
       PX = { at: now, px };
     } catch { if (now - PX.at < 600_000) px = PX.px; /* else: distances unknown */ }
   }
+  const liveBtc = px['BTCUSDT'];
+  const btcDrop = liveBtc != null && data.btcRef24 ? liveBtc / data.btcRef24 - 1 : data.btcDrop;
   const base = (data.items ?? []).filter((b) => b.strat === 'a2');     // a cache built before 4 Dec 2026 can still hold retired parts
   if (data.bh) { const b = await bhItem(now); if (b) base.push(b); }
   const out: RadarItem[] = [];
@@ -143,9 +146,9 @@ export async function radarView(data: RadarData, now: number) {
     if (b.strat === 'a2') { if (price != null) dist = (price - b.level) / b.atr; status = dist != null && dist < 0 ? 'Sudah di bawah support: sinyal jika H4 tutup di bawahnya dengan body besar' : 'Turun ke support lalu H4 tutup di bawahnya'; }
     else { if (price != null) dist = (b.trigger - price) / b.atr; status = dist != null && dist < 0 ? 'BTC sudah di atas pemicu: BUY 6 koin besar jika H1 tutup di atasnya' : 'BTC naik ke pemicu lalu H1 tutup di atasnya (BUY 6 koin besar)'; }
     if (dist != null && (dist > NEAR || dist < -1)) continue;
-    if (data.btcDrop != null && data.btcDrop < -0.04 && b.strat === 'a2') status = 'Ditahan: BTC turun lebih dari 4% dalam 24 jam';
+    if (btcDrop != null && btcDrop < -0.04 && b.strat === 'a2') status = 'Ditahan: BTC turun lebih dari 4% dalam 24 jam';
     out.push({ ...b, price, dist, status });
   }
   out.sort((a, b) => Math.abs(a.dist ?? 5) - Math.abs(b.dist ?? 5));
-  return { bar: data.bar, builtAt: data.builtAt, items: out, btcUp: data.btcUp, btcDrop: data.btcDrop, building: false };
+  return { bar: data.bar, builtAt: data.builtAt, items: out, btcUp: data.btcUp, btcDrop, building: false };
 }
