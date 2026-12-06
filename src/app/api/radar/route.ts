@@ -2,7 +2,7 @@ import { after } from 'next/server';
 import { api } from '@/lib/server/api';
 import { getDb } from '@/lib/server/db';
 import * as repo from '@/lib/server/repo';
-import { buildRadar, radarView, RADAR_VERSION, type RadarData } from '@/lib/server/radar';
+import { buildRadar, radarBar, radarView, RADAR_VERSION, type RadarData } from '@/lib/server/radar';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -13,9 +13,9 @@ const H4 = 4 * 3_600_000;
  *  callers get the last levels (or an empty "being prepared" answer the first time) and see the new ones on the next poll. */
 export async function GET() {
   return api(async (db) => {
-    const now = Date.now(), bar = Math.floor(now / H4) * H4;
+    const now = Date.now(), bar = radarBar(now);
     const data = await repo.getAppSetting<RadarData | null>(db, 'radar_cache', null);
-    // a new H4 candle (a minute after the close so Binance has it) or a stale / missing cache: rebuild once
+    // a new H4 or H6 close (a minute after the close so Binance has it) or a stale / missing cache: rebuild once
     const stale = !data || data.v !== RADAR_VERSION || (data.bar !== bar && now - bar > 60_000) || now - data.builtAt > H4 + 600_000;
     let building = false;
     if (stale) {
@@ -31,8 +31,9 @@ export async function GET() {
             const on = (k: string) => ctl?.set?.[k] !== false;
             const cap = (k: string, dflt: number) => Number(ctl?.set?.[k] ?? dflt);
             const fresh = await buildRadar(Date.now(), {
-              a2: on('a2_enabled') && cap('max_a2_positions', 6) > 0,
-              bh: on('bh_enabled') && cap('max_bh_positions', 6) > 0,
+              iv: on('iv_enabled') && cap('max_iv_positions', 3) > 0,
+              sq: on('sq_enabled') && cap('max_sq_positions', 3) > 0,
+              bh: on('bh_enabled') && cap('max_bh_positions', 3) > 0,
             });
             // Binance refused / timed out on many coins (rate limit, slow network): keep the last good levels and try again in
             // ~90 s (the lock stays) instead of saving a half-empty radar until the next H4 close

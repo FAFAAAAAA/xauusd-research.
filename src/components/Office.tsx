@@ -247,7 +247,7 @@ function sfx(kind: 'clap' | 'whip' | 'ding' | 'fanfare' | 'chirp') {
 }
 /** Radar (29 Nov 2026): coins close to a signal, from the Trade page radar. ALT watches the altcoins, BIG the big coins */
 let RADAR: NonNullable<OfficeData['radar']> = [];
-const radarFor = (id: string) => RADAR.filter((x) => (id === 'big' ? x.strat === 'bh' : id === 'alt' ? x.strat === 'a2' : false) && x.dist != null && x.dist <= 0.33)
+const radarFor = (id: string) => RADAR.filter((x) => (id === 'big' ? x.strat === 'bh' : id === 'alt' ? (x.strat === 'iv' || x.strat === 'sq' || x.strat === 'a2') : false) && x.dist != null && x.dist <= 0.33)
   .sort((a, b) => (a.dist ?? 9) - (b.dist ?? 9));
 const REKOR = { at: 0 };
 /** take-profit parties (29 Nov 2026): where, the profit text, and for how long */
@@ -1017,8 +1017,8 @@ export function statuses(data: OfficeData, now: number): Record<string, Status> 
   const silent = (data.binance && !bOn) || (data.mt5 && !mOn && !wk);
   const lastMsg = data.trades.map((t) => ({ t, at: Math.max(t.openedAt ?? 0, t.closedAt ?? 0) })).filter((x) => now - x.at < 3 * 60_000).sort((a, b) => b.at - a.at)[0];
   return {
-    // one character per market (owner, 29 Nov 2026): ALT = altcoin SELL (ALTS since 4 Dec 2026; older parts only for their history), BIG = the big coins (BIGB)
-    alt: one('a2|snr|mb|lst|bz|z7', bOn, data.binance, false, (t) => `${coin(t)}USDT`),
+    // one character per market (owner, 29 Nov 2026): ALT = SELL (IFVG + SQZ since 6 Dec 2026; older parts only for their history), BIG = the big coins (BIGB)
+    alt: one('iv|sq|a2|snr|mb|lst|bz|z7', bOn, data.binance, false, (t) => `${coin(t)}USDT`),
     big: one('bh|btc', bOn, data.binance, false, (t) => `${coin(t)}USDT`),
     xau: one('v2|v1', mOn, data.mt5, wk, () => 'xau'),
     nas: one('nas|ibs|n2|n1', mOn, data.mt5, wk, () => 'nas'),
@@ -3447,14 +3447,14 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
       {card && card.id !== 'akun' ? (() => {
         const p = PEOPLE.find((q) => q.id === card.id); if (!p) return null;
         const s0 = st[card.id];
-        const strat = ({ alt: 'a2|snr|mb|lst|bz|z7', big: 'bh|btc', xau: 'v2|v1', nas: 'nas|ibs|n2|n1' } as Record<string, string>)[card.id];
+        const strat = ({ alt: 'iv|sq|a2|snr|mb|lst|bz|z7', big: 'bh|btc', xau: 'v2|v1', nas: 'nas|ibs|n2|n1' } as Record<string, string>)[card.id];
         const mine = strat ? data.trades.filter((t) => strat.split('|').includes(t.strategy)) : [];
         const day0 = new Date(now); day0.setHours(0, 0, 0, 0);
         const today = mine.filter((t) => t.result !== 'open' && (t.closedAt ?? 0) >= day0.getTime()).reduce((a, t) => a + Number(t.pnl ?? 0), 0);
         const tps = mine.filter((t) => t.result === 'tp'), sls = mine.filter((t) => t.result === 'sl'), openN = mine.filter((t) => t.result === 'open').length;
         const all = mine.filter((t) => t.result !== 'open').reduce((a, t) => a + Number(t.pnl ?? 0), 0);
         const money = (n: number) => `${n < 0 ? '−' : '+'}$${Math.abs(n).toFixed(2)}`;
-        const JOB: Record<string, string> = { ojol: 'Driver ojek online', acman: 'Teknisi AC', galon: 'Tukang galon', bos: 'Owner', vet: 'Big Bos', alt: 'Trader altcoin: ALTS (Binance)', big: 'Trader koin besar: BIGB, BTC, ETH, SOL… (Binance)', xau: 'Trader emas XAU (MT5)', nas: 'Trader NASDAQ (MT5)', tg: 'Kirim sinyal ke Telegram', risk: 'Manajer risiko', akun: 'Akuntan', it: 'Teknisi: jaga bot Binance & VPS', jaga: 'Satpam', ob: 'Office boy', kurir: 'Kurir', tamu: 'Tamu' };
+        const JOB: Record<string, string> = { ojol: 'Driver ojek online', acman: 'Teknisi AC', galon: 'Tukang galon', bos: 'Owner', vet: 'Big Bos', alt: 'Trader SELL: IFVG & SQZ (Binance)', big: 'Trader koin besar: BIGB, BTC, ETH, SOL… (Binance)', xau: 'Trader emas XAU (MT5)', nas: 'Trader NASDAQ (MT5)', tg: 'Kirim sinyal ke Telegram', risk: 'Manajer risiko', akun: 'Akuntan', it: 'Teknisi: jaga bot Binance & VPS', jaga: 'Satpam', ob: 'Office boy', kurir: 'Kurir', tamu: 'Tamu' };
         return (
           <div className="office-card-bg" onClick={() => setCard(null)} data-noswipe>
             <div className="office-card" onClick={(e) => e.stopPropagation()}>
@@ -3642,7 +3642,7 @@ function tapLine(id: string, st: Status | undefined, a: Agent | undefined): stri
     if (st.tp && tag) return any1([`${tag.replace('🎉 ', '')}! Mantap bos!`, 'Barusan TP bos! Traktir ya?']);
     if (st.sl && tag) return any1(['Maaf bos, tadi kena SL…', 'SL bos. Tapi sesuai rencana kok!']);
     if (L.startsWith('POSISI')) { const m = /([+−-]\$[0-9.,]+)/.exec(tag)?.[1] ?? ''; const coins = tag.replace(/\s*[+−-]\$[0-9.,]+.*$/, ''); return m ? `${coins} floating ${m}, ${m.startsWith('+') ? 'aman bos!' : 'sabar ya bos!'}` : `Lagi pegang ${coins || 'posisi'}, pantau terus!`; }
-    const hot = radarFor(id)[0]; if (hot) { const c0 = hot.sym.replace(/USDT$/, ''); return (hot.dist ?? 1) <= 0 ? `${c0} sudah tembus, tunggu H4 tutup!` : `${c0} hampir sinyal, bos!`; }
+    const hot = radarFor(id)[0]; if (hot) { const c0 = hot.sym.replace(/USDT$/, ''); return (hot.dist ?? 1) <= 0 ? `${c0} sudah tembus, tunggu candle tutup!` : `${c0} hampir sinyal, bos!`; }
     if (L === 'LIBUR') return any1(['Pasar tutup bos, libur dulu~', 'Weekend bos, MT5 tidur']);
     if (st.mood === 'up') return any1(['Lagi on fire bos!', 'Dua TP berturut-turut!']);
     if (st.mood === 'down') return any1(['Lagi apes bos… tetap disiplin', 'Sabar, satu TP nutup dua SL']);

@@ -293,9 +293,31 @@ test('swap triple day is configurable (index CFDs charge Friday 3×) and v1 NAS 
 
 test('bot control: values are clamped, missing means "use the VPS config"', async () => {
   const { cleanBotControl, RETIRED_OFF } = await import('../src/lib/core/bot-control');
-  // BZ is retired (19 Nov 2026) and every part except ALT v2 + B_H1 since 4 Dec 2026: always sent OFF.
+  // BZ is retired (19 Nov 2026) and ALTS (a2) retired 6 Dec 2026 -> IQB (IFVG + SQZ + BIGB): retired parts always sent OFF.
   const off = { bz_enabled: false, max_bz_positions: 0, ...RETIRED_OFF };
-  const c = cleanBotControl({ set: { risk_percent: 9, max_positions: 3, max_buy_positions: 7, risk_mode: 'x', buy_enabled: 'yes', mb_enabled: true, max_mb_positions: 9, max_a2_positions: 9, bh_enabled: false, exclude: ['arbusdt', 'bad', 'ARBUSDT'], summary_hours_kst: [23, 8, 30] }, paused: 'yes' }, 5);
-  assert.deepEqual(c, { set: { risk_percent: 5, max_buy_positions: 4, max_mb_positions: 4, max_a2_positions: 6, bh_enabled: false, ...off, summary_hours_kst: [8, 23], exclude: ["ARBUSDT"] }, paused: false, resetAt: 0, closeAllAt: 0, updatedAt: 5 });
+  const c = cleanBotControl({ set: { risk_percent: 9, max_positions: 3, max_buy_positions: 7, risk_mode: 'x', buy_enabled: 'yes', mb_enabled: true, max_mb_positions: 9, max_a2_positions: 9, iv_enabled: true, max_iv_positions: 15, sq_enabled: true, max_sq_positions: 9, bh_enabled: false, gross_r_max: 20, exclude: ['arbusdt', 'bad', 'ARBUSDT'], summary_hours_kst: [23, 8, 30] }, paused: 'yes' }, 5);
+  assert.deepEqual(c, { set: { risk_percent: 5, max_buy_positions: 4, max_mb_positions: 4, iv_enabled: true, max_iv_positions: 10, sq_enabled: true, max_sq_positions: 6, bh_enabled: false, gross_r_max: 10, ...off, summary_hours_kst: [8, 23], exclude: ["ARBUSDT"] }, paused: false, resetAt: 0, closeAllAt: 0, updatedAt: 5 });
   assert.deepEqual(cleanBotControl({ riskPercent: '2.04', maxSell: null, paused: true }, 7), { set: { risk_mode: "percent", risk_percent: 2, ...off }, paused: true, resetAt: 0, closeAllAt: 0, updatedAt: 7 });
+});
+
+test('radar IQB helpers: radarBar triggers on H4 & H6 closes, sqzCandidate detects compression', async () => {
+  const { radarBar, roll24FromH6, sqzCandidate } = await import('../src/lib/server/radar');
+  const H = 3_600_000;
+  assert.equal(radarBar(Date.UTC(2026, 11, 6, 4, 5)), Date.UTC(2026, 11, 6, 4, 0));
+  assert.equal(radarBar(Date.UTC(2026, 11, 6, 6, 5)), Date.UTC(2026, 11, 6, 6, 0));
+  assert.equal(radarBar(Date.UTC(2026, 11, 6, 8, 5)), Date.UTC(2026, 11, 6, 8, 0));
+  assert.equal(radarBar(Date.UTC(2026, 11, 6, 10, 5)), Date.UTC(2026, 11, 6, 8, 0));
+  // roll24FromH6 groups 4 consecutive 6h bars
+  const h6 = Array.from({ length: 8 }, (_, i) => [i * 6 * H, 100 + i, 105 + i, 95 + i, 101 + i, 10] as [number, number, number, number, number, number]);
+  const r24 = roll24FromH6(h6);
+  assert.equal(r24.length, 2);
+  assert.deepEqual(r24[0], [0, 100, 108, 95, 104, 40]);
+  // sqzCandidate: wide bars then 10 tight bars -> ATR14/ATR60 < 0.68 -> candidate returned with 20-bar low
+  const h4 = Array.from({ length: 160 }, (_, i) => {
+    const tight = i >= 145;
+    const rng = tight ? 0.5 : 10;
+    return [i * 4 * H, 100, 100 + rng, 100 - rng, 100, 10] as [number, number, number, number, number, number];
+  });
+  const sq = sqzCandidate(h4);
+  assert.ok(sq && sq.ll20 === 90, 'sqzCandidate finds compression and exact 20-bar low');
 });

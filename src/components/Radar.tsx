@@ -9,10 +9,10 @@ import { useRadar, type RadarItemView } from './radarStore';
 
 const CandleChart = dynamic(() => import('./CandleChart'), { ssr: false });
 
-/* Radar (29 Nov 2026, Trade page under "Posisi terbuka"; ALTS + BIGB only since 4 Dec 2026): coins close to a bot signal, from /api/radar (bot rules on public
- * Binance data, levels rebuilt every H4 close, live price each minute). Tap a coin: chart with the signal's lines. Read only. */
+/* Radar (6 Dec 2026, IQB: IFVG + SQZ + BIGB): coins close to a bot signal, from /api/radar (bot rules on public
+ * Binance data, levels rebuilt every H4/H6 close, live price each minute). Tap a coin: chart with the signal's lines. Read only. */
 type Item = RadarItemView;
-const NAME = { a2: 'ALTS', bh: 'BIGB' } as const;
+const NAME = { iv: 'IFVG', sq: 'SQZ', bh: 'BIGB', a2: 'ALTS' } as const;
 const TFS = [['15m', 'M15'], ['1h', 'H1'], ['4h', 'H4'], ['8h', 'H8'], ['1d', 'D1']] as const;
 type Iv = (typeof TFS)[number][0];
 const toCandle = (k: any[]) => ({ time: Number(k[0]), open: Number(k[1]), high: Number(k[2]), low: Number(k[3]), close: Number(k[4]), volume: k[5] != null ? Number(k[5]) : null } as Candle);
@@ -40,7 +40,7 @@ function Gauge({ it }: { it: Item }) {
 }
 
 function RadarChart({ it, tz }: { it: Item; tz: string }) {
-  const [iv, setIv] = useState<Iv>(it.strat === 'bh' ? '1h' : '4h');
+  const [iv, setIv] = useState<Iv>(it.strat === 'bh' ? '1h' : it.strat === 'iv' ? '1d' : '4h');
   const [data, setData] = useState<{ iv: Iv; candles: Candle[] } | null>(null);
   const [err, setErr] = useState(false);
   // the chart is built after the sheet has slid up (building it during the slide made the animation stutter on iPhone)
@@ -59,7 +59,7 @@ function RadarChart({ it, tz }: { it: Item; tz: string }) {
   // lines only, no words: the price label on the right axis carries the colour (grey = level / entry, red = SL, green = TP)
   const levels = useMemo<ChartLevel[]>(() => {
     const L: ChartLevel[] = [];
-    if (it.strat === 'a2') L.push({ price: it.level, title: '', color: '#5f6873', width: 1 });
+    if (it.strat === 'iv' || it.strat === 'sq' || it.strat === 'a2') L.push({ price: it.level, title: '', color: '#5f6873', width: 1 });
     if (it.strat === 'bh') { L.push({ price: it.level, title: '', color: '#87909c', dashed: true, width: 1 }); L.push({ price: it.trigger, title: '', color: '#5f6873', width: 1 }); }
     L.push({ price: it.sl, title: '', color: '#cf6674', width: 1 }, { price: it.tp, title: '', color: '#389b78', width: 1 });
     return L;
