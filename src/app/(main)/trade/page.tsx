@@ -385,7 +385,7 @@ export default function TradePage() {
         </> : <p className="empty-inline">Belum ada trade.</p>}
         {btcOpen ? <Sheet title="Bitcoin" onClose={() => setBtcOpen(false)}><BtcChart tz={tz} /></Sheet> : null}
         {fxOpen ? <Sheet title={NAME_INST[fxOpen]} onClose={() => setFxOpen(null)}><div className="dt-sheet"><Mt5Chart inst={fxOpen} tz={tz} /></div></Sheet> : null}
-        {info ? <Sheet title={`Strategi ${NAME[info] ?? info}`} onClose={() => setInfo(null)}><StrategyInfo k={info} live={j.stats[info] ? { win: j.stats[info].winRate, closed: j.stats[info].closed } : undefined} /></Sheet> : null}
+        {info ? <Sheet title={`Strategi ${NAME[info] ?? info}`} onClose={() => setInfo(null)}><StrategyInfo k={info} live={j.stats[info] ? { win: j.stats[info].winRate, closed: j.stats[info].closed, pnl: j.stats[info].pnl, open: j.stats[info].open } : undefined} /></Sheet> : null}
         {detail ? (
           <Sheet title={coinOf(detail) || (NAME[detail.strategy] ?? detail.strategy)} onClose={() => setDetail(null)}>
             <div className="stack dt-sheet">
