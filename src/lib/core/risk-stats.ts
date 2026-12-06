@@ -11,10 +11,10 @@ export interface RiskStats {
   worstYearR: number; worst12mR: number; maxOpen: number; medianSl: number; p25Sl: number; p75Sl: number;
 }
 export const RISK_STATS: Record<'v1' | 'v2' | 'v3' | 'v1v2' | 'v1v2v3' | 'nas' | 'btc' | 'alt' | 'snr' | 'bz' | 'p2', RiskStats> = {
-  // ALTS + BIGB 12h (bot 2026.12.05.1, profile alt2_bh1, ALTS SL 1.0 ATR): same risk per trade on both parts, max 6 ALTS + 6 BIGB, at most 10 open,
-  // 155 Binance coins M30, Jan 2021 - Oct 2026, fee 0.12% + slippage + real funding (scalping_lab/alt_sell_lab/live_numbers_a10.py, 5 Dec 2026).
+  // IQBA = IFVG + SQZ + BIGB + ALTS (bot 2026.12.06.2, equal risk per trade, max 3 per strategy, max 10 open),
+  // 155 Binance coins M30, Jan 2021 - Oct 2026, fee + slippage + real funding (6 Dec 2026).
   // medianSl / p25Sl / p75Sl = SL in % of price.
-  "p2": {"trades": 2112, "years": 5.8, "perMonth": 30.18, "winRate": 0.4763, "avgR": 0.222, "perMonthR": 6.701, "maxDdR": 38.3, "maxLossStreak": 17, "worstMonthR": -20.2, "bestMonthR": 38.9, "negMonthsPct": 0.27, "worstYearR": 32.9, "worst12mR": 40.9, "maxOpen": 10, "medianSl": 2.6, "p25Sl": 1.92, "p75Sl": 3.46},
+  "p2": {"trades": 1936, "years": 5.8, "perMonth": 27.66, "winRate": 0.4721, "avgR": 0.225, "perMonthR": 6.223, "maxDdR": 24.4, "maxLossStreak": 19, "worstMonthR": -12.3, "bestMonthR": 39.2, "negMonthsPct": 0.24, "worstYearR": 24.4, "worst12mR": 39.5, "maxOpen": 10, "medianSl": 3.4, "p25Sl": 2.2, "p75Sl": 5.1},
   // BZ (Binance Futures, Bollinger squeeze SELL on EVERY liquid coin, bot part 'bz'): research portfolio max 2 open BZ positions, 1 per coin,
   // ~440 coins with 30-day volume >= $20M, 1h Binance data Jul 2020 – Nov 2026, fee+slippage 0.12%. Simultaneous signals in RANDOM order
   // (25 runs; this is the run with the median total). medianSl / p25Sl / p75Sl = SL in % of price. Generated 15 Nov 2026.
@@ -166,7 +166,7 @@ export const RISK_STATS: Record<'v1' | 'v2' | 'v3' | 'v1v2' | 'v1v2v3' | 'nas' |
     "p75Sl": 11.73
   }
 };
-export const RISK_LABEL: Record<keyof typeof RISK_STATS, string> = { v1: 'v1 Level', v2: 'v1 XAU', v3: 'v3 BOS', v1v2: 'v1 + v2 bersamaan', v1v2v3: 'v1 + v2 + v3 bersamaan', nas: 'v1 NAS', btc: 'BIG', alt: 'v2 ALT (lama)', snr: 'ALT', bz: 'BZ', p2: 'ALTS + BIGB' };
+export const RISK_LABEL: Record<keyof typeof RISK_STATS, string> = { v1: 'v1 Level', v2: 'v1 XAU', v3: 'v3 BOS', v1v2: 'v1 + v2 bersamaan', v1v2v3: 'v1 + v2 + v3 bersamaan', nas: 'v1 NAS', btc: 'BIG', alt: 'v2 ALT (lama)', snr: 'ALT', bz: 'BZ', p2: 'IFVG + SQZ + BIGB + ALTS' };
 /** Instrument facts per entry: USD per 1.00 price move per 1 lot, the broker's minimum lot (Exness) and the backtest period. */
 export const RISK_META: Record<keyof typeof RISK_STATS, { contract: number; minLot: number; period: string; unit: string; dp?: number; broker?: string; noLot?: boolean }> = {
   v1: { contract: 100, minLot: 0.01, period: '2004–2026', unit: '$' }, v2: { contract: 100, minLot: 0.01, period: '2004–2026', unit: '$' },

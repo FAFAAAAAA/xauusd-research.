@@ -10,20 +10,33 @@ import { altLiquid } from './alt2';
  * Backtest research (scalping_lab/alt_sell_lab): 155 coins Jan 2021 - Oct 2026, fee + slippage + funding, portfolio PF 1.45.
  * The website engine replays one coin at a time (no portfolio caps), so results here are per coin.
  */
-const H1 = 3_600_000, H4 = 4 * H1, DAY = 86_400_000;
+const H1 = 3_600_000, H4 = 4 * H1, H6 = 6 * H1, DAY = 86_400_000;
 const PV = 5, KEEP = 10, WIN = 600;
 const A2_BODY = 1.5, A2_SLK = 1.0, A2_SL_MIN = 0.01, A2_SL_MAX = 0.15, A2_HOURS = 504, BTC_DROP = 0.04;
 const BH_TRIG = 0.022, BH_SLK = 1.8, BH_SL_MIN = 0.005, BH_SL_MAX = 0.1, BH_HOURS = 12;
+const IV_FVG_ATR = 0.25, IV_AGE = 8, IV_BODY = 0.8, IV_SL_PAD = 0.25, IV_SL_MIN = 0.01, IV_SL_MAX = 0.12, IV_HOURS = 240;
+const SQ_RATIO = 0.68, SQ_LL = 20, SQ_BODY = 1.2, SQ_SLK = 1.5, SQ_SL_MIN = 0.01, SQ_SL_MAX = 0.12, SQ_HOURS = 96;
 
-/** Wilder ATR at the last candle, first TR = high - low (same as the bot's wilder()) */
-function wilderLast(k: readonly Candle[], n: number): number {
+/** Wilder ATR series, first TR = high - low (same as the bot's wilder()) */
+function wilderSeries(k: readonly Candle[], n: number): number[] {
+  const out: number[] = [];
   let a = -1;
   for (let i = 0; i < k.length; i++) {
     const pc = i ? k[i - 1].close : k[0].close;
     const tr = Math.max(k[i].high - k[i].low, Math.abs(k[i].high - pc), Math.abs(k[i].low - pc));
     a = a < 0 ? tr : a + (tr - a) / n;
+    out.push(a);
   }
-  return a;
+  return out;
+}
+function wilderLast(k: readonly Candle[], n: number): number {
+  const s = wilderSeries(k, n);
+  return s.length ? s[s.length - 1] : -1;
+}
+function emaSeries(v: readonly number[], n: number): number[] {
+  const a = 2 / (n + 1), out = [v[0]];
+  for (let i = 1; i < v.length; i++) out.push(a * v[i] + (1 - a) * out[i - 1]);
+  return out;
 }
 const isBtc = (s: string) => /^BTCUSDT?$/i.test(s);
 const barsOf = (ctx: StrategyContext, hours: number) => Math.max(1, Math.round((hours * H1) / TIMEFRAME_MS[ctx.timeframe]));
@@ -124,5 +137,115 @@ export const bigbAdapter: StrategyAdapter = {
       details: { side: 'long', stop_loss: sl, slot: `bigb:1@${bar.time}`, component: 'bigb', btc_2h: Number((r2 * 100).toFixed(2)), max_bars: barsOf(ctx, BH_HOURS) },
     }];
     return out;
+  },
+};
+
+interface StI { lastH6?: number }
+export const IFVG_KEY = 'metode_ifvg';
+export const ifvgAdapter: StrategyAdapter = {
+  key: IFVG_KEY,
+  name: 'IFVG',
+  configured: true,
+  testOnly: false,
+  warmupCandles: 30,
+  requiredTimeframes: ['H1'],
+  htfWindow: { H1: 2400 },
+  evaluate(ctx) {
+    const bar = ctx.candles[ctx.candles.length - 1];
+    const h1 = ctx.htf?.H1;
+    if (!bar || !h1 || h1.length < 1680 || ctx.now % H6 !== 0) return [];
+    const last = h1[h1.length - 1];
+    if (last.time + H1 !== ctx.now) return [];
+    const st = ctx.state as StI;
+    if (st.lastH6 === ctx.now) return [];
+    st.lastH6 = ctx.now;
+    if (ctx.params.altAll !== true && !altLiquid(String(ctx.symbol ?? ''), Math.floor(ctx.now / DAY) - 1)) return [];
+    const buckets = new Map<number, Candle>();
+    for (const c of h1) {
+      const k = Math.floor((ctx.now - c.time - 1) / DAY);
+      const b = buckets.get(k);
+      if (!b) buckets.set(k, { time: c.time, open: c.open, high: c.high, low: c.low, close: c.close });
+      else { b.high = Math.max(b.high, c.high); b.low = Math.min(b.low, c.low); b.close = c.close; }
+    }
+    const d24 = [...buckets.entries()].sort((a, b) => b[0] - a[0]).map((x) => x[1]);
+    const n = d24.length;
+    if (n < 70) return [];
+    const atr = wilderSeries(d24, 14);
+    const e50 = emaSeries(d24.map((r) => r.close), 50);
+    let fvgs: Array<[number, number, number, number]> = [];
+    let hit: { sl: number; lo: number; sc: number } | null = null;
+    for (let k = 20; k < n; k++) {
+      const ak = atr[k];
+      if (ak > 0) {
+        if (d24[k].low > d24[k - 2].high && d24[k].low - d24[k - 2].high >= IV_FVG_ATR * ak) fvgs.push([1, d24[k - 2].high, d24[k].low, k]);
+        else if (d24[k].high < d24[k - 2].low && d24[k - 2].low - d24[k].high >= IV_FVG_ATR * ak) fvgs.push([-1, d24[k].high, d24[k - 2].low, k]);
+      }
+      if (fvgs.length) fvgs = fvgs.filter((z) => k - z[3] <= IV_AGE);
+      if (!fvgs.length || d24[k].close <= 0 || k < 52) continue;
+      const ck = d24[k].close, ok = d24[k].open;
+      const rem: Array<[number, number, number, number]> = [];
+      let fired = false;
+      for (const z of fvgs) {
+        if (k === z[3]) { rem.push(z); continue; }
+        if (z[0] === 1 && ck < z[1]) {
+          if (!fired) {
+            fired = true;
+            if (k === n - 1 && ak > 0 && ck < e50[k] && ok - ck >= IV_BODY * ak) {
+              const sd = Math.max(z[2] - ck + IV_SL_PAD * ak, 1.0 * ak);
+              if (sd / ck >= IV_SL_MIN && sd / ck <= IV_SL_MAX) hit = { sl: ck + sd, lo: z[1], sc: (ok - ck) / ak };
+            }
+          }
+        } else if (z[0] === -1 && ck > z[2]) { /* inverted bear FVG */ }
+        else rem.push(z);
+      }
+      fvgs = rem;
+    }
+    if (!hit) return [];
+    return [{
+      type: 'SETUP_CONFIRMED', candleTime: bar.time, price: bar.close, zone: null,
+      confirmations: { trend: 'Turun (24j < EMA50)' },
+      status: `SELL IFVG: FVG 24j ${hit.lo} jebol dengan body ${hit.sc.toFixed(1)} × ATR`,
+      details: { side: 'short', stop_loss: hit.sl, slot: `ifvg:-1@${bar.time}`, component: 'ifvg', level: hit.lo, body_atr: Number(hit.sc.toFixed(2)), max_bars: barsOf(ctx, IV_HOURS) },
+    }];
+  },
+};
+
+interface StQ { lastH4?: number }
+export const SQZ_KEY = 'metode_sqz';
+export const sqzAdapter: StrategyAdapter = {
+  key: SQZ_KEY,
+  name: 'SQZ',
+  configured: true,
+  testOnly: false,
+  warmupCandles: 30,
+  requiredTimeframes: ['H4'],
+  htfWindow: { H4: 240 },
+  evaluate(ctx) {
+    const bar = ctx.candles[ctx.candles.length - 1];
+    const h4 = ctx.htf?.H4;
+    if (!bar || !h4 || h4.length < 150) return [];
+    const last = h4[h4.length - 1];
+    if (last.time + H4 !== ctx.now) return [];
+    const st = ctx.state as StQ;
+    if (st.lastH4 === last.time) return [];
+    st.lastH4 = last.time;
+    if (ctx.params.altAll !== true && !altLiquid(String(ctx.symbol ?? ''), Math.floor(ctx.now / DAY) - 1)) return [];
+    const a14 = wilderSeries(h4, 14), a60 = wilderSeries(h4, 60);
+    const k = h4.length - 1, ak = a14[k], ok = last.open, ck = last.close;
+    if (!(ak > 0 && ck > 0)) return [];
+    const sq1 = a60[k - 1] > 0 && a14[k - 1] / a60[k - 1] < SQ_RATIO;
+    const sq2 = a60[k - 2] > 0 && a14[k - 2] / a60[k - 2] < SQ_RATIO;
+    if (!(sq1 || sq2)) return [];
+    let ll20 = Infinity;
+    for (let j = k - SQ_LL; j < k; j++) if (h4[j].low < ll20) ll20 = h4[j].low;
+    if (!(ck < ll20 && ok - ck >= SQ_BODY * ak)) return [];
+    const sd = SQ_SLK * ak;
+    if (!(sd / ck >= SQ_SL_MIN && sd / ck <= SQ_SL_MAX)) return [];
+    return [{
+      type: 'SETUP_CONFIRMED', candleTime: bar.time, price: bar.close, zone: null,
+      confirmations: { trend: 'Kompresi H4 (ATR14/ATR60 < 0,68)' },
+      status: `SELL SQZ: kompresi H4 jebol low 20 (${ll20}) body ${((ok - ck) / ak).toFixed(1)} × ATR`,
+      details: { side: 'short', stop_loss: ck + sd, slot: `sqz:-1@${bar.time}`, component: 'sqz', level: ll20, body_atr: Number(((ok - ck) / ak).toFixed(2)), max_bars: barsOf(ctx, SQ_HOURS) },
+    }];
   },
 };

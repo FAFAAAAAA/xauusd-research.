@@ -8,9 +8,9 @@ export type Market = 'forex' | 'crypto';
 export const MARKETS: ReadonlyArray<readonly [Market, string]> = [['crypto', 'Crypto'], ['forex', 'Forex']];
 
 /** adapter key → market */
-const ADAPTER: Record<string, Market> = { metode_crypto_donchian: 'crypto', metode_alt_volbreak: 'crypto', metode_alt_breakdown: 'crypto', metode_snr_sell: 'crypto', metode_bz: 'crypto', metode_alts: 'crypto', metode_bigb: 'crypto' };
+const ADAPTER: Record<string, Market> = { metode_crypto_donchian: 'crypto', metode_alt_volbreak: 'crypto', metode_alt_breakdown: 'crypto', metode_snr_sell: 'crypto', metode_bz: 'crypto', metode_ifvg: 'crypto', metode_sqz: 'crypto', metode_alts: 'crypto', metode_bigb: 'crypto' };
 /** strategy label of a backtest session ("metode <version>") → market */
-const VERSION: Record<string, Market> = { 'metode crypto-donchian-v1': 'crypto', 'metode alt-volbreak-v1': 'crypto', 'metode alt-breakdown-v1': 'crypto', 'metode snr-sell-v1': 'crypto', 'metode bz-v1': 'crypto', 'metode alts-v1': 'crypto', 'metode bigb-v1': 'crypto' };
+const VERSION: Record<string, Market> = { 'metode crypto-donchian-v1': 'crypto', 'metode alt-volbreak-v1': 'crypto', 'metode alt-breakdown-v1': 'crypto', 'metode snr-sell-v1': 'crypto', 'metode bz-v1': 'crypto', 'metode ifvg-v1': 'crypto', 'metode sqz-v1': 'crypto', 'metode alts-v1': 'crypto', 'metode bigb-v1': 'crypto' };
 /** journal / risk-calculator keys per market (in display order) */
 export const JOURNAL_KEYS: Record<Market, string[]> = { forex: ['v2', 'v1', 'nas', 'ibs', 'n2', 'n1'], crypto: ['iv', 'sq', 'bh', 'a2', 'v2s', 'v2b', 'snr', 'btc', 'mb', 'lst', 'z7', 'bz'] };
 /** strategies the bot no longer runs (owner, 29 Nov 2026: the Trade page shows only what is in use; old trades stay in the journal) */

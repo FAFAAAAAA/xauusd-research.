@@ -9,7 +9,7 @@ import { useRadar, type RadarItemView } from './radarStore';
 
 const CandleChart = dynamic(() => import('./CandleChart'), { ssr: false });
 
-/* Radar (6 Dec 2026, IQB: IFVG + SQZ + BIGB): coins close to a bot signal, from /api/radar (bot rules on public
+/* Radar (6 Dec 2026, IFVG + SQZ + BIGB + ALTS): coins close to a bot signal, from /api/radar (bot rules on public
  * Binance data, levels rebuilt every H4/H6 close, live price each minute). Tap a coin: chart with the signal's lines. Read only. */
 type Item = RadarItemView;
 const NAME = { iv: 'IFVG', sq: 'SQZ', bh: 'BIGB', a2: 'ALTS' } as const;

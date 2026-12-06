@@ -332,10 +332,23 @@ export default function TradePage() {
           {JOURNAL_KEYS[market].filter((k) => !RETIRED.has(k) || (j.stats[k]?.open ?? 0) > 0).map((k) => {   /* retired parts only while they still hold a position */
             const s = j.stats[k] ?? { closed: 0, open: 0, wins: 0, losses: 0, winRate: null, pnl: 0, avgR: null };
             const win = s.winRate == null ? null : s.winRate * 100, bt = BT[k] ? BT[k].win * 100 : null;
-            const tap = STRATEGY_INFO[k] ? { role: 'button', tabIndex: 0, onClick: () => setInfo(k), onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter') setInfo(k); } } : {};
+            const si = STRATEGY_INFO[k];
+            const tap = si ? { role: 'button', tabIndex: 0, onClick: () => setInfo(k), onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter') setInfo(k); } } : {};
             return (
-              <div key={k} className={`perf-card${STRATEGY_INFO[k] ? ' tap' : ''}`} {...tap}>
-                <div className="perf-head"><span className="perf-name">{NAME[k] ?? k}{STRATEGY_INFO[k] ? <span className="perf-more" aria-label="Info strategi"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="9.5" /><path d="M12 11v6" /><circle cx="12" cy="7.6" r=".6" fill="currentColor" /></svg></span> : null}</span><span className={`perf-pnl ${tone(s.pnl)}`}>{money(s.pnl)}</span></div>
+              <div key={k} className={`perf-card${si ? ' tap' : ''}`} {...tap}>
+                <div className="perf-head">
+                  <span className="perf-title">
+                    <span className="perf-name">{NAME[k] ?? k}</span>
+                    {si ? <span className={`perf-side ${si.side === 'BOTH' ? 'm' : si.side === 'BUY' ? 'b' : 's'}`}>{si.side === 'BOTH' ? 'BUY · SELL' : si.side === 'BUY' ? '↗ BUY' : '↘ SELL'}</span> : null}
+                  </span>
+                  <span className={`perf-pnl ${tone(s.pnl)}`}>{money(s.pnl)}</span>
+                </div>
+                {si ? (
+                  <div className="perf-entry">
+                    <span className="perf-tf">{si.tf}</span>
+                    <span className="perf-when">{si.entry}</span>
+                  </div>
+                ) : null}
                 <div className="perf-bar" aria-label={`Win ${win == null ? '—' : win.toFixed(0) + '%'}, backtest ${bt == null ? '—' : bt.toFixed(0) + '%'}`}>
                   <span className="fill" style={{ width: `${Math.min(100, win ?? 0)}%` }} />
                   {bt != null ? <span className="mark" style={{ left: `${bt}%` }} /> : null}

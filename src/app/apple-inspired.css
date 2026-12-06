@@ -433,8 +433,16 @@ body::before { display: none; }
 /* Trade: performance per method as cards */
 .perf-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
 .perf-card { display: flex; flex-direction: column; gap: 14px; padding: 18px; border-radius: var(--r); border: 1px solid var(--line); background: var(--surface); }
-.perf-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.perf-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.perf-title { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .perf-name { font-size: 16px; font-weight: 650; letter-spacing: -.02em; }
+.perf-side { display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; padding: 3px 8px; border-radius: 99px; line-height: 1; white-space: nowrap; }
+.perf-side.b { background: var(--up-tint); color: var(--up); }
+.perf-side.s { background: var(--down-tint); color: var(--down); }
+.perf-side.m { background: var(--sunk); color: var(--ink); }
+.perf-entry { display: flex; align-items: flex-start; gap: 8px; padding: 9px 11px; border-radius: 10px; background: var(--sunk); }
+.perf-tf { flex: none; font-size: 10.5px; font-weight: 700; letter-spacing: .03em; font-variant-numeric: tabular-nums; padding: 2px 6px; border-radius: 6px; background: var(--surface); border: 1px solid var(--line); color: var(--ink); line-height: 1.3; margin-top: 1px; }
+.perf-when { font-size: 12.5px; line-height: 1.4; color: var(--mute); }
 .perf-pnl { font-size: 20px; font-weight: 700; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
 .perf-bar { position: relative; height: 8px; border-radius: 999px; background: var(--sunk); }
 .perf-bar .fill { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--ink); opacity: .8; }
@@ -1247,6 +1255,10 @@ input.bx-slider { background: linear-gradient(90deg, #22c26e 0%, #22c26e 22%, #f
 .si-tags > span { font-size: 12px; font-weight: 700; padding: 5px 10px; border-radius: 99px; background: var(--fill, rgba(120,120,128,.12)); }
 .si-side.s { background: var(--down-tint) !important; color: var(--down); }
 .si-side.b { background: var(--up-tint) !important; color: var(--up); }
+.si-side.m { background: var(--sunk) !important; color: var(--ink); }
+.si-entry { padding: 12px 14px; border-radius: var(--r); background: var(--sunk); display: flex; flex-direction: column; gap: 3px; }
+.si-entry small { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--mute); }
+.si-entry p { margin: 0; font-size: 14px; line-height: 1.4; font-weight: 500; color: var(--ink); }
 .si-card { border: 1px solid var(--line); background: var(--surface); border-radius: var(--r); padding: 14px 16px; }
 .si-h { font-size: 13px; font-weight: 800; margin: 0 0 10px; display: flex; justify-content: space-between; gap: 8px; }
 .si-h span { font-weight: 500; color: var(--mute); font-size: 12px; }

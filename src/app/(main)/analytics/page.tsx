@@ -452,9 +452,9 @@ type PairStatus = { id: string; symbol: string; label: string; years: number[]; 
 // Website cleaned up (owner's choice, 7 Nov 2026): only the best gold strategy is offered and shown, named "v1 XAU"
 // (= metode volbreak-v5, internal key v2). All other strategies stay in the code and their results stay in the
 // database, they are only hidden (other pairs get their own best strategy later).
-const STRAT_ORDER = ['metode_volbreak', 'metode_level', 'metode_nas_donchian', 'metode_alts', 'metode_bigb'];
-// crypto (5 Dec 2026): only the bot's parts ALTS + BIGB; older crypto strategies stay in the code and the database, hidden
-const VISIBLE_STRATEGIES = new Set(['metode volbreak-v5', 'metode level-v3', 'metode nas-donchian-v1', 'metode alts-v1', 'metode bigb-v1']);
+const STRAT_ORDER = ['metode_volbreak', 'metode_level', 'metode_nas_donchian', 'metode_ifvg', 'metode_sqz', 'metode_bigb', 'metode_alts'];
+// crypto (6 Dec 2026): active 4 bot strategies IFVG + SQZ + BIGB + ALTS; older crypto strategies stay hidden
+const VISIBLE_STRATEGIES = new Set(['metode volbreak-v5', 'metode level-v3', 'metode nas-donchian-v1', 'metode ifvg-v1', 'metode sqz-v1', 'metode bigb-v1', 'metode alts-v1']);
 // FX2 = the combined forex plan: v1 Level + v1 NAS, one result per year. v1 XAU removed by the owner (20 Nov 2026):
 // it often entered together with v1 Level; FX2 2018-26: +23.6R/yr, DD 16.8R, no losing year.
 const PLAN_KEY = 'FX2';

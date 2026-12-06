@@ -1,6 +1,6 @@
 /**
  * Radar: coins that are CLOSE to a bot signal, read from Binance public market data with the bot's own rules
- * (public/bot/snr_bot.py 2026.12.06.1: IQB = IFVG + SQZ + BIGB). Nothing is traded here.
+ * (public/bot/snr_bot.py 2026.12.06.2: IFVG + SQZ + BIGB + ALTS). Nothing is traded here.
  *
  *  IFVG SELL : liquid USDT coins (30 d avg >= $20 jt), rolling 24h candles aligned to the next H6 close (00/06/12/18 UTC),
  *              active Bullish FVG (gap >= 0.25 ATR14, age <= 8 bars), price below EMA50. Fires when the next rolling 24h candle

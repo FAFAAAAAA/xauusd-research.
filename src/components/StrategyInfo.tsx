@@ -4,7 +4,7 @@ import { RISK_STATS } from '@/lib/core/risk-stats';
 /* Strategy sheet on the Trade page: the bot rules of one strategy and its research backtest (Binance Futures, RR 1:2, fee + slippage 0.12%).
  * Numbers come from the research of 9–15 Nov 2026 (1h Binance data Jul 2020 – Nov 2026). Not a promise: live results will differ. */
 interface Info {
-  name: string; side: 'SELL' | 'BUY'; coins: string; rules: string[];
+  name: string; side: 'SELL' | 'BUY' | 'BOTH'; tf: string; entry: string; coins: string; rules: string[];
   facts: Array<[string, string]>; years?: Array<[string, number]>; note: string; rr?: string;
 }
 const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -13,7 +13,7 @@ export const STRATEGY_INFO: Record<string, Info> = {
   // 6 Dec 2026: IQBA = IFVG + SQZ + BIGB + ALTS (bot 2026.12.06.2, equal risk per trade, default max 3 each, max 10 open),
   // 155 coins M30 Jan 2021 - Oct 2026, fee + slippage + real funding.
   iv: {
-    name: 'IFVG', side: 'SELL', coins: 'Semua koin USDT likuid',
+    name: 'IFVG', side: 'SELL', tf: 'H6', entry: 'FVG naik 24j jebol ke bawah di bawah EMA50 (body merah ≥ 0,8 ATR)', coins: 'Semua koin USDT likuid',
     rules: ['Volume 30 hari rata-rata ≥ $20 jt · dicek tiap tutup H6 (00/06/12/18 UTC) memakai candle 24 jam bergulir',
       'Ada Bullish Fair Value Gap (low[k] > high[k−2], lebar ≥ 0,25 × ATR14) usia ≤ 8 hari',
       'Candle 24 jam bergulir menutup di bawah batas bawah FVG (inversi FVG) dengan body merah ≥ 0,8 × ATR14',
@@ -25,7 +25,7 @@ export const STRATEGY_INFO: Record<string, Info> = {
     note: 'Inversi FVG harian bergulir tiap 6 jam: hijau di 6 dari 6 tahun dan paling tahan biaya (stress test 2×). 2026 s/d Okt.',
   },
   sq: {
-    name: 'SQZ', side: 'SELL', coins: 'Semua koin USDT likuid',
+    name: 'SQZ', side: 'SELL', tf: 'H4', entry: 'Volatilitas H4 menyempit lalu close jebol low 20 candle (body ≥ 1,2 ATR)', coins: 'Semua koin USDT likuid',
     rules: ['Volume 30 hari rata-rata ≥ $20 jt · dicek tiap tutup H4 (00/04/08/12/16/20 UTC)',
       'Kompresi volatilitas H4: rasio ATR14 / ATR60 < 0,68 pada 1–2 candle H4 sebelumnya',
       'Candle H4 tutup menembus low 20 candle sebelumnya dengan body merah ≥ 1,2 × ATR14',
@@ -36,7 +36,7 @@ export const STRATEGY_INFO: Record<string, Info> = {
     note: 'Pecah kompresi ke bawah: hijau di 6 dari 6 tahun dengan drawdown terdangkal di antara 4 strategi. 2026 s/d Okt.',
   },
   bh: {
-    name: 'BIGB', side: 'BUY', coins: 'BTC ETH SOL (maks 6: +BNB XRP DOGE)',
+    name: 'BIGB', side: 'BUY', tf: 'H1', entry: 'BTC naik ≥ 2,2% dalam 2 jam saat tren naik → beli BTC, ETH, SOL', coins: 'BTC ETH SOL (maks 6: +BNB XRP DOGE)',
     rules: ['BTC naik ≥ 2,2% dalam 2 jam (candle H1 pertama yang melewati 2,2%)', 'BTC sedang naik: close D1 di atas EMA50 D1 dan close H1 di atas EMA200 H1',
       'BUY koin besar berurutan: BTC, ETH, SOL, BNB, XRP, DOGE', 'SL close − 1,8 × ATR H1 (jarak 0,5% sampai 10%) · TP 2 × risiko', 'Tutup paksa setelah 12 jam bila TP/SL belum kena', 'Default maks 3 posisi (BTC, ETH, SOL; bisa diatur 0–6 di website)'],
     facts: [['Win', '51%'], ['Trade/bulan', '±7,9'], ['Rata-rata', '+0,20R'], ['Per tahun', '±+19R'], ['Turun terdalam', '18R'], ['Profit factor', '1,52']],
@@ -44,7 +44,7 @@ export const STRATEGY_INFO: Record<string, Info> = {
     note: 'Sisi BUY penyeimbang: untung besar di tahun bull (2021, 2023, 2024, 2026), sementara IFVG, SQZ & ALTS menutup saat 2022 & 2025. 2026 s/d Okt.',
   },
   a2: {
-    name: 'ALTS', side: 'SELL', coins: 'Semua altcoin likuid (kecuali BTC)',
+    name: 'ALTS', side: 'SELL', tf: 'H4', entry: 'Support pivot H4 jebol di tren turun (body ≥ 1,5 ATR, BTC tidak anjlok)', coins: 'Semua altcoin likuid (kecuali BTC)',
     rules: ['Koin sedang turun: close D1 di bawah EMA50 D1, dan EMA100 di bawah EMA400 (H4)', 'Volume 30 hari rata-rata ≥ $20 jt',
       'Candle H4 tutup menembus support pivot 5-bar (10 terakhir, dipakai sekali) dengan body merah ≥ 1,5 × ATR H4',
       'Dilewati bila BTC sudah turun > 4% dalam 24 jam', 'SL close + 1,0 × ATR H4 (jarak 1% sampai 15%) · TP 2 × risiko · tutup paksa 21 hari',
@@ -54,7 +54,7 @@ export const STRATEGY_INFO: Record<string, Info> = {
     note: 'Penyumbang frekuensi terbesar di sisi SELL: mengangkat total portofolio ke ~28 trade/bln dan 76% bulan hijau bersama IFVG, SQZ & BIGB. 2026 s/d Okt.',
   },
   v2: {
-    name: 'v1 XAU', side: 'BUY', coins: 'Emas (XAUUSD) · BUY & SELL',
+    name: 'v1 XAU', side: 'BOTH', tf: 'M15', entry: 'Close M15 tembus open hari ± 0,5 range kemarin searah tren H4 & D1', coins: 'Emas (XAUUSD) · BUY & SELL',
     rules: ['Level harian: open hari ini ± 0,5 × range kemarin (Senin pakai range Jumat)', 'Close M15 menembus level, badan candle ≥ 0,5 × ATR M15',
       'Tren H4 & D1 searah (H4 close > EMA50 > EMA200 dan D1 close > EMA50; SELL kebalikannya + EMA50 D1 < EMA200)', 'Maks 1 entry per arah per blok 4 jam, sinyal ke-2 searah di hari yang sama dilewati',
       'SL level ∓ 0,35 × ATR D1 · TP 2 × risiko · SL digeser ke entry setelah +1R (BEP)'],
@@ -62,7 +62,7 @@ export const STRATEGY_INFO: Record<string, Info> = {
     note: 'Biaya Exness Raw Spread + swap, 2004–2026. Paling stabil di semua periode dan saat emas turun.',
   },
   v1: {
-    name: 'v1 Level', side: 'BUY', coins: 'Emas (XAUUSD) · BUY saja',
+    name: 'v1 Level', side: 'BUY', tf: 'H1', entry: 'Close H1 tembus swing high yang sudah disentuh 2–3× searah tren', coins: 'Emas (XAUUSD) · BUY saja',
     rules: ['Swing high/low H1 (3 candle kiri-kanan) maksimal 119 candle lalu', 'Level sudah disentuh 2–3× (dalam 0,25 × ATR H1) dan belum pernah ditembus close',
       'Close H1 pertama menembus level, badan candle ≥ 1 × ATR H1', 'Tren H4 & D1 searah (sama dengan v1 XAU)', 'Sinyal ke-2 searah di hari yang sama dilewati',
       'SL level ∓ 1,5 × ATR H1 · TP 2 × risiko · tanpa BEP'],
@@ -70,7 +70,7 @@ export const STRATEGY_INFO: Record<string, Info> = {
     note: 'BUY saja sejak EA v1.06 (SELL dimatikan: rugi). Biaya Exness + swap, 2018–Okt 2026. Bersama v1 XAU + v1 NAS turun terdalam gabungan lebih kecil.',
   },
   nas: {
-    name: 'v1 NAS', side: 'BUY', coins: 'Nasdaq (US100) · BUY & SELL',
+    name: 'v1 NAS', side: 'BOTH', tf: 'H1', entry: 'Breakout lanjutan 20 candle H1 pada jam bursa New York (10–16 NY)', coins: 'Nasdaq (US100) · BUY & SELL',
     rules: ['Close H1 menembus high / low 20 candle H1 sebelumnya', 'Breakout lanjutan: breakout searah sebelumnya ≤ 2 candle H1', 'Tren H4 & D1 searah (aturan 1)',
       'Entry hanya 10:00–16:00 waktu New York', 'SL close ∓ 0,2 × ATR D1 · TP 2 × risiko · tanpa BEP'],
     facts: [['Win', '43%'], ['Trade/bulan', '±6'], ['Rata-rata', '+0,21R'], ['Per tahun', '±+15R'], ['Turun terdalam', '16R'], ['Tahun rugi', '0 (2018–26)']],
@@ -78,7 +78,7 @@ export const STRATEGY_INFO: Record<string, Info> = {
   },
   // EA v1.08 Nasdaq dip-buys (research 29 Nov 2026 with Gravity): Exness costs + swap, 2018–Oct 2026, each method alone
   ibs: {
-    name: 'NAS IBS', side: 'BUY', coins: 'Nasdaq (US100) · BUY saja', rr: 'RR 1:0,5',
+    name: 'NAS IBS', side: 'BUY', tf: 'D1', entry: 'Tutup harian NY lemah (IBS ≤ 0,2 & RSI2 < 25) → beli jam 19:00 NY', coins: 'Nasdaq (US100) · BUY saja', rr: 'RR 1:0,5',
     rules: ['Hari New York (tutup 17:00 NY) ditutup dekat low: IBS = (close − low) / (high − low) ≤ 0,2', 'RSI 2 hari < 25', 'Masuk BUY 19:00 NY (1 jam setelah pasar buka lagi)',
       'SL 1,5 × ATR14 D1 · TP 0,5 × risiko', 'Maks 1 posisi Nasdaq untuk semua metode NAS'],
     facts: [['Win', '75%'], ['Trade/bulan', '±1,8'], ['Rata-rata', '+0,10R'], ['Per tahun', '±+2,2R'], ['Turun terdalam', '5R'], ['Tahun rugi', '1 (2022)']],
@@ -86,7 +86,7 @@ export const STRATEGY_INFO: Record<string, Info> = {
     note: 'Beli Nasdaq setelah hari yang ditutup lemah. Sering menang kecil. Bersama v1 NAS (breakout) saling menutup: gabungan rasio untung/turun naik.',
   },
   n2: {
-    name: 'NAS N2', side: 'BUY', coins: 'Nasdaq (US100) · BUY saja', rr: 'RR 1:1',
+    name: 'NAS N2', side: 'BUY', tf: 'H4', entry: 'Close H4 jatuh jauh di bawah EMA20 (−2,2 ATR) saat tren D1 masih naik', coins: 'Nasdaq (US100) · BUY saja', rr: 'RR 1:1',
     rules: ['Candle H4 tutup jauh di bawah EMA20 H4: close < EMA20 − 2,2 × ATR14 H4', 'Tren besar naik: close D1 NY kemarin > EMA200 D1', 'Masuk BUY di open candle H4 berikutnya',
       'SL 2,5 × ATR14 H4 · TP 1 × risiko', 'Maks 1 posisi Nasdaq untuk semua metode NAS'],
     facts: [['Win', '58%'], ['Trade/bulan', '±1,9'], ['Rata-rata', '+0,12R'], ['Per tahun', '±+2,8R'], ['Turun terdalam', '7R'], ['Tahun rugi', '2 (2020, 2022)']],
@@ -94,7 +94,7 @@ export const STRATEGY_INFO: Record<string, Info> = {
     note: 'Beli saat Nasdaq jatuh tajam di dalam tren naik. Lemah saat pasar turun panjang (2022).',
   },
   n1: {
-    name: 'NAS N1', side: 'BUY', coins: 'Nasdaq (US100) · BUY saja', rr: 'RR 1:1',
+    name: 'NAS N1', side: 'BUY', tf: 'H1', entry: 'Sore hari 13–16 NY turun tajam ≥ 1,8 ATR → beli saat pasar AS tutup', coins: 'Nasdaq (US100) · BUY saja', rr: 'RR 1:1',
     rules: ['Senin–Jumat, 13:00 → 16:00 NY Nasdaq turun ≥ 1,8 × ATR14 H1', 'Masuk BUY 16:00 NY (pasar saham AS tutup)', 'SL 1,2 × ATR14 D1 · TP 1 × risiko',
       'Maks 1 posisi Nasdaq untuk semua metode NAS'],
     facts: [['Win', '60%'], ['Trade/bulan', '±1,8'], ['Rata-rata', '+0,13R'], ['Per tahun', '±+2,9R'], ['Turun terdalam', '8R'], ['Tahun rugi', '2 (2018, 2026)']],
@@ -110,9 +110,13 @@ export default function StrategyInfo({ k, live }: { k: string; live?: { win: num
   return (
     <div className="stack si">
       <div className="si-tags">
-        <span className={`si-side ${s.coins.includes('BUY & SELL') ? 'b' : s.side === 'BUY' ? 'b' : 's'}`}>{s.coins.includes('BUY & SELL') ? 'BUY & SELL' : s.side}</span>
+        <span className={`si-side ${s.side === 'BOTH' ? 'm' : s.side === 'BUY' ? 'b' : 's'}`}>{s.side === 'BOTH' ? 'BUY & SELL' : s.side}</span>
         <span className="si-coins">{s.coins.replace(' · BUY & SELL', '')}</span>
-        <span className="si-tf">{s.rr ?? 'RR 1:2'}</span>
+        <span className="si-tf">{s.tf} · {s.rr ?? 'RR 1:2'}</span>
+      </div>
+      <div className="si-entry">
+        <small>Kapan entry</small>
+        <p>{s.entry}</p>
       </div>
       <div className="si-card">
         <p className="si-h">Aturan</p>
