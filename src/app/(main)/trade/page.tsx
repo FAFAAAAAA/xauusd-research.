@@ -32,12 +32,12 @@ const BT: Record<string, { win: number; perMonth: number; label: string }> = {
   lst: { win: 0.476, perMonth: 5.4, label: 'LISTING' },  // SELL new Binance listings 24 h after listing, SL 10% / TP 20%, max 3 open (research 22 Nov 2026)  // MACD double bottom BUY, liquid altcoins, near EMA200 H4, max 3 open (research 21 Nov 2026)
   alt: { win: 0.386, perMonth: 15.2, label: 'v2 ALT (lama)' },  // research portfolio max 3, corrected slot bug 11 Nov 2026
   snr: { win: 0.41, perMonth: 27, label: 'ALT' },  // 26 bot coins, portfolio max 3, H4 close (corrected 11 Nov 2026)
-  // bot 2026.12.06.1 (IQB: IFVG + SQZ + BIGB, equal risk per trade, default max 3 + 3 + 3, max 5 open),
+  // bot 2026.12.06.2 (IQBA: IFVG + SQZ + BIGB + ALTS, equal risk per trade, default max 3 each, max 10 open),
   // 155 coins Jan 2021 - Oct 2026, Binance costs + funding
-  iv: { win: 0.501, perMonth: 5.0, label: 'IFVG' },
-  sq: { win: 0.449, perMonth: 5.4, label: 'SQZ' },
-  bh: { win: 0.529, perMonth: 7.7, label: 'BIGB' },
-  a2: { win: 0.439, perMonth: 14.8, label: 'ALTS' },
+  iv: { win: 0.503, perMonth: 5.0, label: 'IFVG' },
+  sq: { win: 0.448, perMonth: 5.5, label: 'SQZ' },
+  bh: { win: 0.505, perMonth: 7.9, label: 'BIGB' },
+  a2: { win: 0.442, perMonth: 9.2, label: 'ALTS' },
   v2s: { win: 0.45, perMonth: 7.4, label: 'V2B SELL' },  // V2_B H8 breakdown SELL on all liquid altcoins, RR 1:2 (audit Dec 2026)
   v2b: { win: 0.51, perMonth: 4.2, label: 'V2B BUY' },   // V2_B BTC H4 breakout -> ETH/SOL/DOGE BUY, RR 1:2 (audit Dec 2026)
   z7: { win: 0.408, perMonth: 7.9, label: 'Z7' },  // compression breakdown SELL, every liquid coin, max 3 open, 448 coins incl. delisted (research 28 Nov 2026)

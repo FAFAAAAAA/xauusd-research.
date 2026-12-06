@@ -14,14 +14,15 @@ const FAPI = 'https://fapi.binance.com/fapi/v1';
 const SPOT = 'https://data-api.binance.vision/api/v3';
 const H4 = 4 * 3_600_000, H6 = 6 * 3_600_000;
 const NOT_COINS = new Set(['USDCUSDT', 'BTCDOMUSDT', 'FDUSDUSDT', 'USDPUSDT', 'TUSDUSDT', 'DEFIUSDT']);
-const MIN_VOL = 20_000_000, NEAR = 1.0;
+const PV = 5, KEEP = 10, MIN_VOL = 20_000_000, NEAR = 1.0;
 const IV_FVG_ATR = 0.25, IV_AGE = 8, IV_BODY = 0.8, IV_SL_PAD = 0.25;
 const SQ_RATIO = 0.68, SQ_LL = 20, SQ_BODY = 1.2, SQ_SLK = 1.5;
+const A2_SLK = 1.0, A2_BODY = 1.5;
 const BH_TRIG = 0.022, BH_SLK = 1.8;
-export const RADAR_VERSION = 4;
+export const RADAR_VERSION = 5;
 
 type K = [number, number, number, number, number, number];   // open ms, o, h, l, c, quote volume
-export type RadarStrat = 'iv' | 'sq' | 'bh';
+export type RadarStrat = 'iv' | 'sq' | 'a2' | 'bh';
 /** per coin, fixed until the next H4 / H6 close (IFVG, SQZ) or the next minute (BIGB) */
 export interface RadarBase { sym: string; strat: RadarStrat; side: 'BUY' | 'SELL'; level: number; trigger: number; sl: number; tp: number; atr: number; note: string; at?: number }
 export interface RadarItem extends RadarBase { price: number | null; dist: number | null; status: string }
@@ -137,7 +138,20 @@ export function sqzCandidate(h4: K[]): { ll20: number; atr: number; lastClose: n
 
 export const radarBar = (now: number) => Math.max(Math.floor(now / H4) * H4, Math.floor(now / H6) * H6);
 
-export async function buildRadar(now: number, enabled: { iv: boolean; sq: boolean; bh: boolean }): Promise<RadarData> {
+/** unused H4 pivot supports (same walk as snr_bot.py snr_signal) */
+export function altSupports(h4: K[]): number[] {
+  const n = h4.length, sup: Array<[number, boolean]> = [];
+  for (let k = 2 * PV; k < n; k++) {
+    const q = k - PV; let low = true;
+    for (let j = q - PV; j <= q + PV; j++) if (h4[j][3] < h4[q][3]) { low = false; break; }
+    if (low) { sup.push([h4[q][3], false]); if (sup.length > KEEP) sup.shift(); }
+    const c = h4[k][4], pc = h4[k - 1][4];
+    for (const lv of sup) if (!lv[1] && c < lv[0] && pc >= lv[0]) lv[1] = true;
+  }
+  return sup.filter((x) => !x[1]).map((x) => x[0]);
+}
+
+export async function buildRadar(now: number, enabled: { iv: boolean; sq: boolean; a2: boolean; bh: boolean }): Promise<RadarData> {
   DEADLINE = now + 45_000; TRIED = 0; FAILED = 0;
   const bar = radarBar(now);
   const info = await get(`${FAPI}/exchangeInfo`).catch(() => null);
@@ -149,13 +163,14 @@ export async function buildRadar(now: number, enabled: { iv: boolean; sq: boolea
   const btcDrop = btc.length >= 7 ? btc[btc.length - 1][4] / btc[btc.length - 7][4] - 1 : null;
   const btcRef24 = btc.length >= 6 ? btc[btc.length - 6][4] : null;
   const btcUp = btc.length >= 210 && btc[btc.length - 1][4] > emaLast(btc.map((r) => r[4]), 200);
-  if (enabled.iv || enabled.sq) {
+  if (enabled.iv || enabled.sq || enabled.a2) {
     const tick: any[] = await get(`${FAPI}/ticker/24hr`).catch(() => []);
     const cand = tick.filter((t) => ok(t.symbol) && t.symbol.endsWith('USDT') && !NOT_COINS.has(t.symbol) && Number(t.quoteVolume) >= 0.25 * MIN_VOL)
       .sort((a, b) => Number(b.quoteVolume) - Number(a.quoteVolume)).slice(0, 120).map((t) => t.symbol as string);
     await pool(cand, 8, async (sym) => {
-      const d1 = await klines(sym, '1d', 32, now);
+      const d1 = await klines(sym, '1d', enabled.a2 ? 400 : 32, now);
       if (d1.length < 20 || vol30(d1) < MIN_VOL) return;
+      const d1Down = d1.length >= 60 && d1[d1.length - 1][4] < emaLast(d1.map((r) => r[4]), 50);
       if (enabled.iv) {
         const h6 = await klines(sym, '6h', 400, now);
         const c = ifvgCandidate(h6);
@@ -168,20 +183,40 @@ export async function buildRadar(now: number, enabled: { iv: boolean; sq: boolea
           }
         }
       }
-      if (enabled.sq) {
-        const h4 = await klines(sym, '4h', 240, now);
-        const c = sqzCandidate(h4);
-        if (c) {
-          const dist = (c.lastClose - c.ll20) / c.atr;
-          if (dist <= 2.5 && dist >= -1.5) {
-            const sd = SQ_SLK * c.atr;
-            const sl = c.ll20 + sd;
-            items.push({ sym, strat: 'sq', side: 'SELL', level: c.ll20, trigger: c.ll20, sl, tp: c.ll20 - 2 * sd, atr: c.atr, note: `squeeze H4, low 20 + body ≥ ${String(SQ_BODY).replace('.', ',')} ATR` });
+      const needA2 = enabled.a2 && sym !== 'BTCUSDT' && d1Down;
+      if (enabled.sq || needA2) {
+        const long = await klines(sym, '4h', needA2 ? 1500 : 240, now);
+        if (enabled.sq) {
+          const c = sqzCandidate(long.slice(-240));
+          if (c) {
+            const dist = (c.lastClose - c.ll20) / c.atr;
+            if (dist <= 2.5 && dist >= -1.5) {
+              const sd = SQ_SLK * c.atr;
+              const sl = c.ll20 + sd;
+              items.push({ sym, strat: 'sq', side: 'SELL', level: c.ll20, trigger: c.ll20, sl, tp: c.ll20 - 2 * sd, atr: c.atr, note: `squeeze H4, low 20 + body ≥ ${String(SQ_BODY).replace('.', ',')} ATR` });
+            }
+          }
+        }
+        if (needA2 && long.length >= 401) {
+          const cl = long.map((r) => r[4]);
+          if (emaLast(cl, 100) < emaLast(cl, 400)) {
+            const h4 = long.slice(-600), atr = wilderSeries(h4, 14)[h4.length - 1], close = cl[cl.length - 1];
+            if (atr > 0) {
+              const below = altSupports(h4).filter((lv) => lv <= close);
+              if (below.length) {
+                const lv = Math.max(...below);
+                if ((close - lv) / atr <= 3) {
+                  const sl = lv + A2_SLK * atr;
+                  items.push({ sym, strat: 'a2', side: 'SELL', level: lv, trigger: lv, sl, tp: lv - 2 * (sl - lv), atr, note: `support H4, body ≥ ${String(A2_BODY).replace('.', ',')} ATR` });
+                }
+              }
+            }
           }
         }
       }
     });
   }
+  if (!btc.length && enabled.a2) FAILED += 5;
   return { v: RADAR_VERSION, bar, builtAt: Date.now(), btcDrop, btcRef24, btcUp, bh: enabled.bh, items, tried: TRIED, failed: FAILED };
 }
 
@@ -222,7 +257,7 @@ export async function radarView(data: RadarData, now: number) {
   }
   const liveBtc = px['BTCUSDT'];
   const btcDrop = liveBtc != null && data.btcRef24 ? liveBtc / data.btcRef24 - 1 : data.btcDrop;
-  const base = (data.items ?? []).filter((b) => b.strat === 'iv' || b.strat === 'sq');
+  const base = (data.items ?? []).filter((b) => b.strat === 'iv' || b.strat === 'sq' || b.strat === 'a2');
   if (data.bh) { const b = await bhItem(now); if (b) base.push(b); }
   const out: RadarItem[] = [];
   for (const b of base) {
@@ -234,11 +269,15 @@ export async function radarView(data: RadarData, now: number) {
     } else if (b.strat === 'sq') {
       if (price != null) dist = (price - b.level) / b.atr;
       status = dist != null && dist < 0 ? 'Sudah di bawah low 20: sinyal jika H4 tutup merah ≥ 1,2 ATR' : 'Kompresi aktif — turun menembus low 20 lalu H4 tutup merah';
+    } else if (b.strat === 'a2') {
+      if (price != null) dist = (price - b.level) / b.atr;
+      status = dist != null && dist < 0 ? 'Sudah di bawah support: sinyal jika H4 tutup di bawahnya dengan body besar' : 'Turun ke support lalu H4 tutup di bawahnya';
     } else {
       if (price != null) dist = (b.trigger - price) / b.atr;
       status = dist != null && dist < 0 ? 'BTC sudah di atas pemicu: BUY koin besar jika H1 tutup di atasnya' : 'BTC naik ke pemicu lalu H1 tutup di atasnya (BUY koin besar)';
     }
     if (dist != null && (dist > NEAR || dist < -1)) continue;
+    if (btcDrop != null && btcDrop < -0.04 && b.strat === 'a2') status = 'Ditahan: BTC turun lebih dari 4% dalam 24 jam';
     out.push({ ...b, price, dist, status });
   }
   out.sort((a, b) => Math.abs(a.dist ?? 5) - Math.abs(b.dist ?? 5));

@@ -42,7 +42,7 @@ export const BOT_SPEC: Record<BotKey, Spec> = {
   max_sq_positions: { t: 'num', lo: 0, hi: 6, dp: 0 },
   bh_enabled: { t: 'bool' },
   max_bh_positions: { t: 'num', lo: 0, hi: 6, dp: 0 },
-  gross_r_max: { t: 'num', lo: 1, hi: 10, dp: 0 },
+  gross_r_max: { t: 'num', lo: 1, hi: 12, dp: 0 },
   stop_balance_usdt: { t: 'num', lo: 0, hi: 100000, dp: 0 },
   max_loss_streak: { t: 'num', lo: 0, hi: 30, dp: 0 },
   leverage_auto: { t: 'bool' },
@@ -53,9 +53,9 @@ export const BOT_SPEC: Record<BotKey, Spec> = {
   exclude: { t: 'syms' },
 };
 export const BOT_KEYS = Object.keys(BOT_SPEC) as BotKey[];
-/** older bot parts, retired (ALTS retired 6 Dec 2026 -> IQB): always OFF */
+/** older bot parts, retired: always OFF (active: IFVG, SQZ, BIGB, ALTS) */
 export const RETIRED_OFF: Partial<Record<BotKey, BotVal>> = {
-  max_positions: 0, buy_enabled: false, mb_enabled: false, lst_enabled: false, z7_enabled: false, v2s_enabled: false, v2b_enabled: false, a2_enabled: false, max_a2_positions: 0,
+  max_positions: 0, buy_enabled: false, mb_enabled: false, lst_enabled: false, z7_enabled: false, v2s_enabled: false, v2b_enabled: false,
 };
 export const DEFAULT_BOT_CONTROL: BotControl = { set: {}, paused: false, resetAt: 0, closeAllAt: 0, updatedAt: 0 };
 

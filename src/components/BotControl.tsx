@@ -13,9 +13,9 @@ function ago(ms: number) {
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const nf = (x: number) => String(x).replace('.', ',');
 
-/** backtest IQB = IFVG + SQZ + BIGB (bot 2026.12.06.1, same risk per trade, max 3 + 3 + 3, at most 5 open), 155 coins Jan 2021 - Oct 2026,
- *  12-month windows every 7 days: balance multiple (median / worst 10%) and deepest drop, by risk % per trade (6 Dec 2026) */
-const EXP: Array<[number, number, number, number]> = [[0, 1, 1, 0], [1, 1.49, 1.26, 18], [1.5, 1.8, 1.39, 26], [2, 2.15, 1.53, 33], [2.5, 2.55, 1.67, 39], [3, 3.0, 1.81, 45], [4, 4.07, 2.08, 55], [5, 5.31, 2.32, 64]];
+/** backtest IQBA = IFVG + SQZ + BIGB + ALTS (bot 2026.12.06.2, same risk per trade, max 3 per strategy, max 10 open),
+ *  155 coins Jan 2021 - Oct 2026, 12-month windows every 7 days: balance multiple (median / worst 10%) and deepest drop (6 Dec 2026) */
+const EXP: Array<[number, number, number, number]> = [[0, 1, 1, 0], [1, 2.17, 1.64, 22], [1.5, 3.13, 2.05, 32], [2, 4.46, 2.52, 40], [2.5, 6.25, 3.06, 48], [3, 8.58, 3.65, 55], [4, 15.41, 4.97, 66], [5, 26.1, 6.37, 74]];
 function expect(r: number) {
   const x = Math.max(0, Math.min(5, r));
   const i = Math.max(1, EXP.findIndex((p) => p[0] >= x)), a = EXP[i - 1], b = EXP[i], t = (x - a[0]) / (b[0] - a[0] || 1);
@@ -95,10 +95,10 @@ export function BotControlCard() {
   const riskPct = mode === 'usdt' ? (bal ? (v<number>('risk_usdt', 5) / bal) * 100 : 0) : v<number>('risk_percent', 1);
   const riskUsd = mode === 'usdt' ? v<number>('risk_usdt', 5) : bal ? (bal * riskPct) / 100 : 0;
   const ex = expect(riskPct);
-  // 6 Dec 2026: the bot runs IQB = IFVG + SQZ + BIGB (equal risk per trade, default max 3 + 3 + 3, max 5 open together).
-  // Loss-streak brake 20: the backtest had at most 17 losses in a row, a lower brake would stop the bot inside normal losing runs.
-  const tier = bal == null ? null : bal < 200 ? { risk: 1, iv: 2, sq: 2, bh: 2, gross: 4, keep: 0.5 } : bal < 5000 ? { risk: 1, iv: 3, sq: 3, bh: 3, gross: 5, keep: 0.5 } : { risk: 0.75, iv: 3, sq: 3, bh: 3, gross: 5, keep: 0.6 };
-  const safe: Partial<Record<BotKey, BotVal>> | null = tier && bal ? { risk_mode: 'percent', risk_percent: tier.risk, iv_enabled: true, max_iv_positions: tier.iv, sq_enabled: true, max_sq_positions: tier.sq, bh_enabled: true, max_bh_positions: tier.bh, gross_r_max: tier.gross,
+  // 6 Dec 2026: the bot runs 4 strategies: IFVG + SQZ + BIGB + ALTS (equal risk per trade, default max 3 each, max 10 open).
+  // Loss-streak brake 20: the backtest had at most 19 losses in a row, a lower brake would stop the bot inside normal losing runs.
+  const tier = bal == null ? null : bal < 200 ? { risk: 1, iv: 2, sq: 2, bh: 2, a2: 2, gross: 6, keep: 0.5 } : bal < 5000 ? { risk: 1, iv: 3, sq: 3, bh: 3, a2: 3, gross: 10, keep: 0.5 } : { risk: 0.75, iv: 3, sq: 3, bh: 3, a2: 3, gross: 10, keep: 0.6 };
+  const safe: Partial<Record<BotKey, BotVal>> | null = tier && bal ? { risk_mode: 'percent', risk_percent: tier.risk, iv_enabled: true, max_iv_positions: tier.iv, sq_enabled: true, max_sq_positions: tier.sq, bh_enabled: true, max_bh_positions: tier.bh, a2_enabled: true, max_a2_positions: tier.a2, gross_r_max: tier.gross,
     stop_balance_usdt: Math.max(10, Math.floor((bal * tier.keep) / 10) * 10), max_loss_streak: 20, leverage_auto: true, margin_isolated: true } : null;
   const isSafe = !!safe && Object.entries(safe).every(([k, x]) => same(v(k as BotKey, null as unknown as BotVal), x));
   const zone = riskPct <= 1.5 ? 'Aman' : riskPct <= 3 ? 'Seimbang' : 'Agresif';
@@ -110,18 +110,19 @@ export function BotControlCard() {
   const ivN = v<boolean>('iv_enabled', true) ? v<number>('max_iv_positions', 3) : 0;
   const sqN = v<boolean>('sq_enabled', true) ? v<number>('max_sq_positions', 3) : 0;
   const bhN = v<boolean>('bh_enabled', true) ? v<number>('max_bh_positions', 3) : 0;
-  const grossN = v<number>('gross_r_max', 5);
-  const posTxt = `${ivN}·${sqN}·${bhN}`;
+  const a2N = v<boolean>('a2_enabled', true) ? v<number>('max_a2_positions', 3) : 0;
+  const grossN = v<number>('gross_r_max', 10);
+  const posTxt = `${ivN}·${sqN}·${bhN}·${a2N}`;
   const changed = BOT_KEYS.filter((k) => !same(set[k], c.set[k]) && !same(v(k, null as unknown as BotVal), ap?.cfg?.[k]));
   const tiles: Array<[string, string, string, string, string]> = [
-    ['pos', '⇅', 'Posisi', posTxt, `IFVG · SQZ · BIGB (maks ${grossN})`],
+    ['pos', '⇅', 'Posisi', posTxt, `4 strategi · maks ${grossN}`],
     ['brake', '⛨', 'Rem', stopBal > 0 ? fmtUsd(stopBal) : 'Mati', streak > 0 ? `${streak} SL beruntun` : 'beruntun mati'],
     ['lev', '⚡', 'Leverage', lev ? 'Otomatis' : `${v<number>('leverage', 5)}x`, v<boolean>('margin_isolated', true) ? 'Isolated' : 'Cross'],
     ['sum', '✈', 'Ringkasan', v<boolean>('daily_summary', true) ? hours.map((h) => String(h).padStart(2, '0')).join(' & ') : 'Mati', 'Telegram'],
   ];
 
   const ver = ap?.version || '';
-  const latest = ver >= '2026.12.06.1';
+  const latest = ver >= '2026.12.06.2';
   const riskTxt = mode === 'usdt' ? `$${nf(v<number>('risk_usdt', 5))}` : `${nf(riskPct)}%`;
   return (
     <>
@@ -185,8 +186,10 @@ export function BotControlCard() {
             {v<boolean>('sq_enabled', true) ? <Step k="max_sq_positions" label="Maks posisi SQZ" by={1} lo={0} hi={6} dflt={3} /> : null}
             <Toggle k="bh_enabled" label="BIGB · BUY koin besar" sub="BTC naik 2,2% dalam 2 jam · urutan BTC ETH SOL BNB XRP DOGE · maks 12 jam" dflt />
             {v<boolean>('bh_enabled', true) ? <Step k="max_bh_positions" label="Maks posisi BIGB" by={1} lo={0} hi={6} dflt={3} /> : null}
-            <Step k="gross_r_max" label="Maks posisi bersamaan" by={1} lo={1} hi={10} dflt={5} />
-            <p className="bc-sub">Risiko per trade sama di ketiga strategi. Prioritas sinyal IFVG → SQZ → BIGB. Strategi lama (ALTS) sudah dimatikan; posisinya yang masih terbuka selesai sendiri di SL/TP.</p>
+            <Toggle k="a2_enabled" label="ALTS · SELL altcoin H4" sub="support pivot H4 jebol body ≥ 1,5 ATR (ditahan jika BTC −4%/24j) · maks 21 hari" dflt />
+            {v<boolean>('a2_enabled', true) ? <Step k="max_a2_positions" label="Maks posisi ALTS" by={1} lo={0} hi={6} dflt={3} /> : null}
+            <Step k="gross_r_max" label="Maks posisi bersamaan" by={1} lo={1} hi={12} dflt={10} />
+            <p className="bc-sub">Risiko per trade sama di keempat strategi. Prioritas sinyal: IFVG → SQZ → BIGB → ALTS.</p>
           </> : null}
           {open === 'brake' ? <>
             <Step k="stop_balance_usdt" label="Rem saldo" unit="$" by={10} lo={0} hi={100000} dflt={0} />

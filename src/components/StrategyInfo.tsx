@@ -10,7 +10,7 @@ interface Info {
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const r1 = (x: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toLocaleString('id-ID', { maximumFractionDigits: 2 })}R`;
 export const STRATEGY_INFO: Record<string, Info> = {
-  // 6 Dec 2026: IQB = IFVG + SQZ + BIGB (bot 2026.12.06.1, equal risk per trade, default max 3 + 3 + 3, max 5 open),
+  // 6 Dec 2026: IQBA = IFVG + SQZ + BIGB + ALTS (bot 2026.12.06.2, equal risk per trade, default max 3 each, max 10 open),
   // 155 coins M30 Jan 2021 - Oct 2026, fee + slippage + real funding.
   iv: {
     name: 'IFVG', side: 'SELL', coins: 'Semua koin USDT likuid',
@@ -20,9 +20,9 @@ export const STRATEGY_INFO: Record<string, Info> = {
       'Tren besar turun: close 24 jam di bawah EMA50',
       'SL close + maks(fvg_high − close + 0,25 × ATR14, 1,0 × ATR14) (jarak 1%..12%) · TP 2 × risiko · tutup paksa 10 hari',
       'Default maks 3 posisi (bisa diatur 0–10 di website), body/ATR terbesar duluan'],
-    facts: [['Win', '50%'], ['Trade/bulan', '±5'], ['Rata-rata', '+0,21R'], ['Per tahun', '±+12R'], ['Turun terdalam', '15R'], ['Profit factor', '1,43']],
-    years: [['2021', 7.7], ['2022', 17.6], ['2023', -0.8], ['2024', 21.9], ['2025', 21.1], ['2026', 8.0]],
-    note: 'Inversi FVG harian bergulir tiap 6 jam: tahan di pasar turun maupun choppy, lolos uji 5 menit asli & stress biaya 2×. 2026 s/d Okt.',
+    facts: [['Win', '50%'], ['Trade/bulan', '±5,0'], ['Rata-rata', '+0,20R'], ['Per tahun', '±+12R'], ['Turun terdalam', '15R'], ['Profit factor', '1,42']],
+    years: [['2021', 8.7], ['2022', 19.7], ['2023', 0.3], ['2024', 20.1], ['2025', 16.4], ['2026', 8.0]],
+    note: 'Inversi FVG harian bergulir tiap 6 jam: hijau di 6 dari 6 tahun dan paling tahan biaya (stress test 2×). 2026 s/d Okt.',
   },
   sq: {
     name: 'SQZ', side: 'SELL', coins: 'Semua koin USDT likuid',
@@ -31,24 +31,27 @@ export const STRATEGY_INFO: Record<string, Info> = {
       'Candle H4 tutup menembus low 20 candle sebelumnya dengan body merah ≥ 1,2 × ATR14',
       'SL close + 1,5 × ATR14(H4) (jarak 1%..12%) · TP 2 × risiko · tutup paksa 4 hari (96 jam)',
       'Default maks 3 posisi (bisa diatur 0–6 di website), body/ATR terbesar duluan'],
-    facts: [['Win', '45%'], ['Trade/bulan', '±5,4'], ['Rata-rata', '+0,22R'], ['Per tahun', '±+15R'], ['Turun terdalam', '10R'], ['Profit factor', '1,41']],
-    years: [['2021', 12.9], ['2022', 22.3], ['2023', 3.1], ['2024', 21.7], ['2025', 21.4], ['2026', 6.9]],
-    note: 'Pecah kompresi ke bawah: untung di 6 dari 6 tahun (termasuk bull 2021 & 2024) dengan drawdown paling dangkal di antara 3 strategi. 2026 s/d Okt.',
+    facts: [['Win', '45%'], ['Trade/bulan', '±5,5'], ['Rata-rata', '+0,23R'], ['Per tahun', '±+15R'], ['Turun terdalam', '11R'], ['Profit factor', '1,42']],
+    years: [['2021', 12.9], ['2022', 23.6], ['2023', 3.1], ['2024', 23.7], ['2025', 23.3], ['2026', 5.9]],
+    note: 'Pecah kompresi ke bawah: hijau di 6 dari 6 tahun dengan drawdown terdangkal di antara 4 strategi. 2026 s/d Okt.',
   },
   bh: {
     name: 'BIGB', side: 'BUY', coins: 'BTC ETH SOL (maks 6: +BNB XRP DOGE)',
     rules: ['BTC naik ≥ 2,2% dalam 2 jam (candle H1 pertama yang melewati 2,2%)', 'BTC sedang naik: close D1 di atas EMA50 D1 dan close H1 di atas EMA200 H1',
       'BUY koin besar berurutan: BTC, ETH, SOL, BNB, XRP, DOGE', 'SL close − 1,8 × ATR H1 (jarak 0,5% sampai 10%) · TP 2 × risiko', 'Tutup paksa setelah 12 jam bila TP/SL belum kena', 'Default maks 3 posisi (BTC, ETH, SOL; bisa diatur 0–6 di website)'],
-    facts: [['Win', '53%'], ['Trade/bulan', '±7,7'], ['Rata-rata', '+0,22R'], ['Per tahun', '±+20R'], ['Turun terdalam', '17R'], ['Profit factor', '1,58']],
-    years: [['2021', 43.2], ['2022', -2.9], ['2023', 23.4], ['2024', 42.8], ['2025', -5.3], ['2026', 17.6]],
-    note: 'Sisi BUY penyeimbang IFVG + SQZ: untung besar saat pasar bull (2021, 2023, 2024, 2026), sementara IFVG & SQZ menutup saat 2022 & 2025. 2026 s/d Okt.',
+    facts: [['Win', '51%'], ['Trade/bulan', '±7,9'], ['Rata-rata', '+0,20R'], ['Per tahun', '±+19R'], ['Turun terdalam', '18R'], ['Profit factor', '1,52']],
+    years: [['2021', 40.5], ['2022', -1.5], ['2023', 29.4], ['2024', 45.6], ['2025', -14.7], ['2026', 13.6]],
+    note: 'Sisi BUY penyeimbang: untung besar di tahun bull (2021, 2023, 2024, 2026), sementara IFVG, SQZ & ALTS menutup saat 2022 & 2025. 2026 s/d Okt.',
   },
   a2: {
-    name: 'ALTS', side: 'SELL', coins: 'Semua altcoin likuid (nonaktif)',
-    rules: ['Strategi lama — digantikan oleh IFVG + SQZ pada 6 Des 2026', 'Posisi ALTS lama yang masih terbuka tetap selesai di SL/TP masing-masing'],
-    facts: [['Win', '44%'], ['Trade/bulan', '±15'], ['Rata-rata', '+0,25R'], ['Per tahun', '±+44R'], ['Turun terdalam', '33R'], ['Profit factor', '1,40']],
-    years: [['2021', -10.2], ['2022', 77.5], ['2023', 37.4], ['2024', 47.1], ['2025', 96.3], ['2026', 5.8]],
-    note: 'Dinonaktifkan 6 Des 2026 dan digantikan portofolio IQB (IFVG + SQZ + BIGB) yang lebih tahan biaya dan drawdown lebih rendah.',
+    name: 'ALTS', side: 'SELL', coins: 'Semua altcoin likuid (kecuali BTC)',
+    rules: ['Koin sedang turun: close D1 di bawah EMA50 D1, dan EMA100 di bawah EMA400 (H4)', 'Volume 30 hari rata-rata ≥ $20 jt',
+      'Candle H4 tutup menembus support pivot 5-bar (10 terakhir, dipakai sekali) dengan body merah ≥ 1,5 × ATR H4',
+      'Dilewati bila BTC sudah turun > 4% dalam 24 jam', 'SL close + 1,0 × ATR H4 (jarak 1% sampai 15%) · TP 2 × risiko · tutup paksa 21 hari',
+      'Default maks 3 posisi (bisa diatur 0–6 di website), body/ATR terbesar duluan'],
+    facts: [['Win', '44%'], ['Trade/bulan', '±9,2'], ['Rata-rata', '+0,25R'], ['Per tahun', '±+28R'], ['Turun terdalam', '26R'], ['Profit factor', '1,42']],
+    years: [['2021', -6.7], ['2022', 46.9], ['2023', 23.7], ['2024', 32.0], ['2025', 69.5], ['2026', -2.4]],
+    note: 'Penyumbang frekuensi terbesar di sisi SELL: mengangkat total portofolio ke ~28 trade/bln dan 76% bulan hijau bersama IFVG, SQZ & BIGB. 2026 s/d Okt.',
   },
   v2: {
     name: 'v1 XAU', side: 'BUY', coins: 'Emas (XAUUSD) · BUY & SELL',

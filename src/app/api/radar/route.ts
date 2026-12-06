@@ -33,6 +33,7 @@ export async function GET() {
             const fresh = await buildRadar(Date.now(), {
               iv: on('iv_enabled') && cap('max_iv_positions', 3) > 0,
               sq: on('sq_enabled') && cap('max_sq_positions', 3) > 0,
+              a2: on('a2_enabled') && cap('max_a2_positions', 3) > 0,
               bh: on('bh_enabled') && cap('max_bh_positions', 3) > 0,
             });
             // Binance refused / timed out on many coins (rate limit, slow network): keep the last good levels and try again in

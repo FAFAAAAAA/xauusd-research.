@@ -30,7 +30,7 @@ export async function PUT(req: Request) {
     // emergency: the bot closes all ITS positions at market and pauses (two confirmations in the app; the bot itself sends the orders)
     if (b.closeAll === true && b.confirm === 'TUTUP SEMUA') { c.closeAllAt = Date.now(); c.paused = true; }
     await repo.setAppSetting(db, 'bot_control', c);
-    const radarKeys = ['iv_enabled', 'max_iv_positions', 'sq_enabled', 'max_sq_positions', 'bh_enabled', 'max_bh_positions'] as const;
+    const radarKeys = ['iv_enabled', 'max_iv_positions', 'sq_enabled', 'max_sq_positions', 'bh_enabled', 'max_bh_positions', 'a2_enabled', 'max_a2_positions'] as const;
     if (radarKeys.some((k) => prev.set[k] !== c.set[k])) {
       const rc = await repo.getAppSetting<Record<string, unknown> | null>(db, 'radar_cache', null);
       if (rc) await repo.setAppSetting(db, 'radar_cache', { ...rc, bar: 0, builtAt: 0 });

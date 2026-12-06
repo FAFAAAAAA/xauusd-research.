@@ -15,8 +15,8 @@ const VERSION: Record<string, Market> = { 'metode crypto-donchian-v1': 'crypto',
 export const JOURNAL_KEYS: Record<Market, string[]> = { forex: ['v2', 'v1', 'nas', 'ibs', 'n2', 'n1'], crypto: ['iv', 'sq', 'bh', 'a2', 'v2s', 'v2b', 'snr', 'btc', 'mb', 'lst', 'z7', 'bz'] };
 /** strategies the bot no longer runs (owner, 29 Nov 2026: the Trade page shows only what is in use; old trades stay in the journal) */
 // + EA v1.08 Nasdaq methods: the owner stays on EA v1.07 for now (29 Nov 2026), so their cards show only once they have trades
-// 6 Dec 2026: the Binance bot runs IQB (IFVG + SQZ + BIGB); ALTS and older crypto parts are retired
-export const RETIRED = new Set(['a2', 'v2s', 'v2b', 'snr', 'btc', 'mb', 'lst', 'z7', 'bz', 'ibs', 'n2', 'n1']);
+// 6 Dec 2026: the Binance bot runs 4 active strategies (IFVG + SQZ + BIGB + ALTS, max 3 each); older crypto parts are retired
+export const RETIRED = new Set(['v2s', 'v2b', 'snr', 'btc', 'mb', 'lst', 'z7', 'bz', 'ibs', 'n2', 'n1']);
 /** Nasdaq journal keys: v1 NAS + the EA v1.08 dip-buys (IBS, N2, N1; at most one NAS position for all of them) */
 export const NAS_KEYS = new Set(['nas', 'ibs', 'n2', 'n1']);
 export const isNasKey = (k: string) => NAS_KEYS.has(k);
