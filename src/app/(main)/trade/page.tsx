@@ -340,15 +340,13 @@ export default function TradePage() {
                   <span className="perf-title">
                     <span className="perf-name">{NAME[k] ?? k}</span>
                     {si ? <span className={`perf-side ${si.side === 'BOTH' ? 'm' : si.side === 'BUY' ? 'b' : 's'}`}>{si.side === 'BOTH' ? 'BUY · SELL' : si.side === 'BUY' ? '↗ BUY' : '↘ SELL'}</span> : null}
+                    {si ? <span className="perf-tf">{si.tf}</span> : null}
                   </span>
-                  <span className={`perf-pnl ${tone(s.pnl)}`}>{money(s.pnl)}</span>
+                  <span className="perf-right">
+                    <span className={`perf-pnl ${tone(s.pnl)}`}>{money(s.pnl)}</span>
+                    {si ? <svg className="perf-chev" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg> : null}
+                  </span>
                 </div>
-                {si ? (
-                  <div className="perf-entry">
-                    <span className="perf-tf">{si.tf}</span>
-                    <span className="perf-when">{si.entry}</span>
-                  </div>
-                ) : null}
                 <div className="perf-bar" aria-label={`Win ${win == null ? '—' : win.toFixed(0) + '%'}, backtest ${bt == null ? '—' : bt.toFixed(0) + '%'}`}>
                   <span className="fill" style={{ width: `${Math.min(100, win ?? 0)}%` }} />
                   {bt != null ? <span className="mark" style={{ left: `${bt}%` }} /> : null}

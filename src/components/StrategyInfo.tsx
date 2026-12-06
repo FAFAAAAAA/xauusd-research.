@@ -310,32 +310,49 @@ export default function StrategyInfo({ k, live }: { k: string; live?: { win: num
   return (
     <div className="stack si">
       {/* 1. Hero dossier header */}
-      <div className="si-hero">
+      <div className={`si-hero ${sideCls}`}>
         <div className="si-hero-top">
           <span className={`si-side ${sideCls}`}>{sideLabel}</span>
           <span className="si-chip">{s.tf}</span>
           <span className="si-chip">{s.rr}</span>
         </div>
-        <p className="si-sub">{s.subtitle}</p>
-        <p className="si-concept">{s.concept}</p>
+        <div className="si-hero-head">
+          <h3>{s.subtitle}</h3>
+          <p className="si-concept">{s.concept}</p>
+        </div>
         <div className="si-meta">
-          <div><small>Aset / Koin</small><strong>{s.coins}</strong></div>
-          <div><small>Jadwal Cek</small><strong>{s.schedule}</strong></div>
+          <div>
+            <small>
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="12" cy="12" r="9" /><path d="M12 7v10M9.5 9.5c0-1 1-1.7 2.5-1.7s2.5.7 2.5 1.7-1 1.6-2.5 2-2.5 1-2.5 2 1 1.7 2.5 1.7 2.5-.7 2.5-1.7" /></svg>
+              Aset / Koin
+            </small>
+            <strong>{s.coins}</strong>
+          </div>
+          <div>
+            <small>
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+              Jadwal Cek
+            </small>
+            <strong>{s.schedule}</strong>
+          </div>
         </div>
       </div>
 
-      {/* 2. Kapan entry: quick highlight + numbered flow */}
+      {/* 2. Kapan entry: highlighted trigger + connected timeline */}
       <div className="si-card">
         <div className="si-h">
           <span>Kapan Entry</span>
-          <span className="si-h-sub">Syarat berurutan</span>
+          <span className="si-h-sub">{s.steps.length} syarat berurutan</span>
         </div>
-        <div className="si-entry-box">{s.entry}</div>
+        <div className={`si-entry-box ${sideCls}`}>
+          <small>Pemicu utama · {s.side === 'BOTH' ? 'BUY / SELL' : s.side}</small>
+          <span>{s.entry}</span>
+        </div>
         <ol className="si-steps">
           {s.steps.map((st, idx) => (
             <li key={st.title}>
               <span className="si-num">{idx + 1}</span>
-              <div>
+              <div className="si-step-body">
                 <strong>{st.title}</strong>
                 <p>{st.desc}</p>
               </div>
@@ -361,7 +378,7 @@ export default function StrategyInfo({ k, live }: { k: string; live?: { win: num
             <strong>{s.timeStop}</strong>
           </div>
         </div>
-        <p className="si-quota">{s.quota}</p>
+        <div className="si-quota">{s.quota}</div>
       </div>
 
       {/* 4. Backtest KPI + Yearly chart */}
@@ -369,7 +386,7 @@ export default function StrategyInfo({ k, live }: { k: string; live?: { win: num
         <p className="si-h">Performa Backtest <span>{s.period}</span></p>
         <div className="si-facts">
           {s.facts.map(([a, b]) => (
-            <span key={a}><span className="k">{a}</span><strong>{b}</strong></span>
+            <span key={a} className="si-kpi"><span className="k">{a}</span><strong>{b}</strong></span>
           ))}
         </div>
         {s.extra ? (
@@ -383,13 +400,13 @@ export default function StrategyInfo({ k, live }: { k: string; live?: { win: num
           <div className="si-yr-wrap">
             <div className="si-yr-head">
               <small>Hasil per tahun (dalam R)</small>
-              <small>{greenYrs}/{s.years.length} tahun hijau</small>
+              <small className="si-yr-pill">{greenYrs}/{s.years.length} tahun hijau</small>
             </div>
             <div className="si-years" style={{ gridTemplateColumns: `repeat(${s.years.length}, minmax(0, 1fr))` }} aria-label="Hasil per tahun">
               {s.years.map(([y, v]) => (
                 <span key={y} className="si-yr">
                   <strong className={v < 0 ? 'neg' : 'pos'}>{v > 0 ? '+' : ''}{Math.round(v)}R</strong>
-                  <span className="si-bar"><i className={v < 0 ? 'neg' : ''} style={{ height: `${Math.max(8, (Math.abs(v) / max) * 100)}%` }} /></span>
+                  <span className="si-bar"><i className={v < 0 ? 'neg' : ''} style={{ height: `${Math.max(10, (Math.abs(v) / max) * 100)}%` }} /></span>
                   <small>{y}</small>
                 </span>
               ))}
@@ -401,11 +418,17 @@ export default function StrategyInfo({ k, live }: { k: string; live?: { win: num
       {/* 5. Kelebihan & Risiko Nyata */}
       <div className="si-split">
         <div className="si-note good">
-          <small>Keunggulan</small>
+          <small>
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 13l4 4L19 7" /></svg>
+            Keunggulan
+          </small>
           <p>{s.strengths}</p>
         </div>
         <div className="si-note warn">
-          <small>Risiko Nyata</small>
+          <small>
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 9v4M12 17h.01M10.3 3.9L1.8 18.4A2 2 0 0 0 3.5 21h17a2 2 0 0 0 1.7-2.6L13.7 3.9a2 2 0 0 0-3.4 0z" /></svg>
+            Risiko Nyata
+          </small>
           <p>{s.risks}</p>
         </div>
       </div>
@@ -415,9 +438,9 @@ export default function StrategyInfo({ k, live }: { k: string; live?: { win: num
         <div className="si-card si-live">
           <p className="si-h">Hasil Nyata (Live) <span>{live.open ? `${live.open} terbuka` : 'jurnal akun'}</span></p>
           <div className="si-facts">
-            <span><span className="k">Trade selesai</span><strong>{live.closed}</strong></span>
-            <span><span className="k">Win nyata</span><strong>{live.win == null ? '—' : `${Math.round(live.win * 100)}%`}</strong></span>
-            <span><span className="k">Total P&L</span><strong className={(live.pnl ?? 0) > 0 ? 'pos' : (live.pnl ?? 0) < 0 ? 'neg' : ''}>{live.pnl == null ? '—' : fmtUsd(live.pnl)}</strong></span>
+            <span className="si-kpi"><span className="k">Trade selesai</span><strong>{live.closed}</strong></span>
+            <span className="si-kpi"><span className="k">Win nyata</span><strong>{live.win == null ? '—' : `${Math.round(live.win * 100)}%`}</strong></span>
+            <span className="si-kpi"><span className="k">Total P&L</span><strong className={(live.pnl ?? 0) > 0 ? 'pos' : (live.pnl ?? 0) < 0 ? 'neg' : ''}>{live.pnl == null ? '—' : fmtUsd(live.pnl)}</strong></span>
           </div>
         </div>
       ) : null}
