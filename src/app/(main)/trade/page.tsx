@@ -32,8 +32,10 @@ const BT: Record<string, { win: number; perMonth: number; label: string }> = {
   lst: { win: 0.476, perMonth: 5.4, label: 'LISTING' },  // SELL new Binance listings 24 h after listing, SL 10% / TP 20%, max 3 open (research 22 Nov 2026)  // MACD double bottom BUY, liquid altcoins, near EMA200 H4, max 3 open (research 21 Nov 2026)
   alt: { win: 0.386, perMonth: 15.2, label: 'v2 ALT (lama)' },  // research portfolio max 3, corrected slot bug 11 Nov 2026
   snr: { win: 0.41, perMonth: 27, label: 'ALT' },  // 26 bot coins, portfolio max 3, H4 close (corrected 11 Nov 2026)
-  // bot 2026.12.06.2 (IQBA: IFVG + SQZ + BIGB + ALTS, equal risk per trade, default max 3 each, max 10 open),
-  // 155 coins Jan 2021 - Oct 2026, Binance costs + funding
+  // bot 2026.12.08.1 (PAIR A FINAL: P12S + P12B, Pure 1:2 TP/SL, NO partial, NO BE, ZERO auto-close, default max 6 each, max 12 open),
+  // 155 coins Jan 2021 - Oct 2026, Binance costs + slippage + funding
+  xs: { win: 0.435, perMonth: 18.1, label: 'P12S' },
+  xb: { win: 0.398, perMonth: 19.1, label: 'P12B' },
   iv: { win: 0.503, perMonth: 5.0, label: 'IFVG' },
   sq: { win: 0.448, perMonth: 5.5, label: 'SQZ' },
   bh: { win: 0.505, perMonth: 7.9, label: 'BIGB' },
@@ -43,7 +45,7 @@ const BT: Record<string, { win: number; perMonth: number; label: string }> = {
   z7: { win: 0.408, perMonth: 7.9, label: 'Z7' },  // compression breakdown SELL, every liquid coin, max 3 open, 448 coins incl. delisted (research 28 Nov 2026)
   bz: { win: 0.393, perMonth: 16.5, label: 'BZ' },  // Bollinger squeeze SELL, every liquid coin, max 2 open (research 15 Nov 2026)
 };
-const NAME: Record<string, string> = { iv: 'IFVG', sq: 'SQZ', bh: 'BIGB', a2: 'ALTS', v2: 'v1 XAU', nas: 'v1 NAS', ibs: 'NAS IBS', n2: 'NAS N2', n1: 'NAS N1', v2s: 'V2B SELL', v2b: 'V2B BUY', btc: 'BIG', alt: 'v2 ALT (lama)', snr: 'ALT', mb: 'MACD', lst: 'LISTING', z7: 'Z7', bz: 'BZ', v1: 'v1 Level', v3: 'v3 BOS (lama)', lain: 'lain', all: 'Semua' };
+const NAME: Record<string, string> = { xs: 'P12S', xb: 'P12B', iv: 'IFVG', sq: 'SQZ', bh: 'BIGB', a2: 'ALTS', v2: 'v1 XAU', nas: 'v1 NAS', ibs: 'NAS IBS', n2: 'NAS N2', n1: 'NAS N1', v2s: 'V2B SELL', v2b: 'V2B BUY', btc: 'BIG', alt: 'v2 ALT (lama)', snr: 'ALT', mb: 'MACD', lst: 'LISTING', z7: 'Z7', bz: 'BZ', v1: 'v1 Level', v3: 'v3 BOS (lama)', lain: 'lain', all: 'Semua' };
 interface Draft { strategy: string; side: 'BUY' | 'SELL'; entry: string; sl: string; tp: string; lot: string; note: string }
 const EMPTY: Draft = { strategy: 'v2', side: 'BUY', entry: '', sl: '', tp: '', lot: '', note: '' };
 // coin of a bot trade: the note is "Bot Binance SANDUSDT …"
@@ -168,7 +170,7 @@ export default function TradePage() {
   const openT = j.trades.filter((t) => t.result === 'open' && inMarket(t));
   const closedT = j.trades.filter((t) => t.result !== 'open' && inMarket(t));
   const drift = market === 'crypto' ? driftReport(j.trades) : [];
-  const stratOf = (label: string) => (/^ifvg\b/i.test(label) ? 'iv' : /^sqz\b|^q09\b/i.test(label) ? 'sq' : /^alts\b|^alt ?v2\b/i.test(label) ? 'a2' : /^bigb\b|^b_?h1\b/i.test(label) ? 'bh' : /^v2b ?sell/i.test(label) ? 'v2s' : /^v2b ?buy/i.test(label) ? 'v2b' : /^v1 ?snr|snr-sell/i.test(label) ? 'snr' : /^macd\b|macd-db/i.test(label) ? 'mb' : /^listing\b/i.test(label) ? 'lst' : /^z7\b|compression/i.test(label) ? 'z7' : /^bz\b|bollinger/i.test(label) ? 'bz' : /^v[12] ?alt|alt-breakdown/i.test(label) ? 'alt' : /^v1 ?btc|crypto-donchian/i.test(label) ? 'btc' : /^v1 ?nas|nas-donchian/i.test(label) ? 'nas' : /^v1 ?xau|^v2\b|volbreak/i.test(label) ? 'v2' : 'lain');
+  const stratOf = (label: string) => (/^x1s\b/i.test(label) ? 'xs' : /^x1b\b/i.test(label) ? 'xb' : /^ifvg\b/i.test(label) ? 'iv' : /^sqz\b|^q09\b/i.test(label) ? 'sq' : /^alts\b|^alt ?v2\b/i.test(label) ? 'a2' : /^bigb\b|^b_?h1\b/i.test(label) ? 'bh' : /^v2b ?sell/i.test(label) ? 'v2s' : /^v2b ?buy/i.test(label) ? 'v2b' : /^v1 ?snr|snr-sell/i.test(label) ? 'snr' : /^macd\b|macd-db/i.test(label) ? 'mb' : /^listing\b/i.test(label) ? 'lst' : /^z7\b|compression/i.test(label) ? 'z7' : /^bz\b|bollinger/i.test(label) ? 'bz' : /^v[12] ?alt|alt-breakdown/i.test(label) ? 'alt' : /^v1 ?btc|crypto-donchian/i.test(label) ? 'btc' : /^v1 ?nas|nas-donchian/i.test(label) ? 'nas' : /^v1 ?xau|^v2\b|volbreak/i.test(label) ? 'v2' : 'lain');
 
   // history card in the style of Binance "Riwayat Posisi", simplified: coin, side, result, P&L, entry → exit, opened / closed, duration
   const holdTxt = (ms: number) => { const m = Math.round(ms / 60_000); return m < 60 ? `${m} mnt` : m < 2880 ? `${Math.floor(m / 60)} jam ${m % 60} mnt` : `${(m / 1440).toFixed(1)} hari`; };
@@ -428,7 +430,7 @@ export default function TradePage() {
                 <span><span className="k">Dibuka</span><strong>{fmt(detail.openedAt, tz)}</strong></span>
                 <span><span className="k">Ditutup</span><strong>{detail.closedAt ? fmt(detail.closedAt, tz) : '—'}</strong></span>
                 <span><span className="k">Durasi</span><strong>{detail.closedAt ? hm(detail.closedAt - detail.openedAt) : hm(Date.now() - detail.openedAt)}</strong></span>
-                <span><span className="k">{['btc', 'alt', 'snr', 'mb', 'lst', 'z7', 'bz', 'v2s', 'v2b', 'a2', 'iv', 'sq', 'bh'].includes(detail.strategy) ? 'Jumlah' : 'Lot'}</span><strong>{['btc', 'alt', 'snr', 'mb', 'lst', 'z7', 'bz', 'v2s', 'v2b', 'a2', 'iv', 'sq', 'bh'].includes(detail.strategy) ? detail.lot : detail.lot.toFixed(2)}</strong></span>
+                <span><span className="k">{['btc', 'alt', 'snr', 'mb', 'lst', 'z7', 'bz', 'v2s', 'v2b', 'a2', 'iv', 'sq', 'bh', 'xs', 'xb'].includes(detail.strategy) ? 'Jumlah' : 'Lot'}</span><strong>{['btc', 'alt', 'snr', 'mb', 'lst', 'z7', 'bz', 'v2s', 'v2b', 'a2', 'iv', 'sq', 'bh', 'xs', 'xb'].includes(detail.strategy) ? detail.lot : detail.lot.toFixed(2)}</strong></span>
               </div>
               <div className="dt-actions">
                 <button className="btn" onClick={async () => { const t = detail; setDetail(null); await fix(t); }}>Koreksi</button>

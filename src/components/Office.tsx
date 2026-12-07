@@ -3454,7 +3454,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
         const tps = mine.filter((t) => t.result === 'tp'), sls = mine.filter((t) => t.result === 'sl'), openN = mine.filter((t) => t.result === 'open').length;
         const all = mine.filter((t) => t.result !== 'open').reduce((a, t) => a + Number(t.pnl ?? 0), 0);
         const money = (n: number) => `${n < 0 ? '−' : '+'}$${Math.abs(n).toFixed(2)}`;
-        const JOB: Record<string, string> = { ojol: 'Driver ojek online', acman: 'Teknisi AC', galon: 'Tukang galon', bos: 'Owner', vet: 'Big Bos', alt: 'Trader SELL: IFVG, SQZ & ALTS (Binance)', big: 'Trader koin besar: BIGB, BTC, ETH, SOL… (Binance)', xau: 'Trader emas XAU (MT5)', nas: 'Trader NASDAQ (MT5)', tg: 'Kirim sinyal ke Telegram', risk: 'Manajer risiko', akun: 'Akuntan', it: 'Teknisi: jaga bot Binance & VPS', jaga: 'Satpam', ob: 'Office boy', kurir: 'Kurir', tamu: 'Tamu' };
+        const JOB: Record<string, string> = { ojol: 'Driver ojek online', acman: 'Teknisi AC', galon: 'Tukang galon', bos: 'Owner', vet: 'Big Bos', alt: 'Trader SELL: P12S ALTV2 H1-Retest Pure 1:2 (Binance)', big: 'Trader BUY: P12B BIGB-RS8 Market Pure 1:2 (Binance)', xau: 'Trader emas XAU (MT5)', nas: 'Trader NASDAQ (MT5)', tg: 'Kirim sinyal ke Telegram', risk: 'Manajer risiko', akun: 'Akuntan', it: 'Teknisi: jaga bot Binance & VPS', jaga: 'Satpam', ob: 'Office boy', kurir: 'Kurir', tamu: 'Tamu' };
         return (
           <div className="office-card-bg" onClick={() => setCard(null)} data-noswipe>
             <div className="office-card" onClick={(e) => e.stopPropagation()}>
