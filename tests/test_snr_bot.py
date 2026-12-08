@@ -1,0 +1,114 @@
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'public', 'bot'))
+import snr_bot
+
+
+class FakeBinance:
+    """In-memory /fapi/v1/klines stub matching Binance Futures pagination (oldest-first slice up to endTime)."""
+
+    def __init__(self, rows):
+        self.rows = rows
+        self.calls = []
+
+    def get(self, path, params=None, signed=False):
+        assert path == '/fapi/v1/klines'
+        params = params or {}
+        limit = int(params['limit'])
+        end_ms = params.get('endTime')
+        self.calls.append((limit, end_ms))
+        if end_ms is None:
+            return self.rows[-limit:]
+        eligible = [r for r in self.rows if int(r[0]) <= int(end_ms)]
+        return eligible[-limit:]
+
+
+def make_h1_rows(n_closed, include_open=True, start_s=1_700_000_000):
+    """Build Binance kline rows: [open_ms, o, h, l, c, vol, close_ms, quote_vol]."""
+    rows = []
+    total = n_closed + (1 if include_open else 0)
+    for i in range(total):
+        open_s = start_s + i * 3600
+        close_ms = (open_s + 3600) * 1000 - 1
+        rows.append([open_s * 1000, '100.0', '101.0', '99.0', '100.5', '10', close_ms, '1000.0'])
+    now_s = start_s + n_closed * 3600 + 20  # 20s after the last closed bar; live bar still open
+    return rows, now_s
+
+
+class ClosedKlinesPagedTest(unittest.TestCase):
+    def test_fetches_full_4500_closed_bars_when_live_candle_is_open(self):
+        rows, now_s = make_h1_rows(4600, include_open=True)
+        api = FakeBinance(rows)
+
+        bars = snr_bot.closed_klines_paged(api, 'ICPUSDT', '1h', snr_bot.X1S_H1_LONG, now_s)
+
+        self.assertEqual(len(bars), snr_bot.X1S_H1_LONG)
+        self.assertEqual([b[0] for b in bars], sorted(b[0] for b in bars))
+        self.assertEqual(len({b[0] for b in bars}), snr_bot.X1S_H1_LONG)
+        # Latest returned bar must be the last CLOSED bar (index 4599), never the open bar (index 4600)
+        self.assertEqual(bars[-1][0], rows[4599][0] // 1000)
+        self.assertGreaterEqual(len(snr_bot.roll_h4_from_h1(bars)), 420)
+
+    def test_stops_cleanly_when_coin_has_shorter_history(self):
+        rows, now_s = make_h1_rows(2000, include_open=True)
+        api = FakeBinance(rows)
+
+        bars = snr_bot.closed_klines_paged(api, 'NEWUSDT', '1h', snr_bot.X1S_H1_LONG, now_s)
+
+        self.assertEqual(len(bars), 2000)
+        self.assertEqual(len(api.calls), 2)
+
+    def test_small_total_returns_exact_closed_count_in_one_call(self):
+        rows, now_s = make_h1_rows(500, include_open=True)
+        api = FakeBinance(rows)
+
+        bars = snr_bot.closed_klines_paged(api, 'ICPUSDT', '1h', 100, now_s)
+
+        self.assertEqual(len(bars), 100)
+        self.assertEqual(len(api.calls), 1)
+        self.assertEqual(bars[-1][0], rows[499][0] // 1000)
+
+    def test_p12s_signal_detects_breakdown_from_paged_h1_history(self):
+        # 450 rolling H4 bars = 1800 closed H1 bars (> 1500 single-call Binance limit) + 1 live open H1 bar
+        start_s = 1_700_000_000
+        rows = []
+        n_h4 = 450
+        for h4_i in range(n_h4):
+            base = 200.0 - h4_i * 0.25 if h4_i < 200 else 150.0 - (h4_i - 200) * 0.2
+            o, c = base, base - 0.1
+            hi, lo = max(o, c) + 0.75, min(o, c) - 0.75
+            if h4_i == 435:
+                lo = 99.0
+            elif 435 < h4_i < 449:
+                o, hi, lo, c = 100.5, 101.7, 100.2, 100.4
+            elif h4_i == 449:
+                # Strong bearish break below pivot low 99.0: body = 4.4 >= 1.2 * ATR (~1.8), body/range >= 0.45
+                o, hi, lo, c = 100.4, 100.5, 95.8, 96.0
+            for sub in range(4):
+                open_s = start_s + (h4_i * 4 + sub) * 3600
+                close_ms = (open_s + 3600) * 1000 - 1
+                so = o if sub == 0 else (o + (c - o) * (sub / 4))
+                sc = c if sub == 3 else (o + (c - o) * ((sub + 1) / 4))
+                shi = hi if sub == 0 else max(so, sc)
+                slo = lo if sub == 3 else min(so, sc)
+                rows.append([open_s * 1000, f'{so:.4f}', f'{shi:.4f}', f'{slo:.4f}', f'{sc:.4f}', '10', close_ms, '1000.0'])
+        # Append currently open H1 bar
+        open_s = start_s + n_h4 * 4 * 3600
+        rows.append([open_s * 1000, '96.0', '96.2', '95.9', '96.1', '1', (open_s + 3600) * 1000 - 1, '100.0'])
+        now_s = open_s + 20
+
+        api = FakeBinance(rows)
+        h1_full = snr_bot.closed_klines_paged(api, 'ICPUSDT', '1h', snr_bot.X1S_H1_LONG, now_s)
+        sig = snr_bot.x1s_h4_signal(snr_bot.roll_h4_from_h1(h1_full))
+
+        self.assertIsNotNone(sig)
+        atr4, body_atr, piv_lvl = sig
+        self.assertAlmostEqual(piv_lvl, 99.0, places=4)
+        self.assertGreaterEqual(body_atr, snr_bot.X1S_BODY)
+        self.assertGreater(atr4, 0)
+
+
+if __name__ == '__main__':
+    unittest.main()

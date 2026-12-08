@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Bot Binance USDⓈ-M Futures: PAIR A FINAL — Pure 1:2 TP/SL (research 8 Dec 2026 — 1 Pure SELL + 1 Pure BUY, ZERO Auto-Close).
-Version 2026.12.08.1: P12S (ALTV2-H4 rolling + H1-Retest RTx SELL, SL 1.2×ATR H4, SLmax 8%, Pure RR 1:2) +
+Version 2026.12.08.2: P12S (ALTV2-H4 rolling + H1-Retest RTx SELL, SL 1.2×ATR H4, SLmax 8%, Pure RR 1:2) +
                       P12B (BIGB 2h≥1.8% Top-8 RS24 Market BUY, SL 2.0×ATR H1, Pure RR 1:2).
 100% Market Order, NO Partial TP, NO Break-Even, ZERO Auto-Close (100% murni SL/TP di server Binance).
 Posisi lama dari versi sebelumnya (IFVG / SQZ / BIGB / ALTS / dll.) tetap dipantau sampai tertutup sendiri di SL / TP.
@@ -62,7 +62,7 @@ STOP_FILE = os.path.join(HERE, 'stop.flag')
 RESET_FILE = os.path.join(HERE, 'reset.flag')
 BAT_FILE = os.path.join(HERE, 'start_bot.bat')
 TASK = 'SNR Bot'
-BOT_VERSION = '2026.12.08.1'
+BOT_VERSION = '2026.12.08.2'
 LOCK_PORT = 47219
 
 DEFAULT_CONFIG = {
@@ -285,12 +285,18 @@ def closed_klines_paged(api, sym, interval, total, now_s):
     """Fetch >1500 closed klines (oldest first) using Binance endTime pagination (max 1500 per call)."""
     out = []; end_ms = None
     while len(out) < total:
-        lim = min(1500, total - len(out))
-        batch = closed_klines(api, sym, interval, lim, now_s, end_ms=end_ms)
+        lim = min(1500, total - len(out) + (1 if end_ms is None else 0))
+        params = {'symbol': sym, 'interval': interval, 'limit': lim}
+        if end_ms is not None: params['endTime'] = int(end_ms)
+        rows = api.get('/fapi/v1/klines', params)
+        if not rows: break
+        batch = [[int(r[0]) // 1000, float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[7])] for r in rows if int(r[6]) // 1000 < now_s]
         if not batch: break
         out = batch + out
-        if len(batch) < lim: break
-        end_ms = batch[0][0] * 1000 - 1
+        if len(out) >= total or len(rows) < lim: break
+        nxt_end = batch[0][0] * 1000 - 1
+        if end_ms is not None and nxt_end >= end_ms: break
+        end_ms = nxt_end
         time.sleep(0.04)
     seen = {}; dedup = []
     for row in out:

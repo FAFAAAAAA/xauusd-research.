@@ -377,3 +377,38 @@ test('crypto strategy eras: active PAIR A is isolated from archived Alt Sell era
   assert.equal(flowInEra(before, CRYPTO_ACTIVE), false);
   assert.equal(flowInEra(after, CRYPTO_ACTIVE), true);
 });
+
+test('radar gauge: P12S only turns green (go) when H1 RTx breaks green low, never on early near/wait_green', async () => {
+  const { radarGauge } = await import('../src/lib/core/radar-gauge');
+  // Early near stage: even when live price dips below H4 support (dist <= 0), still needs H4 close >= 1.2 ATR + H1 RTx -> NOT green
+  const nearFar = radarGauge({ strat: 'xs', stage: 'near', dist: 0.7 });
+  assert.equal(nearFar.tone, 'far');
+  assert.equal(nearFar.fill, 0.25);
+
+  const nearAtSup = radarGauge({ strat: 'xs', stage: 'near', dist: -0.05 });
+  assert.equal(nearAtSup.tone, 'near');
+  assert.equal(nearAtSup.fill, 0.5);
+
+  // wait_green: H4 breakdown happened, still waiting for 1 green H1 candle -> yellow (not green)
+  const waitGreen = radarGauge({ strat: 'xs', stage: 'wait_green', dist: 0 });
+  assert.equal(waitGreen.tone, 'near');
+  assert.equal(waitGreen.fill, 0.65);
+
+  // rtx waiting above greenLow -> yellow 75% (higher than wait_green)
+  const rtxWait = radarGauge({ strat: 'xs', stage: 'rtx', dist: 0.2 });
+  assert.equal(rtxWait.tone, 'near');
+  assert.equal(rtxWait.fill, 0.75);
+
+  // rtx breaking below greenLow (dist <= 0) -> green 100% (ready on next H1 close)
+  const rtxGo = radarGauge({ strat: 'xs', stage: 'rtx', dist: -0.02 });
+  assert.equal(rtxGo.tone, 'go');
+  assert.equal(rtxGo.fill, 1);
+
+  // P12B (immediate Market BUY on H1 close above trigger) -> green 100% when dist <= 0
+  assert.equal(radarGauge({ strat: 'xb', dist: -0.1 }).tone, 'go');
+  assert.equal(radarGauge({ strat: 'xb', dist: -0.1 }).fill, 1);
+  assert.equal(radarGauge({ strat: 'xb', dist: 0.2 }).tone, 'near');
+  assert.equal(radarGauge({ strat: 'xb', dist: 0.2 }).fill, 0.75);
+  assert.equal(radarGauge({ strat: 'xb', dist: 0.8 }).tone, 'far');
+  assert.equal(radarGauge({ strat: 'xb', dist: 0.8 }).fill, 0.25);
+});

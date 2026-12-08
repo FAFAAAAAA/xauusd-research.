@@ -7,6 +7,7 @@ import { SecHead, Seg, Sheet, Spinner } from './Status';
 import type { Candle } from '@/lib/core/types';
 import type { ChartLevel } from './CandleChart';
 import { useRadar, type RadarItemView } from './radarStore';
+import { radarGauge } from '@/lib/core/radar-gauge';
 
 const CandleChart = dynamic(() => import('./CandleChart'), { ssr: false });
 
@@ -23,21 +24,10 @@ const fetchK = (sym: string, iv: string, limit: number) => Promise.any([
 ]).then((rows) => (Array.isArray(rows) ? rows.map(toCandle) : null)).catch(() => null);
 
 const coin = (s: string) => s.replace(/USDT$/, '');
-/** how close a coin is to its signal, 0..1 (1 = the level is already passed, waiting for the candle close) */
-const closeness = (it: Item) => (it.dist == null ? 0 : Math.min(1, Math.max(0, 1 - it.dist)));   // 1 ATR away = empty, at the level = full
-const passed = (it: Item) => it.dist != null && it.dist <= 0;
-const sayClose = (it: Item) => (passed(it) ? 'sudah lolos level, tunggu candle tutup' : `${Math.round(closeness(it) * 100)}% menuju level`);
-/** filled share of the line: ¼ / ½ / ¾ as the price comes closer, full (green) when the level is already passed */
-const fill = (it: Item): number => {
-  if (passed(it)) return 1;
-  const d = it.dist ?? 1;
-  return d <= 0.33 ? 0.75 : d <= 0.66 ? 0.5 : 0.25;
-};
-/** a short line (owner's design, 29 Nov 2026): red under half, yellow from half, full bright green = level broken */
+/** a short line (owner's design): red = far, yellow = approaching / waiting H1 RTx, full bright green = ready on next H1 close */
 function Gauge({ it }: { it: Item }) {
-  const f = fill(it), done = f >= 1;
-  const tone = done ? 'go' : f >= 0.5 ? 'near' : 'far';   // red under half, yellow from half, green = break
-  return <span className={`rd-line ${tone}`} role="img" aria-label={sayClose(it)} title={sayClose(it)}><i style={{ width: `${f * 100}%` }} /></span>;
+  const g = radarGauge(it);
+  return <span className={`rd-line ${g.tone}`} role="img" aria-label={g.label} title={g.label}><i style={{ width: `${g.fill * 100}%` }} /></span>;
 }
 
 function RadarChart({ it, tz, held }: { it: Item; tz: string; held: boolean }) {
@@ -100,7 +90,7 @@ export default function Radar({ tz }: { tz: string }) {
     {!v ? (err ? <p className="small mute">Gagal memuat radar.</p> : <div style={{ padding: 12 }}><Spinner /></div>)
       : !v.items.length ? <p className="small mute" style={{ margin: 0 }}>{v.building && !v.builtAt ? 'Memindai koin…' : 'Belum ada sinyal dekat.'}</p>
       : <div className="hcards">
-        {[...v.items].sort((a, b) => fill(b) - fill(a) || (a.dist ?? 9) - (b.dist ?? 9) || (a.at ?? 0) - (b.at ?? 0)).map((it) => {
+        {[...v.items].sort((a, b) => radarGauge(b).fill - radarGauge(a).fill || (a.dist ?? 9) - (b.dist ?? 9) || (a.at ?? 0) - (b.at ?? 0)).map((it) => {
           const held = it.strat === 'xs' && v.btcDrop != null && v.btcDrop < -0.03;
           return (
             <button key={`${it.strat}-${it.sym}`} className="hcard opencard" onClick={() => setOpen(it)}>
