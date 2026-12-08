@@ -352,3 +352,28 @@ test('radar PAIR A FINAL helpers: radarBar on H1 close, xsCandidate (near, SLmax
   const h1Fired: K[] = [...h1Rtx, [brkCloseMs + 2 * H, 96.5, 96.5, 95.0, 95.2, 10]];
   assert.equal(xsCandidate(h4Brk, h1Fired, brkCloseMs + 3 * H), null, 'already-fired RTx is suppressed');
 });
+
+test('crypto strategy eras: active PAIR A is isolated from archived Alt Sell era', async () => {
+  const { CRYPTO_ACTIVE, CRYPTO_ARCHIVES, inCryptoEra, flowInEra } = await import('../src/lib/core/markets');
+  const altSell = CRYPTO_ARCHIVES.find((a) => a.id === 'alt-sell');
+  assert.ok(altSell && altSell.name === 'Alt Sell', 'Alt Sell archive exists');
+  const before = Date.UTC(2026, 11, 7, 12, 0), after = Date.UTC(2026, 11, 8, 12, 0);
+  // Active PAIR A includes xs & xb only (never old strategies)
+  assert.equal(inCryptoEra({ strategy: 'xs', openedAt: after }, CRYPTO_ACTIVE), true);
+  assert.equal(inCryptoEra({ strategy: 'xb', openedAt: after }, CRYPTO_ACTIVE), true);
+  assert.equal(inCryptoEra({ strategy: 'a2', openedAt: before }, CRYPTO_ACTIVE), false);
+  assert.equal(inCryptoEra({ strategy: 'snr', openedAt: before }, CRYPTO_ACTIVE), false);
+  // Alt Sell archive includes all previous crypto strategies (and never PAIR A)
+  for (const k of ['iv', 'sq', 'bh', 'a2', 'v2s', 'v2b', 'snr', 'btc', 'alt', 'mb', 'lst', 'z7', 'bz']) {
+    assert.equal(inCryptoEra({ strategy: k, openedAt: before }, altSell!), true, `Alt Sell includes ${k}`);
+  }
+  assert.equal(inCryptoEra({ strategy: 'xs', openedAt: after }, altSell!), false);
+  assert.equal(inCryptoEra({ strategy: 'xb', openedAt: after }, altSell!), false);
+  // Manual 'lain' trades and cashflows split cleanly by era boundary
+  assert.equal(inCryptoEra({ strategy: 'lain', openedAt: before }, altSell!), true);
+  assert.equal(inCryptoEra({ strategy: 'lain', openedAt: before }, CRYPTO_ACTIVE), false);
+  assert.equal(inCryptoEra({ strategy: 'lain', openedAt: after }, CRYPTO_ACTIVE), true);
+  assert.equal(flowInEra(before, altSell!), true);
+  assert.equal(flowInEra(before, CRYPTO_ACTIVE), false);
+  assert.equal(flowInEra(after, CRYPTO_ACTIVE), true);
+});

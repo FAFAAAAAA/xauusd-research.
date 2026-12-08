@@ -4,9 +4,10 @@ import { call, fmt, px, usePeek } from '@/components/client';
 import { ErrorBox, Flash, Loading, PageHead, SecHead, Seg, Sheet, Spinner, toast } from '@/components/Status';
 import Link from 'next/link';
 import { MarketSwitch, useMarket } from '@/components/MarketSwitch';
-import { JOURNAL_KEYS, RETIRED, isMt5Key, isNasKey, marketOfJournal } from '@/lib/core/markets';
+import { CRYPTO_ACTIVE, JOURNAL_KEYS, RETIRED, flowInEra, inCryptoEra, isMt5Key, isNasKey, marketOfJournal } from '@/lib/core/markets';
 import { driftReport, liveSignalFrom, lotFor, type JournalTrade, type JournalStats } from '@/lib/core/journal';
 import TradeDashboard, { type CashFlow } from '@/components/TradeDashboard';
+import { BT, CRYPTO_QTY_KEYS, NAME, RESULT, coinOf, dir_, hm, money, tone, usd2 } from '@/components/TradeMeta';
 import LiveTradeChart from '@/components/LiveTradeChart';
 import BtcChart from '@/components/BtcChart';
 import Radar from '@/components/Radar';
@@ -15,45 +16,9 @@ import { useBtcDay, pctText } from '@/components/btcDay';
 import StrategyInfo, { STRATEGY_INFO } from '@/components/StrategyInfo';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const money = (n: number | null | undefined) => (n == null || !Number.isFinite(n) ? '—' : `${n < 0 ? '−' : n > 0 ? '+' : ''}$${Math.abs(n).toFixed(2)}`);
-const tone = (n: number | null | undefined) => (n == null ? '' : n > 0 ? 'pos' : n < 0 ? 'neg' : '');
 const num = (s: string) => (s.trim() === '' ? NaN : Number(s.replace(',', '.')));
-// Backtest reference (Exness Raw Spread costs + swap, 2004–2026, RR 1:2): what live results should be compared with.
-// Internal journal key 'v2' = "v1 XAU" (volbreak-v5); 'v1' / 'v3' are older strategies, kept only for old journal rows.
-const BT: Record<string, { win: number; perMonth: number; label: string }> = {
-  v2: { win: 0.342, perMonth: 5.0, label: 'v1 XAU' },   // + ±15% impas (BE)
-  nas: { win: 0.431, perMonth: 5.6, label: 'v1 NAS' },
-  ibs: { win: 0.75, perMonth: 1.8, label: 'NAS IBS' },   // EA v1.08 dip-buys, Exness costs + swap, 2018–Oct 2026 (research 29 Nov 2026)
-  n2: { win: 0.582, perMonth: 1.9, label: 'NAS N2' },
-  n1: { win: 0.597, perMonth: 1.8, label: 'NAS N1' },
-  v1: { win: 0.466, perMonth: 2.5, label: 'v1 Level' },  // Level BUY only (EA v1.06+, SELL off), Exness costs + swap, 2018–Oct 2026 (research 22 Nov 2026)
-  btc: { win: 0.456, perMonth: 4.3, label: 'BIG' },  // bot BIG part: 6 largest coins, strong break + BTC > EMA200 H4, max 3 open (research 21 Nov 2026), Binance costs
-  mb: { win: 0.431, perMonth: 3.1, label: 'MACD' },
-  lst: { win: 0.476, perMonth: 5.4, label: 'LISTING' },  // SELL new Binance listings 24 h after listing, SL 10% / TP 20%, max 3 open (research 22 Nov 2026)  // MACD double bottom BUY, liquid altcoins, near EMA200 H4, max 3 open (research 21 Nov 2026)
-  alt: { win: 0.386, perMonth: 15.2, label: 'v2 ALT (lama)' },  // research portfolio max 3, corrected slot bug 11 Nov 2026
-  snr: { win: 0.41, perMonth: 27, label: 'ALT' },  // 26 bot coins, portfolio max 3, H4 close (corrected 11 Nov 2026)
-  // bot 2026.12.08.1 (PAIR A FINAL: P12S + P12B, Pure 1:2 TP/SL, NO partial, NO BE, ZERO auto-close, default max 6 each, max 12 open),
-  // 155 coins Jan 2021 - Oct 2026, Binance costs + slippage + funding
-  xs: { win: 0.435, perMonth: 18.1, label: 'P12S' },
-  xb: { win: 0.398, perMonth: 19.1, label: 'P12B' },
-  iv: { win: 0.503, perMonth: 5.0, label: 'IFVG' },
-  sq: { win: 0.448, perMonth: 5.5, label: 'SQZ' },
-  bh: { win: 0.505, perMonth: 7.9, label: 'BIGB' },
-  a2: { win: 0.442, perMonth: 9.2, label: 'ALTS' },
-  v2s: { win: 0.45, perMonth: 7.4, label: 'V2B SELL' },  // V2_B H8 breakdown SELL on all liquid altcoins, RR 1:2 (audit Dec 2026)
-  v2b: { win: 0.51, perMonth: 4.2, label: 'V2B BUY' },   // V2_B BTC H4 breakout -> ETH/SOL/DOGE BUY, RR 1:2 (audit Dec 2026)
-  z7: { win: 0.408, perMonth: 7.9, label: 'Z7' },  // compression breakdown SELL, every liquid coin, max 3 open, 448 coins incl. delisted (research 28 Nov 2026)
-  bz: { win: 0.393, perMonth: 16.5, label: 'BZ' },  // Bollinger squeeze SELL, every liquid coin, max 2 open (research 15 Nov 2026)
-};
-const NAME: Record<string, string> = { xs: 'P12S', xb: 'P12B', iv: 'IFVG', sq: 'SQZ', bh: 'BIGB', a2: 'ALTS', v2: 'v1 XAU', nas: 'v1 NAS', ibs: 'NAS IBS', n2: 'NAS N2', n1: 'NAS N1', v2s: 'V2B SELL', v2b: 'V2B BUY', btc: 'BIG', alt: 'v2 ALT (lama)', snr: 'ALT', mb: 'MACD', lst: 'LISTING', z7: 'Z7', bz: 'BZ', v1: 'v1 Level', v3: 'v3 BOS (lama)', lain: 'lain', all: 'Semua' };
 interface Draft { strategy: string; side: 'BUY' | 'SELL'; entry: string; sl: string; tp: string; lot: string; note: string }
 const EMPTY: Draft = { strategy: 'v2', side: 'BUY', entry: '', sl: '', tp: '', lot: '', note: '' };
-// coin of a bot trade: the note is "Bot Binance SANDUSDT …"
-/** duration as plain numbers, hours.minutes (e.g. 5.12, 27.05) */
-const hm = (ms: number) => { const m = Math.max(0, Math.round(ms / 60_000)); return `${Math.floor(m / 60)}.${String(m % 60).padStart(2, '0')}`; };
-const dir_ = (t: JournalTrade) => (t.side === 'BUY' ? 1 : -1);
-const coinOf = (t: JournalTrade) => (/Bot Binance ([0-9A-Z]+)/.exec(t.note ?? '')?.[1] ?? '').replace(/USDT$/, '');
-const RESULT: Record<string, string> = { tp: 'TP', sl: 'SL', be: 'Impas', manual: 'Manual' };
 
 export default function TradePage() {
   const [d, setD] = usePeek<any>('/api/live');
@@ -165,11 +130,13 @@ export default function TradePage() {
   if (!d || !j) return <><PageHead title="Trade" /><Loading /></>;
   const tz = d.timezone;
   const signals = (d.events as any[]).map((e) => ({ e, s: liveSignalFrom(e.extra, e.price) })).filter((x) => x.s);
-  // only the chosen market's journal (Forex: v1 XAU, v1 NAS · Crypto: v1 BTC, v1 ALT; 'lain' shows in both)
+  // only the chosen market's journal; for Crypto, dashboard & history isolate the active strategy era (PAIR A),
+  // while previous strategies live cleanly under Atur -> Arsip strategi (Alt Sell).
   const inMarket = (t: JournalTrade) => { const m = marketOfJournal(t.strategy); return m === 'both' || m === market; };
+  const activeTrades = market === 'crypto' ? j.trades.filter((t) => inCryptoEra(t, CRYPTO_ACTIVE)) : j.trades.filter(inMarket);
   const openT = j.trades.filter((t) => t.result === 'open' && inMarket(t));
-  const closedT = j.trades.filter((t) => t.result !== 'open' && inMarket(t));
-  const drift = market === 'crypto' ? driftReport(j.trades) : [];
+  const closedT = activeTrades.filter((t) => t.result !== 'open');
+  const drift = market === 'crypto' ? driftReport(activeTrades) : [];
   const stratOf = (label: string) => (/^x1s\b/i.test(label) ? 'xs' : /^x1b\b/i.test(label) ? 'xb' : /^ifvg\b/i.test(label) ? 'iv' : /^sqz\b|^q09\b/i.test(label) ? 'sq' : /^alts\b|^alt ?v2\b/i.test(label) ? 'a2' : /^bigb\b|^b_?h1\b/i.test(label) ? 'bh' : /^v2b ?sell/i.test(label) ? 'v2s' : /^v2b ?buy/i.test(label) ? 'v2b' : /^v1 ?snr|snr-sell/i.test(label) ? 'snr' : /^macd\b|macd-db/i.test(label) ? 'mb' : /^listing\b/i.test(label) ? 'lst' : /^z7\b|compression/i.test(label) ? 'z7' : /^bz\b|bollinger/i.test(label) ? 'bz' : /^v[12] ?alt|alt-breakdown/i.test(label) ? 'alt' : /^v1 ?btc|crypto-donchian/i.test(label) ? 'btc' : /^v1 ?nas|nas-donchian/i.test(label) ? 'nas' : /^v1 ?xau|^v2\b|volbreak/i.test(label) ? 'v2' : 'lain');
 
   // history card in the style of Binance "Riwayat Posisi", simplified: coin, side, result, P&L, entry → exit, opened / closed, duration
@@ -184,14 +151,21 @@ export default function TradePage() {
       <span className={`op-pnl ${tone(t.pnl)}`}>{money(t.pnl)}</span>
     </button>
   );
-  // deposit / withdraw row (one compact line)
-  const flowsAll: CashFlow[] = (market === 'crypto' ? j.cashflow?.crypto : j.cashflow?.forex) ?? [];
+  // deposit / withdraw row (one compact line); for Crypto, sliced to the active strategy era
+  const flowsAll: CashFlow[] = market === 'crypto'
+    ? ((j.cashflow?.crypto ?? []).filter((c) => flowInEra(c.at, CRYPTO_ACTIVE)))
+    : (j.cashflow?.forex ?? []);
   // balance after each deposit / withdraw, counted back from the live balance: minus every later closed trade and later deposit / withdraw
   const liveW = market === 'crypto' ? j.binance?.wallet : j.mt5?.wallet;
   const balAfter = (c: CashFlow) => (liveW == null || !Number.isFinite(liveW) ? null
     : liveW - closedT.reduce((a, t) => a + ((t.closedAt ?? t.openedAt) > c.at ? Number(t.pnl ?? 0) : 0), 0)
       - flowsAll.reduce((a, f) => a + (f.at > c.at || (f.at === c.at && f.id > c.id) ? f.amount : 0), 0));
-  const usd2 = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const activeFirstAt = activeTrades.reduce((m, t) => Math.min(m, t.openedAt), Infinity);
+  const activeClosedPnl = closedT.reduce((a, t) => a + Number(t.pnl ?? 0), 0);
+  const activeNetFlow = flowsAll.filter((c) => c.at > activeFirstAt).reduce((a, c) => a + c.amount, 0);
+  const cryptoFallbackStart = j.binance && Number.isFinite(j.binance.wallet)
+    ? Math.max(1, Math.round((j.binance.wallet - activeClosedPnl - activeNetFlow) * 100) / 100)
+    : CRYPTO_ACTIVE.fallbackStart;
   const flowRow = (c: CashFlow) => {
     const inn = c.amount > 0, after = balAfter(c);
     return (
@@ -253,8 +227,8 @@ export default function TradePage() {
  />
       <MarketSwitch value={market} onChange={(m) => { setMarket(m); setDraft(null); }} />
 
-      <TradeDashboard trades={j.trades.filter(inMarket)} market={market} tz={tz} live={market === 'crypto' ? j.binance ?? null : j.mt5 ?? null}
-        cashflow={(market === 'crypto' ? j.cashflow?.crypto : j.cashflow?.forex) ?? []}
+      <TradeDashboard trades={activeTrades} market={market} startKey={market === 'crypto' ? CRYPTO_ACTIVE.startKey : 'forex'} label={market === 'crypto' ? CRYPTO_ACTIVE.name : 'Forex'} tz={tz} live={market === 'crypto' ? j.binance ?? null : j.mt5 ?? null}
+        cashflow={flowsAll}
         openSlot={<>
           {/* Bitcoin today, above the open positions: % from today's daily open (00:00 UTC), tap for the chart */}
           {market === 'crypto' ? <section className="group">
@@ -273,7 +247,7 @@ export default function TradePage() {
           {market === 'crypto' ? <Radar tz={tz} /> : null}
         </>}
         openPnl={openTotal}
-        fallbackStart={market === 'crypto' ? 199.02 : 209.99}
+        fallbackStart={market === 'crypto' ? cryptoFallbackStart : 209.99}
         groupOf={market === 'crypto' ? (t) => coinOf(t) || NAME[t.strategy] || t.strategy : (t) => NAME[t.strategy] ?? t.strategy}
         renderTrades={(list) => <div className="hcards">{list.map(tradeRow)}</div>} />
 
@@ -430,7 +404,7 @@ export default function TradePage() {
                 <span><span className="k">Dibuka</span><strong>{fmt(detail.openedAt, tz)}</strong></span>
                 <span><span className="k">Ditutup</span><strong>{detail.closedAt ? fmt(detail.closedAt, tz) : '—'}</strong></span>
                 <span><span className="k">Durasi</span><strong>{detail.closedAt ? hm(detail.closedAt - detail.openedAt) : hm(Date.now() - detail.openedAt)}</strong></span>
-                <span><span className="k">{['btc', 'alt', 'snr', 'mb', 'lst', 'z7', 'bz', 'v2s', 'v2b', 'a2', 'iv', 'sq', 'bh', 'xs', 'xb'].includes(detail.strategy) ? 'Jumlah' : 'Lot'}</span><strong>{['btc', 'alt', 'snr', 'mb', 'lst', 'z7', 'bz', 'v2s', 'v2b', 'a2', 'iv', 'sq', 'bh', 'xs', 'xb'].includes(detail.strategy) ? detail.lot : detail.lot.toFixed(2)}</strong></span>
+                <span><span className="k">{CRYPTO_QTY_KEYS.has(detail.strategy) ? 'Jumlah' : 'Lot'}</span><strong>{CRYPTO_QTY_KEYS.has(detail.strategy) ? detail.lot : detail.lot.toFixed(2)}</strong></span>
               </div>
               <div className="dt-actions">
                 <button className="btn" onClick={async () => { const t = detail; setDetail(null); await fix(t); }}>Koreksi</button>

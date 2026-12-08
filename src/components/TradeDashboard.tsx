@@ -19,18 +19,19 @@ const readStart = (m: string, fallback: number) => { try { const v = Number(loca
 
 export interface CashFlow { id: string; at: number; amount: number; asset: string; type: string }
 
-export default function TradeDashboard({ trades, market, tz, fallbackStart, groupOf, renderTrades, live = null, cashflow = [], openSlot = null, openPnl = null }: {
+export default function TradeDashboard({ trades, market, tz, fallbackStart, groupOf, renderTrades, live = null, cashflow = [], openSlot = null, openPnl = null, startKey, label }: {
   trades: JournalTrade[]; cashflow?: CashFlow[]; openSlot?: React.ReactNode; openPnl?: number | null; market: string; tz: string; fallbackStart: number; live?: { wallet: number; upnl: number; at: number } | null;
-  groupOf: (t: JournalTrade) => string; groupLabel?: string; renderTrades: (list: JournalTrade[]) => React.ReactNode;
+  groupOf: (t: JournalTrade) => string; groupLabel?: string; renderTrades: (list: JournalTrade[]) => React.ReactNode; startKey?: string; label?: string;
 }) {
+  const storageKey = startKey ?? market;
   const [start, setStart] = useState(fallbackStart);
-  useEffect(() => { setStart(readStart(market, fallbackStart)); }, [market, fallbackStart]);
+  useEffect(() => { setStart(readStart(storageKey, fallbackStart)); }, [storageKey, fallbackStart]);
   // starting balance editor (bottom sheet, not a browser prompt)
   const [edit, setEdit] = useState<string | null>(null);
   const saveStart = () => {
     const n = Number(String(edit ?? '').replace(',', '.'));
     if (!(n > 0)) return;
-    try { localStorage.setItem(key(market), String(n)); } catch { /* ignore */ }
+    try { localStorage.setItem(key(storageKey), String(n)); } catch { /* ignore */ }
     setStart(n); setEdit(null);
   };
 
@@ -136,7 +137,7 @@ export default function TradeDashboard({ trades, market, tz, fallbackStart, grou
       {edit != null ? (
         <Sheet title="Saldo awal" onClose={() => setEdit(null)}>
           <div className="stack">
-            <p className="mute small" style={{ margin: 0 }}>Dipakai untuk menghitung saldo sekarang dan pertumbuhannya ({market === 'crypto' ? 'Crypto' : 'Forex'}).</p>
+            <p className="mute small" style={{ margin: 0 }}>Dipakai untuk menghitung saldo sekarang dan pertumbuhannya ({label ?? (market === 'crypto' ? 'Crypto' : 'Forex')}).</p>
             <label className="field">Saldo awal (USD)
               <input inputMode="decimal" autoFocus value={edit} onChange={(e) => setEdit(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') saveStart(); }} />
             </label>

@@ -29,3 +29,51 @@ export const marketOfStrategy = (s: string): Market => VERSION[s] ?? 'forex';
 export const marketOfSymbol = (s: string): Market => (instrumentSpec(String(s))?.group === 'Kripto' ? 'crypto' : 'forex');
 /** journal key → market; 'lain' (other) shows in both */
 export const marketOfJournal = (k: string): Market | 'both' => (k === 'xs' || k === 'xb' || k === 'iv' || k === 'sq' || k === 'a2' || k === 'bh' || k === 'btc' || k === 'alt' || k === 'snr' || k === 'mb' || k === 'lst' || k === 'z7' || k === 'bz' || k === 'v2s' || k === 'v2b' ? 'crypto' : k === 'lain' ? 'both' : 'forex');
+
+export interface CryptoEra {
+  id: string;
+  name: string;
+  subtitle: string;
+  keys: readonly string[];
+  startKey: string;
+  fallbackStart: number;
+  since: number;
+  until: number | null;
+}
+
+/** Active crypto strategy era shown on the Trade page.
+ *  When switching to a new strategy in the future, move the current era into CRYPTO_ARCHIVES and update CRYPTO_ACTIVE. */
+export const CRYPTO_ACTIVE: CryptoEra = {
+  id: 'pair-a',
+  name: 'PAIR A',
+  subtitle: 'P12S + P12B · Pure 1:2',
+  keys: ['xs', 'xb'],
+  startKey: 'crypto_pair_a',
+  fallbackStart: 400.27,
+  since: Date.UTC(2026, 11, 8, 0, 0),
+  until: null,
+};
+
+/** Archived crypto strategy eras accessible under Atur → Arsip strategi (each opens a full Trade-style view with history). */
+export const CRYPTO_ARCHIVES: readonly CryptoEra[] = [
+  {
+    id: 'alt-sell',
+    name: 'Alt Sell',
+    subtitle: 'Arsip strategi lama · ALT, BIG, ALTS, BIGB, IFVG, SQZ, V2B, Z7, BZ, MACD, LISTING',
+    keys: ['iv', 'sq', 'bh', 'a2', 'v2s', 'v2b', 'snr', 'btc', 'alt', 'mb', 'lst', 'z7', 'bz'],
+    startKey: 'crypto',
+    fallbackStart: 199.02,
+    since: 0,
+    until: Date.UTC(2026, 11, 8, 0, 0),
+  },
+];
+
+export function inCryptoEra(t: { strategy: string; openedAt: number }, era: CryptoEra): boolean {
+  if (era.keys.includes(t.strategy)) return true;
+  if (t.strategy === 'lain') return t.openedAt >= era.since && (era.until == null || t.openedAt < era.until);
+  return false;
+}
+
+export function flowInEra(at: number, era: CryptoEra): boolean {
+  return at >= era.since && (era.until == null || at < era.until);
+}

@@ -5,6 +5,7 @@ import { call, fmt, usePeek } from '@/components/client';
 import { CopyButton, ErrorBox, Loading, PageHead, Seg, Sheet, Spinner, Status, copyText, toast } from '@/components/Status';
 import { FileText } from '@/components/FileText';
 import { BotControlCard } from '@/components/BotControl';
+import { CRYPTO_ARCHIVES } from '@/lib/core/markets';
 import { TIMEFRAMES } from '@/lib/core/types';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -26,6 +27,17 @@ export default function Settings() {
         <EaSetup tz={s.timezone} />
         <FeedSetup tz={s.timezone} />
         <TradingView s={s} />
+      </div>
+      <p className="at-h">ARSIP STRATEGI</p>
+      <div className="at-apps">
+        {CRYPTO_ARCHIVES.map((a) => (
+          <Link key={a.id} href={`/settings/archive/${a.id}`} className="ap-btn" aria-label={`Arsip strategi ${a.name}`}>
+            <span className="ap-ic">
+              <svg viewBox="0 0 24 24"><path d={ICON.arsip} /></svg>
+            </span>
+            <small>{a.name}</small>
+          </Link>
+        ))}
       </div>
       <p className="at-h">LAINNYA</p>
       <div className="at-apps">
@@ -50,6 +62,7 @@ const ICON: Record<string, string> = {
   zona: 'M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
   'impor-tv': 'M12 3v12M7 10l5 5 5-5M4 21h16',
   error: 'M12 3 2 21h20L12 3zM12 10v5M12 18h.01',
+  arsip: 'M21 8v13H3V8M1 3h22v5H1zM10 12h4',
 };
 const SHORT: Record<string, string> = { telegram: 'Telegram', ea: 'EA & bot', sinyal: 'Sinyal XAU', tradingview: 'TradingView', tampilan: 'Tampilan', data: 'Data harga', zona: 'Zona', 'impor-tv': 'Impor TV', error: 'Error' };
 
@@ -236,7 +249,7 @@ function EaSetup({ tz }: { tz: string }) {
   const last = info?.lastReport as { at: number; event: string } | null;
   const [botV, setBotV] = useState<string | null>(null);
   useEffect(() => { call<any>('/api/bot-control').then((x) => setBotV(x?.seen?.applied?.version || null)).catch(() => {}); }, []);
-  const newest = '2026.12.06.2';
+  const newest = '2026.12.08.1';
   return (
     <Group id="ea" title="EA MT5 & bot Binance (otomatis)" sub={botV ? `Bot v${botV}${botV >= newest ? ' · terbaru' : ' · ada update'}` : info?.configured ? (last ? `Laporan terakhir ${fmt(last.at, tz)}` : 'Kunci siap, belum ada laporan') : 'Belum diatur'}>
       <div className={`at-ver ${botV && botV >= newest ? 'ok' : 'old'}`}>
