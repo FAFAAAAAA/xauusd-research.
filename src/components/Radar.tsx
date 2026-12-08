@@ -8,6 +8,7 @@ import type { Candle } from '@/lib/core/types';
 import type { ChartLevel } from './CandleChart';
 import { useRadar, type RadarItemView } from './radarStore';
 import { radarGauge } from '@/lib/core/radar-gauge';
+import RadarGuide from './RadarGuide';
 
 const CandleChart = dynamic(() => import('./CandleChart'), { ssr: false });
 
@@ -27,7 +28,7 @@ const coin = (s: string) => s.replace(/USDT$/, '');
 /** a short line (owner's design): red = far, yellow = approaching / waiting H1 RTx, full bright green = ready on next H1 close */
 function Gauge({ it }: { it: Item }) {
   const g = radarGauge(it);
-  return <span className={`rd-line ${g.tone}`} role="img" aria-label={g.label} title={g.label}><i style={{ width: `${g.fill * 100}%` }} /></span>;
+  return <span className={`rd-line ${g.tone}`} role="img" aria-label={g.label} title={g.label}><i style={{ transform: `scaleX(${g.fill})` }} /></span>;
 }
 
 function RadarChart({ it, tz, held }: { it: Item; tz: string; held: boolean }) {
@@ -84,9 +85,27 @@ export default function Radar({ tz }: { tz: string }) {
   useEffect(() => { import('./CandleChart').catch(() => undefined); }, []);   // chart code ready before the first tap
   const { view: v, err } = useRadar();
   const [open, setOpen] = useState<Item | null>(null);
+  const [guideOpen, setGuideOpen] = useState(false);
   const checkedAt = v?.builtAt ? new Date(v.builtAt).toLocaleTimeString('id-ID', { timeZone: tz, hour: '2-digit', minute: '2-digit' }) : undefined;
   return <section className="group">
-    <SecHead title={<span className="rd-eye" role="img" aria-label="Radar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3.2" /><circle cx="13.2" cy="10.8" r="0.9" fill="currentColor" stroke="none" /></svg></span>} meta={checkedAt} />
+    <SecHead title={<span className="rd-eye" role="img" aria-label="Radar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3.2" /><circle cx="13.2" cy="10.8" r="0.9" fill="currentColor" stroke="none" /></svg></span>}>
+      <span className="rd-head-right">
+        {checkedAt ? <span className="meta">{checkedAt}</span> : null}
+        <button
+          type="button"
+          className="rd-info-btn"
+          aria-label="Cara baca garis radar"
+          title="Cara baca garis radar"
+          onClick={() => setGuideOpen(true)}
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9.5" />
+            <path d="M12 11v5" />
+            <circle cx="12" cy="7.6" r="0.9" fill="currentColor" stroke="none" />
+          </svg>
+        </button>
+      </span>
+    </SecHead>
     {!v ? (err ? <p className="small mute">Gagal memuat radar.</p> : <div style={{ padding: 12 }}><Spinner /></div>)
       : !v.items.length ? <p className="small mute" style={{ margin: 0 }}>{v.building && !v.builtAt ? 'Memindai koin…' : 'Belum ada sinyal dekat.'}</p>
       : <div className="hcards">
@@ -109,5 +128,6 @@ export default function Radar({ tz }: { tz: string }) {
       </div>}
     {/* the sheet lives outside the card (portal): a chart inside the card switched the card's :has() styles on and off -> a laggy flash on close */}
     {open ? createPortal(<Sheet title={`${coin(open.sym)} · ${NAME[open.strat]} ${open.side === 'BUY' ? 'Buy' : 'Sell'}`} onClose={() => setOpen(null)}><div className="dt-sheet"><RadarChart it={open} tz={tz} held={open.strat === 'xs' && v?.btcDrop != null && v.btcDrop < -0.03} /></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
+    {guideOpen ? createPortal(<Sheet title="Cara baca garis radar" onClose={() => setGuideOpen(false)}><div className="dt-sheet"><RadarGuide /></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
   </section>;
 }

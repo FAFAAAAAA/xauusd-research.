@@ -6,6 +6,7 @@ import { call } from './client';
 import { CompanyReport, CompanySettingsView, useCompany, useReport } from './Company';
 import { idrT, costIdrIn, usdT, type CashMove } from '@/lib/core/company';
 import { isMt5Key, isNasKey } from '@/lib/core/markets';
+import { radarGauge } from '@/lib/core/radar-gauge';
 
 /* Kantor (12 Nov 2026): a smooth isometric 3D office (black / white / yellow, day and night) shown on top of every page.
  * Every "employee" is one of our bots / EA methods and follows real data from /api/journal:
@@ -25,7 +26,7 @@ export interface OfficeData {
   cal?: Array<{ title: string; at: number; impact?: 'high' | 'medium'; name?: string }>;               // big US news coming up (CPI, FOMC, NFP…)
   btc?: number | null;                                       // Bitcoin % change today (from the 00:00 UTC daily open), realtime
   cashflow?: { crypto?: CashMove[]; forex?: CashMove[] };    // deposits / withdrawals / transfers reported by the bot and the EA
-  radar?: Array<{ sym: string; strat: string; side: string; dist: number | null }>;   // coins close to a bot signal (the Trade page radar)
+  radar?: Array<{ sym: string; strat: string; side: string; dist: number | null; stage?: 'near' | 'wait_green' | 'rtx'; at?: number }>;   // coins close to a bot signal (the Trade page radar)
 }
 export type ScreenLine = { k: string; v: string; color?: string; sub?: string; subColor?: string };
 
@@ -247,8 +248,9 @@ function sfx(kind: 'clap' | 'whip' | 'ding' | 'fanfare' | 'chirp') {
 }
 /** Radar (29 Nov 2026): coins close to a signal, from the Trade page radar. ALT watches the altcoins, BIG the big coins */
 let RADAR: NonNullable<OfficeData['radar']> = [];
-const radarFor = (id: string) => RADAR.filter((x) => (id === 'big' ? x.strat === 'xb' : id === 'alt' ? x.strat === 'xs' : false) && x.dist != null && x.dist <= 0.33)
-  .sort((a, b) => (a.dist ?? 9) - (b.dist ?? 9));
+const radarGaugeOf = (x: NonNullable<OfficeData['radar']>[number]) => radarGauge({ strat: x.strat === 'xb' ? 'xb' : 'xs', stage: x.stage, dist: x.dist });
+const radarFor = (id: string) => RADAR.filter((x) => (id === 'big' ? x.strat === 'xb' : id === 'alt' ? x.strat === 'xs' : false) && radarGaugeOf(x).fill >= 0.65)
+  .sort((a, b) => radarGaugeOf(b).fill - radarGaugeOf(a).fill || (a.dist ?? 9) - (b.dist ?? 9) || (a.at ?? 0) - (b.at ?? 0));
 const REKOR = { at: 0 };
 /** take-profit parties (29 Nov 2026): where, the profit text, and for how long */
 const CELEB: Array<{ room: number; x: number; y: number; text: string; t0: number; until: number }> = [];
@@ -2636,9 +2638,10 @@ function choose(p: Person, S: Record<string, Status>, a: Agent, taken: Set<strin
   if (a.run) { a.run = false; return { act: p.seat, dwell: rnd(25, 45) }; }
   // Radar: a coin of theirs is close to the level (or already through it, waiting for the H4 close): on alert at the desk / the TV
   const hot = radarFor(p.id)[0];
-  if (hot && (a.radarSeen !== `${hot.sym}:${(hot.dist ?? 1) <= 0}` || r < 0.45)) {
-    a.radarSeen = `${hot.sym}:${(hot.dist ?? 1) <= 0}`;
-    const c0 = hot.sym.replace(/USDT$/, ''), passed = (hot.dist ?? 1) <= 0;
+  const hotGo = !!hot && radarGaugeOf(hot).tone === 'go';
+  if (hot && (a.radarSeen !== `${hot.sym}:${hotGo}` || r < 0.45)) {
+    a.radarSeen = `${hot.sym}:${hotGo}`;
+    const c0 = hot.sym.replace(/USDT$/, ''), passed = hotGo;
     const line = passed ? any1([`${c0} sudah tembus! Tunggu H1 tutup…`, `${c0} lewat level! Deg-degan!`, `Ayo ${c0}, tutup di situ!`]) : any1([`${c0} hampir sinyal!`, `${c0} mendekati level…`, `Pantau ${c0}, dikit lagi!`]);
     if (r < 0.7 || a.act.id !== p.seat.id) return { act: { ...p.seat, label: passed ? 'SIAGA SINYAL' : 'PANTAU RADAR', say: [line, passed ? GR : BK] }, dwell: rnd(14, 24) };
     return { act: { ...SPOTS.find((q) => q.id === 'tv')!, id: `radar-tv-${p.id}`, label: 'LIHAT CHART', alt: undefined, say: [line, BK] }, dwell: rnd(6, 10) };
@@ -3155,7 +3158,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
         const forced = ((s.sleep || s.label === 'KIRIM PESAN' || s.label === 'ALARM') && a.act.id !== p.seat.id) || bosYelling;
         const changed = a.last !== s.label; a.last = s.label;
         const tpNews = !!s.tp && !s.sleep && a.celebrated !== (s.tag?.text ?? '') && !inEvent(p.id, wall) && !a.pending;    // a take profit just came in: celebrate now
-        const hot0 = radarFor(p.id)[0], radarNews = !!hot0 && !s.sleep && !inEvent(p.id, wall) && !a.pending && !a.queue?.length && a.radarSeen !== `${hot0.sym}:${(hot0.dist ?? 1) <= 0}` && wall - (a.talkAt ?? 0) > 0;
+        const hot0 = radarFor(p.id)[0], hot0Go = !!hot0 && radarGaugeOf(hot0).tone === 'go', radarNews = !!hot0 && !s.sleep && !inEvent(p.id, wall) && !a.pending && !a.queue?.length && a.radarSeen !== `${hot0.sym}:${hot0Go}` && wall - (a.talkAt ?? 0) > 0;
         if ((!a.path.length && wall > a.until) || forced || a.kick || tpNews || radarNews || (changed && s.label.startsWith('POSISI'))) {
           a.kick = false;
           taken.delete(a.act.id);
@@ -3642,7 +3645,7 @@ function tapLine(id: string, st: Status | undefined, a: Agent | undefined): stri
     if (st.tp && tag) return any1([`${tag.replace('🎉 ', '')}! Mantap bos!`, 'Barusan TP bos! Traktir ya?']);
     if (st.sl && tag) return any1(['Maaf bos, tadi kena SL…', 'SL bos. Tapi sesuai rencana kok!']);
     if (L.startsWith('POSISI')) { const m = /([+−-]\$[0-9.,]+)/.exec(tag)?.[1] ?? ''; const coins = tag.replace(/\s*[+−-]\$[0-9.,]+.*$/, ''); return m ? `${coins} floating ${m}, ${m.startsWith('+') ? 'aman bos!' : 'sabar ya bos!'}` : `Lagi pegang ${coins || 'posisi'}, pantau terus!`; }
-    const hot = radarFor(id)[0]; if (hot) { const c0 = hot.sym.replace(/USDT$/, ''); return (hot.dist ?? 1) <= 0 ? `${c0} sudah tembus, tunggu candle tutup!` : `${c0} hampir sinyal, bos!`; }
+    const hot = radarFor(id)[0]; if (hot) { const c0 = hot.sym.replace(/USDT$/, ''); return radarGaugeOf(hot).tone === 'go' ? `${c0} sudah tembus, tunggu candle tutup!` : `${c0} hampir sinyal, bos!`; }
     if (L === 'LIBUR') return any1(['Pasar tutup bos, libur dulu~', 'Weekend bos, MT5 tidur']);
     if (st.mood === 'up') return any1(['Lagi on fire bos!', 'Dua TP berturut-turut!']);
     if (st.mood === 'down') return any1(['Lagi apes bos… tetap disiplin', 'Sabar, satu TP nutup dua SL']);
@@ -3664,8 +3667,7 @@ function drawRadarBoard(c: C, t: number) {
   const x0 = 0.45, x1 = 3.85, z0 = 38, z1 = 93;      // left of the LIVE TV (x 4.4) with a gap, same height as the TV
   const [ox, oy] = iso(x0, 0, z1), w = (x1 - x0) * TW, h = z1 - z0;
   const mono = (wt: number, px: number) => `${wt} ${px}px ui-monospace, Menlo, monospace`;
-  const fillOf = (x: { strat: string; dist: number | null }) => x.dist == null ? 0.25 : x.dist <= 0 ? 1 : x.dist <= 0.33 ? 0.75 : x.dist <= 0.66 ? 0.5 : 0.25;
-  const list = RADAR.slice().sort((a, b) => fillOf(b) - fillOf(a) || (a.dist ?? 9) - (b.dist ?? 9)).slice(0, 5);
+  const list = RADAR.slice().sort((a, b) => radarGaugeOf(b).fill - radarGaugeOf(a).fill || (a.dist ?? 9) - (b.dist ?? 9) || (a.at ?? 0) - (b.at ?? 0)).slice(0, 5);
   c.save(); c.translate(ox, oy); c.transform(1, 0.5, 0, 1, 0, 0);
   c.fillStyle = '#111214'; c.fillRect(-2.5, -2.5, w + 5, h + 5);
   const bg = c.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, '#13213a'); bg.addColorStop(1, '#0a1220'); c.fillStyle = bg; c.fillRect(0, 0, w, h);
@@ -3677,7 +3679,7 @@ function drawRadarBoard(c: C, t: number) {
   if (!list.length) { c.font = mono(700, 4.2); c.fillStyle = '#6f93b8'; c.textAlign = 'center'; c.fillText('belum ada', w / 2, 12 + (h - 12) / 2); c.textAlign = 'left'; }
   const top = 13.5, rh = Math.min(8.4, (h - top - 1.5) / Math.max(1, list.length));
   list.forEach((x, i) => {
-    const y = top + rh * (i + 0.5), f = fillOf(x), done = f >= 1, col = done ? '#2ee59d' : f >= 0.5 ? '#f2c230' : '#ff5a5a';
+    const y = top + rh * (i + 0.5), g = radarGaugeOf(x), f = g.fill, done = g.tone === 'go', col = g.tone === 'go' ? '#2ee59d' : g.tone === 'near' ? '#f2c230' : '#ff5a5a';
     if (i % 2 === 0) { c.fillStyle = 'rgba(255,255,255,.04)'; c.fillRect(3, y - rh / 2, w - 6, rh); }
     const fs = Math.min(5.6, rh * 0.68);
     c.font = mono(800, fs); c.fillStyle = x.side === 'BUY' ? '#2ee59d' : '#ff6b6b'; c.fillText(x.side === 'BUY' ? 'B' : 'S', 4, y);
