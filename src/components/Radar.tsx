@@ -9,10 +9,10 @@ import { useRadar, type RadarItemView } from './radarStore';
 
 const CandleChart = dynamic(() => import('./CandleChart'), { ssr: false });
 
-/* Radar (6 Dec 2026, IFVG + SQZ + BIGB + ALTS): coins close to a bot signal, from /api/radar (bot rules on public
- * Binance data, levels rebuilt every H4/H6 close, live price each minute). Tap a coin: chart with the signal's lines. Read only. */
+/* Radar (8 Dec 2026, PAIR A FINAL = P12S + P12B · Pure 1:2): coins close to a bot signal, from /api/radar (bot rules on public
+ * Binance data, levels rebuilt every H1 close, live price each minute). Tap a coin: chart with the signal's lines. Read only. */
 type Item = RadarItemView;
-const NAME = { iv: 'IFVG', sq: 'SQZ', bh: 'BIGB', a2: 'ALTS' } as const;
+const NAME = { xs: 'P12S', xb: 'P12B' } as const;
 const TFS = [['15m', 'M15'], ['1h', 'H1'], ['4h', 'H4'], ['8h', 'H8'], ['1d', 'D1']] as const;
 type Iv = (typeof TFS)[number][0];
 const toCandle = (k: any[]) => ({ time: Number(k[0]), open: Number(k[1]), high: Number(k[2]), low: Number(k[3]), close: Number(k[4]), volume: k[5] != null ? Number(k[5]) : null } as Candle);
@@ -40,7 +40,7 @@ function Gauge({ it }: { it: Item }) {
 }
 
 function RadarChart({ it, tz }: { it: Item; tz: string }) {
-  const [iv, setIv] = useState<Iv>(it.strat === 'bh' ? '1h' : it.strat === 'iv' ? '1d' : '4h');
+  const [iv, setIv] = useState<Iv>(it.strat === 'xb' || it.stage === 'rtx' ? '1h' : '4h');
   const [data, setData] = useState<{ iv: Iv; candles: Candle[] } | null>(null);
   const [err, setErr] = useState(false);
   // the chart is built after the sheet has slid up (building it during the slide made the animation stutter on iPhone)
@@ -59,12 +59,20 @@ function RadarChart({ it, tz }: { it: Item; tz: string }) {
   // lines only, no words: the price label on the right axis carries the colour (grey = level / entry, red = SL, green = TP)
   const levels = useMemo<ChartLevel[]>(() => {
     const L: ChartLevel[] = [];
-    if (it.strat === 'iv' || it.strat === 'sq' || it.strat === 'a2') L.push({ price: it.level, title: '', color: '#5f6873', width: 1 });
-    if (it.strat === 'bh') { L.push({ price: it.level, title: '', color: '#87909c', dashed: true, width: 1 }); L.push({ price: it.trigger, title: '', color: '#5f6873', width: 1 }); }
+    if (it.strat === 'xs') {
+      if (it.stage === 'rtx' && it.trigger !== it.level) {
+        L.push({ price: it.level, title: '', color: '#87909c', dashed: true, width: 1 });
+        L.push({ price: it.trigger, title: '', color: '#5f6873', width: 1 });
+      } else {
+        L.push({ price: it.level, title: '', color: '#5f6873', width: 1 });
+      }
+    }
+    if (it.strat === 'xb') { L.push({ price: it.level, title: '', color: '#87909c', dashed: true, width: 1 }); L.push({ price: it.trigger, title: '', color: '#5f6873', width: 1 }); }
     L.push({ price: it.sl, title: '', color: '#cf6674', width: 1 }, { price: it.tp, title: '', color: '#389b78', width: 1 });
     return L;
   }, [it]);
   return <div className="stack" style={{ gap: 10 }}>
+    <p className="small mute" style={{ margin: 0 }}>{it.status}{it.note ? ` · ${it.note}` : ''}</p>
     <Seg scroll label="Timeframe" options={TFS} value={iv} onChange={(v) => setIv(v)} />
     <div className="chartbox trade-review-chart rd-chart">
       {data && ready ? <CandleChart candles={data.candles} timezone={tz} fitKey={`radar-${it.sym}-${data.iv}`} drawKey={it.sym} initialBars={90} levels={levels} tf={{ options: TFS, value: iv, onChange: setIv }} />
@@ -84,16 +92,16 @@ export default function Radar({ tz }: { tz: string }) {
       : !v.items.length ? <p className="small mute">{v.building && !v.builtAt ? 'Radar sedang menghitung semua koin (± 1 menit)…' : `Belum ada koin yang dekat sinyal${v.builtAt ? ` · level dicek ${new Date(v.builtAt).toLocaleTimeString('id-ID', { timeZone: tz, hour: '2-digit', minute: '2-digit' })}` : ''}.`}</p>
       : <div className="hcards">
         {[...v.items].sort((a, b) => fill(b) - fill(a) || (a.dist ?? 9) - (b.dist ?? 9) || (a.at ?? 0) - (b.at ?? 0)).map((it) => {
-          const held = it.strat === 'a2' && v.btcDrop != null && v.btcDrop < -0.04;
+          const held = it.strat === 'xs' && v.btcDrop != null && v.btcDrop < -0.03;
           return (
             <button key={`${it.strat}-${it.sym}`} className="hcard opencard" onClick={() => setOpen(it)}>
               <span className={`hc-side op-badge ${it.side === 'BUY' ? 'b' : 's'}`}>{it.side === 'BUY' ? 'B' : 'S'}</span>
               <span className="op-left">
                 <span className="rd-name-row">
                   <strong className="hc-name">{coin(it.sym)}</strong>
-                  {held ? <i className="rd-held-dot" role="img" aria-label="Ditahan: BTC turun lebih dari 4% dalam 24 jam" title="Ditahan: BTC turun lebih dari 4% dalam 24 jam" /> : null}
+                  {held ? <i className="rd-held-dot" role="img" aria-label="Ditahan: BTC turun lebih dari 3% dalam 24 jam" title="Ditahan: BTC turun lebih dari 3% dalam 24 jam" /> : null}
                 </span>
-                <span className="op-strat">{NAME[it.strat]}</span>
+                <span className="op-strat">{NAME[it.strat]}{it.stage === 'rtx' ? ' · RTx' : ''}</span>
               </span>
               <span className="op-pnl"><Gauge it={it} /></span>
             </button>

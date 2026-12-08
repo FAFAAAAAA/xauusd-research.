@@ -6,17 +6,18 @@ import { buildRadar, radarBar, radarView, RADAR_VERSION, type RadarData } from '
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
-const H4 = 4 * 3_600_000;
+const H1 = 3_600_000;
 
-/** Coins close to a bot signal (public Binance data, bot rules). Levels rebuilt once per H4 candle; live prices on every call.
- *  The rebuild (hundreds of Binance requests) runs AFTER the response, so the page never waits on it:
- *  callers get the last levels (or an empty "being prepared" answer the first time) and see the new ones on the next poll. */
+/** Coins close to a PAIR A FINAL bot signal (P12S + P12B, public Binance data, bot rules).
+ *  Levels rebuilt once per H1 candle; live prices & P12B BTC trigger on every call.
+ *  The rebuild runs AFTER the response, so the page never waits on it:
+ *  callers get the last levels (or an empty "being prepared" answer) and see the new ones on the next poll. */
 export async function GET() {
   return api(async (db) => {
     const now = Date.now(), bar = radarBar(now);
     const data = await repo.getAppSetting<RadarData | null>(db, 'radar_cache', null);
-    // a new H4 or H6 close (a minute after the close so Binance has it) or a stale / missing cache: rebuild once
-    const stale = !data || data.v !== RADAR_VERSION || (data.bar !== bar && now - bar > 60_000) || now - data.builtAt > H4 + 600_000;
+    // a new H1 close (a minute after the close so Binance has it) or a stale / older-version / missing cache: rebuild once
+    const stale = !data || data.v !== RADAR_VERSION || (data.bar !== bar && now - bar > 60_000) || now - data.builtAt > H1 + 600_000;
     let building = false;
     if (stale) {
       const lock = await repo.getAppSetting<{ at: number } | null>(db, 'radar_building', null);
@@ -31,15 +32,13 @@ export async function GET() {
             const on = (k: string) => ctl?.set?.[k] !== false;
             const cap = (k: string, dflt: number) => Number(ctl?.set?.[k] ?? dflt);
             const fresh = await buildRadar(Date.now(), {
-              iv: on('iv_enabled') && cap('max_iv_positions', 3) > 0,
-              sq: on('sq_enabled') && cap('max_sq_positions', 3) > 0,
-              a2: on('a2_enabled') && cap('max_a2_positions', 3) > 0,
-              bh: on('bh_enabled') && cap('max_bh_positions', 3) > 0,
+              xs: on('xs_enabled') && cap('max_xs_positions', 6) > 0,
+              xb: on('xb_enabled') && cap('max_xb_positions', 6) > 0,
             });
             // Binance refused / timed out on many coins (rate limit, slow network): keep the last good levels and try again in
-            // ~90 s (the lock stays) instead of saving a half-empty radar until the next H4 close
+            // ~90 s (the lock stays) instead of saving a half-empty radar until the next H1 close
             const bad = (fresh.failed ?? 0) > Math.max(3, 0.2 * (fresh.tried ?? 0));
-            if (bad && data && data.v === RADAR_VERSION && Date.now() - data.builtAt < 2 * H4) {
+            if (bad && data && data.v === RADAR_VERSION && Date.now() - data.builtAt < 2 * H1) {
               await repo.logSystemError(db2, 'radar', `radar: ${fresh.failed}/${fresh.tried} koin gagal dibaca dari Binance, data lama dipakai, dicoba lagi`, {});
               return;
             }
@@ -52,7 +51,7 @@ export async function GET() {
         });
       }
     }
-    if (!data) return { bar, builtAt: 0, items: [], btcUp: false, btcDrop: null, building: true };
+    if (!data || data.v !== RADAR_VERSION) return { bar, builtAt: 0, items: [], btcUp: false, btcDrop: null, building: true };
     return { ...(await radarView(data, now)), building };
   });
 }

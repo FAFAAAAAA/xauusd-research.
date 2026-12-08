@@ -254,10 +254,10 @@ export function snrMessage(t: JournalTrade, symbol: string, event: 'open' | 'clo
 export async function sendBotTest(db: Db, opts: { fetchImpl?: FetchLike; now?: number } = {}): Promise<{ sent: string[] }> {
   const now = opts.now ?? Date.now();
   const tz = await repo.getAppSetting<string>(db, 'display_timezone', 'UTC');
-  const t: JournalTrade = { id: 'test', strategy: 'a2', side: 'SELL', openedAt: now - 7 * 3_600_000 - 20 * 60_000, entry: 0.2345, sl: 0.2412, tp: 0.2211, lot: 597,
+  const t: JournalTrade = { id: 'test', strategy: 'xs', side: 'SELL', openedAt: now - 7 * 3_600_000 - 20 * 60_000, entry: 0.2345, sl: 0.2412, tp: 0.2211, lot: 597,
     closedAt: now, exit: 0.2211, result: 'tp', pnl: 7.95, note: 'Bot Binance SANDUSDT' };
-  const msgs = [snrMessage({ ...t, result: 'open', exit: null, closedAt: null, pnl: null }, 'SANDUSDT', 'open', tz, now, 'ALTS'), snrMessage(t, 'SANDUSDT', 'close', tz, now, 'ALTS'),
-    `<b>📊 Ringkasan 08:00 (waktu Korea)</b>\n${LINE}\nSaldo     $207,95\nHasil     +$7,95 · 1 trade (TP 1 · SL 0)\nTerbuka   tidak ada\nKalah beruntun  0 / 20\n\n<i>Bot Binance · ${escapeHtml(formatInTz(now, tz))}</i>`];
+  const msgs = [snrMessage({ ...t, result: 'open', exit: null, closedAt: null, pnl: null }, 'SANDUSDT', 'open', tz, now, 'P12S'), snrMessage(t, 'SANDUSDT', 'close', tz, now, 'P12S'),
+    `<b>📊 Ringkasan 08:00 (waktu Korea)</b>\n${LINE}\nSaldo     $207,95\nHasil     +$7,95 · 1 trade (TP 1 · SL 0)\nTerbuka   tidak ada\nKalah beruntun  0 / 25\n\n<i>Bot Binance · ${escapeHtml(formatInTz(now, tz))}</i>`];
   // a TEST row in the journal (closed at TP) so the owner can see how bot trades look there; deletable like any trade
   const all = await repo.getAppSetting<JournalTrade[]>(db, 'live_journal', []);
   const list = Array.isArray(all) ? all : [];

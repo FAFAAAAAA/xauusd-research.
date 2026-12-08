@@ -300,24 +300,55 @@ test('bot control: values are clamped, missing means "use the VPS config"', asyn
   assert.deepEqual(cleanBotControl({ riskPercent: '0.754', maxSell: null, paused: true }, 7), { set: { risk_mode: "percent", risk_percent: 0.75, ...off }, paused: true, resetAt: 0, closeAllAt: 0, updatedAt: 7 });
 });
 
-test('radar IQB helpers: radarBar triggers on H4 & H6 closes, sqzCandidate detects compression', async () => {
-  const { radarBar, roll24FromH6, sqzCandidate } = await import('../src/lib/server/radar');
-  const H = 3_600_000;
-  assert.equal(radarBar(Date.UTC(2026, 11, 6, 4, 5)), Date.UTC(2026, 11, 6, 4, 0));
-  assert.equal(radarBar(Date.UTC(2026, 11, 6, 6, 5)), Date.UTC(2026, 11, 6, 6, 0));
-  assert.equal(radarBar(Date.UTC(2026, 11, 6, 8, 5)), Date.UTC(2026, 11, 6, 8, 0));
-  assert.equal(radarBar(Date.UTC(2026, 11, 6, 10, 5)), Date.UTC(2026, 11, 6, 8, 0));
-  // roll24FromH6 groups 4 consecutive 6h bars
-  const h6 = Array.from({ length: 8 }, (_, i) => [i * 6 * H, 100 + i, 105 + i, 95 + i, 101 + i, 10] as [number, number, number, number, number, number]);
-  const r24 = roll24FromH6(h6);
-  assert.equal(r24.length, 2);
-  assert.deepEqual(r24[0], [0, 100, 108, 95, 104, 40]);
-  // sqzCandidate: wide bars then 10 tight bars -> ATR14/ATR60 < 0.68 -> candidate returned with 20-bar low
-  const h4 = Array.from({ length: 160 }, (_, i) => {
-    const tight = i >= 145;
-    const rng = tight ? 0.5 : 10;
-    return [i * 4 * H, 100, 100 + rng, 100 - rng, 100, 10] as [number, number, number, number, number, number];
-  });
-  const sq = sqzCandidate(h4);
-  assert.ok(sq && sq.ll20 === 90, 'sqzCandidate finds compression and exact 20-bar low');
+test('radar PAIR A FINAL helpers: radarBar on H1 close, xsCandidate (near, SLmax 8%, H1 RTx)', async () => {
+  const { radarBar, altSupports, xsCandidate, RADAR_VERSION } = await import('../src/lib/server/radar');
+  type K = [number, number, number, number, number, number];
+  const H = 3_600_000, H4 = 4 * H;
+  assert.equal(RADAR_VERSION, 6);
+  assert.equal(radarBar(Date.UTC(2026, 11, 8, 4, 5)), Date.UTC(2026, 11, 8, 4, 0));
+  assert.equal(radarBar(Date.UTC(2026, 11, 8, 5, 59)), Date.UTC(2026, 11, 8, 5, 0));
+  // Build a downtrending 450-bar H4 series (EMA100 < EMA400) with a clean 5-bar pivot low at bar 435
+  const mkDown = (rng: number, breakLast: boolean): K[] => {
+    const out: K[] = [];
+    for (let i = 0; i < 450; i++) {
+      const base = i < 200 ? 200 - i * 0.25 : 150 - (i - 200) * 0.2;
+      const o = base, c = base - 0.1;
+      let hi = Math.max(o, c) + rng * 0.5, lo = Math.min(o, c) - rng * 0.5;
+      if (i === 435) lo = 99.0;   // crisp 5-bar pivot low below neighbors (~101..103)
+      if (i > 435 && i < 449) { lo = 100.2; hi = 100.2 + rng; out.push([i * H4, 100.5, hi, lo, 100.4, 10]); continue; }
+      if (i === 449) {
+        if (breakLast) {
+          // Strong bearish break below 99.0 with body >= 1.2 * ATR and body/range >= 0.45
+          out.push([i * H4, 100.4, 100.5, 95.8, 96.0, 10]);
+        } else {
+          out.push([i * H4, 100.0, 100.4, 99.4, 99.8, 10]);
+        }
+        continue;
+      }
+      out.push([i * H4, o, hi, lo, c, 10]);
+    }
+    return out;
+  };
+  // 1) Approaching unused H4 support (SL <= 8% -> valid Pure 1:2 candidate)
+  const h4Near = mkDown(1.5, false);
+  const sups = altSupports(h4Near);
+  assert.ok(sups.includes(99.0), 'altSupports preserves fresh pivot low 99.0');
+  const near = xsCandidate(h4Near);
+  assert.ok(near && near.stage === 'near' && near.level === 99.0, 'xsCandidate detects near H4 support');
+  assert.ok(Math.abs((near!.level - near!.tp) - 2 * (near!.sl - near!.level)) < 1e-6, 'Pure 1:2 TP/SL');
+  // 2) SLmax 8% guard rejects extreme volatility (>8% SL distance)
+  const h4Wide = mkDown(12.0, false);
+  assert.equal(xsCandidate(h4Wide), null, 'xsCandidate rejects SL > 8%');
+  // 3) Active H1 RTx watch after H4 breakdown: green H1 candle sets trigger = greenLow
+  const h4Brk = mkDown(1.5, true);
+  const brkCloseMs = 449 * H4 + H4;
+  const h1WaitGreen: K[] = [[brkCloseMs, 96.0, 96.2, 95.5, 95.7, 10]];
+  const wg = xsCandidate(h4Brk, h1WaitGreen, brkCloseMs + H);
+  assert.ok(wg && wg.stage === 'wait_green', 'wait_green stage before first green H1');
+  const h1Rtx: K[] = [[brkCloseMs, 96.0, 96.2, 95.5, 95.7, 10], [brkCloseMs + H, 95.7, 96.8, 95.6, 96.5, 10]];
+  const rtx = xsCandidate(h4Brk, h1Rtx, brkCloseMs + 2 * H);
+  assert.ok(rtx && rtx.stage === 'rtx' && rtx.trigger === 95.6, 'rtx stage sets trigger to green H1 low');
+  // 4) Once an H1 bar closes below greenLow, RTx already fired -> suppressed from radar
+  const h1Fired: K[] = [...h1Rtx, [brkCloseMs + 2 * H, 96.5, 96.5, 95.0, 95.2, 10]];
+  assert.equal(xsCandidate(h4Brk, h1Fired, brkCloseMs + 3 * H), null, 'already-fired RTx is suppressed');
 });

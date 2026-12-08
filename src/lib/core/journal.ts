@@ -85,10 +85,10 @@ export function liveSignalFrom(extra: Record<string, unknown> | null | undefined
 /** Drift check (research 28 Nov 2026): sum of R of the last 20 closed live trades of a bot part vs the backtest.
  *  limit = 5th percentile of 20 trades in a row in the backtest (crypto_final, 2021–Oct 2026, the lower of rolling and bootstrap).
  *  Below the limit = live is worse than 95% of the backtest stretches: look for the cause. Report only, the bot is never paused by this. */
-// 6 Dec 2026: active 4-strategy portfolio (IFVG + SQZ + BIGB + ALTS, equal risk per trade, max 3 each, max 10 open;
-// M30 155 coins Jan 2021 - Oct 2026, the lower of 20-trade rolling and bootstrap 5th pct)
+// 8 Dec 2026: active PAIR A FINAL portfolio (P12S + P12B, Pure 1:2 TP/SL, M30 155 coins Jan 2021 - Oct 2026,
+// 20-trade rolling / bootstrap 5th pct & median R)
 export const DRIFT_LIMIT: Record<string, { limit: number; median: number }> = {
-  iv: { limit: -7.5, median: 4.5 }, sq: { limit: -5.6, median: 4.1 }, bh: { limit: -8.4, median: 3.8 }, a2: { limit: -9.6, median: 5.8 },
+  xs: { limit: -9.5, median: 4.0 }, xb: { limit: -10.0, median: 2.8 },
 };
 export interface DriftRow { strategy: string; n: number; sumR: number | null; limit: number; median: number; status: 'ok' | 'waspada' | 'alarm' | 'kurang' }
 export function driftReport(trades: readonly JournalTrade[]): DriftRow[] {
@@ -100,7 +100,7 @@ export function driftReport(trades: readonly JournalTrade[]): DriftRow[] {
     return { strategy: k, n: rs.length, sumR, limit: d.limit, median: d.median, status };
   });
 }
-const DRIFT_NAME: Record<string, string> = { iv: 'IFVG', sq: 'SQZ', bh: 'BIGB', a2: 'ALTS' };
+const DRIFT_NAME: Record<string, string> = { xs: 'P12S', xb: 'P12B', iv: 'IFVG', sq: 'SQZ', bh: 'BIGB', a2: 'ALTS' };
 export function driftText(rows: readonly DriftRow[]): string {
   const f = (x: number) => { const v = Math.round(x * 10) / 10; return `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}R`; };
   const icon = { ok: '🟢', waspada: '🟡', alarm: '🔴', kurang: '⚪' } as const;

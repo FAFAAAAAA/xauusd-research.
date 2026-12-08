@@ -247,7 +247,7 @@ function sfx(kind: 'clap' | 'whip' | 'ding' | 'fanfare' | 'chirp') {
 }
 /** Radar (29 Nov 2026): coins close to a signal, from the Trade page radar. ALT watches the altcoins, BIG the big coins */
 let RADAR: NonNullable<OfficeData['radar']> = [];
-const radarFor = (id: string) => RADAR.filter((x) => (id === 'big' ? x.strat === 'bh' : id === 'alt' ? (x.strat === 'iv' || x.strat === 'sq' || x.strat === 'a2') : false) && x.dist != null && x.dist <= 0.33)
+const radarFor = (id: string) => RADAR.filter((x) => (id === 'big' ? x.strat === 'xb' : id === 'alt' ? x.strat === 'xs' : false) && x.dist != null && x.dist <= 0.33)
   .sort((a, b) => (a.dist ?? 9) - (b.dist ?? 9));
 const REKOR = { at: 0 };
 /** take-profit parties (29 Nov 2026): where, the profit text, and for how long */
@@ -2639,7 +2639,7 @@ function choose(p: Person, S: Record<string, Status>, a: Agent, taken: Set<strin
   if (hot && (a.radarSeen !== `${hot.sym}:${(hot.dist ?? 1) <= 0}` || r < 0.45)) {
     a.radarSeen = `${hot.sym}:${(hot.dist ?? 1) <= 0}`;
     const c0 = hot.sym.replace(/USDT$/, ''), passed = (hot.dist ?? 1) <= 0;
-    const line = passed ? any1([`${c0} sudah tembus! Tunggu H4 tutup…`, `${c0} lewat level! Deg-degan!`, `Ayo ${c0}, tutup di situ!`]) : any1([`${c0} hampir sinyal!`, `${c0} mendekati level…`, `Pantau ${c0}, dikit lagi!`]);
+    const line = passed ? any1([`${c0} sudah tembus! Tunggu H1 tutup…`, `${c0} lewat level! Deg-degan!`, `Ayo ${c0}, tutup di situ!`]) : any1([`${c0} hampir sinyal!`, `${c0} mendekati level…`, `Pantau ${c0}, dikit lagi!`]);
     if (r < 0.7 || a.act.id !== p.seat.id) return { act: { ...p.seat, label: passed ? 'SIAGA SINYAL' : 'PANTAU RADAR', say: [line, passed ? GR : BK] }, dwell: rnd(14, 24) };
     return { act: { ...SPOTS.find((q) => q.id === 'tv')!, id: `radar-tv-${p.id}`, label: 'LIHAT CHART', alt: undefined, say: [line, BK] }, dwell: rnd(6, 10) };
   }
