@@ -235,7 +235,7 @@ export default function TradePage() {
             <div className="hcards">
               <button className="hcard opencard btcday" aria-label="Bitcoin" onClick={() => setBtcOpen(true)}>
                 <span className="hc-side op-badge btc-badge" aria-hidden><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M8 5h5.5a3.5 3.5 0 0 1 0 7H8zM8 12h6.5a3.5 3.5 0 0 1 0 7H8zM8 5v14M10.5 3v2M14 3v2M10.5 19v2M14 19v2" /></svg></span>
-                <span className="op-left"><strong className="hc-name">Bitcoin</strong><span className="op-strat">sejak {new Date(Math.floor(Date.now() / 86_400_000) * 86_400_000).toLocaleTimeString('id-ID', { timeZone: tz, hour: '2-digit', minute: '2-digit' })} hari ini</span></span>
+                <span className="op-left"><strong className="hc-name">Bitcoin</strong><span className="op-strat">Hari ini</span></span>
                 <span className={`op-pnl ${!btc ? 'mute' : btc.pct > 0 ? 'pos' : btc.pct < 0 ? 'neg' : ''}`}>{btc ? pctText(btc.pct) : '—'}</span>
               </button>
             </div>
@@ -347,8 +347,8 @@ export default function TradePage() {
         </div>
       </section>
 
-      <section className="group">
-        {closedT.length || flowsAll.length ? <>
+      {closedT.length || flowsAll.length ? (
+        <section className="group">
           <button className={`hist-toggle${showHist ? ' is-open' : ''}`} onClick={() => setShowHist((v) => !v)} aria-expanded={showHist}>
             <span><strong>Riwayat</strong></span>
             <span className="chev" aria-hidden>⌄</span>
@@ -356,65 +356,65 @@ export default function TradePage() {
           {showHist ? <div className="appear" style={{ marginTop: 10 }}>
             <div className="hcards">{histItems.map((x) => x.el)}</div>
           </div> : null}
-        </> : <p className="empty-inline">Belum ada trade.</p>}
-        {btcOpen ? <Sheet title="Bitcoin" onClose={() => setBtcOpen(false)}><BtcChart tz={tz} /></Sheet> : null}
-        {fxOpen ? <Sheet title={NAME_INST[fxOpen]} onClose={() => setFxOpen(null)}><div className="dt-sheet"><Mt5Chart inst={fxOpen} tz={tz} /></div></Sheet> : null}
-        {info ? <Sheet title={`Strategi ${NAME[info] ?? info}`} onClose={() => setInfo(null)}><StrategyInfo k={info} live={j.stats[info] ? { win: j.stats[info].winRate, closed: j.stats[info].closed, pnl: j.stats[info].pnl, open: j.stats[info].open } : undefined} /></Sheet> : null}
-        {detail ? (
-          <Sheet title={coinOf(detail) || (NAME[detail.strategy] ?? detail.strategy)} onClose={() => setDetail(null)}>
-            <div className="stack dt-sheet">
-              <div className="dt-head">
-                <span className={`hc-side op-badge ${detail.side === 'BUY' ? 'b' : 's'}`}>{detail.side === 'BUY' ? 'B' : 'S'}</span>
-                <span className="op-left">
-                  <strong className="hc-name">{detail.side === 'BUY' ? 'Buy' : 'Sell'} {coinOf(detail) || ''}</strong>
-                  <span className="op-strat">{NAME[detail.strategy] ?? detail.strategy}</span>
-                </span>
-                <span className="dt-pnl">
-                  {detail.result === 'open'
-                    ? <><strong className={tone(floatOf(detail))}>{floatOf(detail) == null ? '—' : money(floatOf(detail))}</strong><span className="hc-res">Terbuka</span></>
-                    : <><strong className={tone(detail.pnl)}>{money(detail.pnl)}</strong><span className={`hc-res ${detail.result}`}>{RESULT[detail.result] ?? 'Manual'}</span></>}
-                </span>
-              </div>
-              {coinOf(detail) ? <LiveTradeChart symbol={`${coinOf(detail)}USDT`} t={detail} tz={tz} />
-                : marketOfJournal(detail.strategy) === 'forex' ? <Mt5Chart inst={instOf(detail.strategy)} t={detail} tz={tz} /> : null}
-              <div className="dt-grid">
-                <span><span className="k">Entry</span><strong>{px(detail.entry)}</strong></span>
-                <span><span className="k">Keluar</span><strong>{detail.exit != null ? px(detail.exit) : '—'}</strong></span>
-                <span><span className="k">Stop loss</span><strong className="neg">{px(detail.sl)}</strong></span>
-                <span><span className="k">Take profit</span><strong className="pos">{/SL ikut naik/.test(detail.note) ? 'tanpa TP' : px(detail.tp)}</strong></span>
-                {(() => {
-                  // what this trade makes or loses at its stop and at its target (fees not included), for open AND closed trades.
-                  // $ per price unit: a closed trade's own result; otherwise the latest closed MT5 trade of the same market
-                  // (so cent accounts are right), else the contract size (gold 100 oz, Nasdaq 1, crypto = coins).
-                  const dir = detail.side === 'BUY' ? 1 : -1, mt5 = isMt5Key(detail.strategy);
-                  const perUnit = (t: JournalTrade) => { const m = (Number(t.exit) - t.entry) * dir_(t); return t.result !== 'open' && t.pnl != null && t.lot > 0 && Math.abs(m) > 1e-9 ? Number(t.pnl) / m / t.lot : null; };
-                  const own = perUnit(detail);
-                  const fam = (t: JournalTrade) => (isNasKey(t.strategy) ? 'nas' : 'xau');
-                  const ref = !mt5 || own != null ? null : j.trades.filter((t: JournalTrade) => isMt5Key(t.strategy) && fam(t) === fam(detail) && perUnit(t) != null)
-                    .sort((a: JournalTrade, b: JournalTrade) => (b.closedAt ?? 0) - (a.closedAt ?? 0))[0];
-                  const k = own ?? (ref ? perUnit(ref) : null) ?? (detail.strategy === 'v2' || detail.strategy === 'v1' ? 100 : 1);
-                  const at = (p: number) => (p - detail.entry) * dir * detail.lot * k;
-                  const ok = Number.isFinite(detail.sl) && Number.isFinite(detail.tp) && detail.lot > 0;
-                  const open = detail.result === 'open';
-                  return <>
-                    <span><span className="k">{open ? 'Kalau kena SL' : 'Nilai SL'}</span><strong className="neg">{ok ? money(at(detail.sl)) : '—'}</strong></span>
-                    <span><span className="k">{open ? 'Kalau kena TP' : 'Nilai TP'}</span><strong className="pos">{ok && !/SL ikut naik/.test(detail.note) ? money(at(detail.tp)) : '—'}</strong></span>
-                  </>;
-                })()}
-                <span><span className="k">Dibuka</span><strong>{fmt(detail.openedAt, tz)}</strong></span>
-                <span><span className="k">Ditutup</span><strong>{detail.closedAt ? fmt(detail.closedAt, tz) : '—'}</strong></span>
-                <span><span className="k">Durasi</span><strong>{detail.closedAt ? hm(detail.closedAt - detail.openedAt) : hm(Date.now() - detail.openedAt)}</strong></span>
-                <span><span className="k">{CRYPTO_QTY_KEYS.has(detail.strategy) ? 'Jumlah' : 'Lot'}</span><strong>{CRYPTO_QTY_KEYS.has(detail.strategy) ? detail.lot : detail.lot.toFixed(2)}</strong></span>
-              </div>
-              <div className="dt-actions">
-                <button className="btn" onClick={async () => { const t = detail; setDetail(null); await fix(t); }}>Koreksi</button>
-                <button className="btn" onClick={async () => { const t = detail; setDetail(null); await remove(t); }}>Hapus</button>
-              </div>
+        </section>
+      ) : null}
+      {btcOpen ? <Sheet title="Bitcoin" onClose={() => setBtcOpen(false)}><BtcChart tz={tz} /></Sheet> : null}
+      {fxOpen ? <Sheet title={NAME_INST[fxOpen]} onClose={() => setFxOpen(null)}><div className="dt-sheet"><Mt5Chart inst={fxOpen} tz={tz} /></div></Sheet> : null}
+      {info ? <Sheet title={`Strategi ${NAME[info] ?? info}`} onClose={() => setInfo(null)}><StrategyInfo k={info} live={j.stats[info] ? { win: j.stats[info].winRate, closed: j.stats[info].closed, pnl: j.stats[info].pnl, open: j.stats[info].open } : undefined} /></Sheet> : null}
+      {detail ? (
+        <Sheet title={coinOf(detail) || (NAME[detail.strategy] ?? detail.strategy)} onClose={() => setDetail(null)}>
+          <div className="stack dt-sheet">
+            <div className="dt-head">
+              <span className={`hc-side op-badge ${detail.side === 'BUY' ? 'b' : 's'}`}>{detail.side === 'BUY' ? 'B' : 'S'}</span>
+              <span className="op-left">
+                <strong className="hc-name">{detail.side === 'BUY' ? 'Buy' : 'Sell'} {coinOf(detail) || ''}</strong>
+                <span className="op-strat">{NAME[detail.strategy] ?? detail.strategy}</span>
+              </span>
+              <span className="dt-pnl">
+                {detail.result === 'open'
+                  ? <><strong className={tone(floatOf(detail))}>{floatOf(detail) == null ? '—' : money(floatOf(detail))}</strong><span className="hc-res">Terbuka</span></>
+                  : <><strong className={tone(detail.pnl)}>{money(detail.pnl)}</strong><span className={`hc-res ${detail.result}`}>{RESULT[detail.result] ?? 'Manual'}</span></>}
+              </span>
             </div>
-          </Sheet>
-        ) : null}
-        {jErr && !draft ? <div className="error" style={{ marginTop: 10 }}>{jErr}</div> : null}
-      </section>
+            {coinOf(detail) ? <LiveTradeChart symbol={`${coinOf(detail)}USDT`} t={detail} tz={tz} />
+              : marketOfJournal(detail.strategy) === 'forex' ? <Mt5Chart inst={instOf(detail.strategy)} t={detail} tz={tz} /> : null}
+            <div className="dt-grid">
+              <span><span className="k">Entry</span><strong>{px(detail.entry)}</strong></span>
+              <span><span className="k">Keluar</span><strong>{detail.exit != null ? px(detail.exit) : '—'}</strong></span>
+              <span><span className="k">Stop loss</span><strong className="neg">{px(detail.sl)}</strong></span>
+              <span><span className="k">Take profit</span><strong className="pos">{/SL ikut naik/.test(detail.note) ? 'tanpa TP' : px(detail.tp)}</strong></span>
+              {(() => {
+                // what this trade makes or loses at its stop and at its target (fees not included), for open AND closed trades.
+                // $ per price unit: a closed trade's own result; otherwise the latest closed MT5 trade of the same market
+                // (so cent accounts are right), else the contract size (gold 100 oz, Nasdaq 1, crypto = coins).
+                const dir = detail.side === 'BUY' ? 1 : -1, mt5 = isMt5Key(detail.strategy);
+                const perUnit = (t: JournalTrade) => { const m = (Number(t.exit) - t.entry) * dir_(t); return t.result !== 'open' && t.pnl != null && t.lot > 0 && Math.abs(m) > 1e-9 ? Number(t.pnl) / m / t.lot : null; };
+                const own = perUnit(detail);
+                const fam = (t: JournalTrade) => (isNasKey(t.strategy) ? 'nas' : 'xau');
+                const ref = !mt5 || own != null ? null : j.trades.filter((t: JournalTrade) => isMt5Key(t.strategy) && fam(t) === fam(detail) && perUnit(t) != null)
+                  .sort((a: JournalTrade, b: JournalTrade) => (b.closedAt ?? 0) - (a.closedAt ?? 0))[0];
+                const k = own ?? (ref ? perUnit(ref) : null) ?? (detail.strategy === 'v2' || detail.strategy === 'v1' ? 100 : 1);
+                const at = (p: number) => (p - detail.entry) * dir * detail.lot * k;
+                const ok = Number.isFinite(detail.sl) && Number.isFinite(detail.tp) && detail.lot > 0;
+                const open = detail.result === 'open';
+                return <>
+                  <span><span className="k">{open ? 'Kalau kena SL' : 'Nilai SL'}</span><strong className="neg">{ok ? money(at(detail.sl)) : '—'}</strong></span>
+                  <span><span className="k">{open ? 'Kalau kena TP' : 'Nilai TP'}</span><strong className="pos">{ok && !/SL ikut naik/.test(detail.note) ? money(at(detail.tp)) : '—'}</strong></span>
+                </>;
+              })()}
+              <span><span className="k">Dibuka</span><strong>{fmt(detail.openedAt, tz)}</strong></span>
+              <span><span className="k">Ditutup</span><strong>{detail.closedAt ? fmt(detail.closedAt, tz) : '—'}</strong></span>
+              <span><span className="k">Durasi</span><strong>{detail.closedAt ? hm(detail.closedAt - detail.openedAt) : hm(Date.now() - detail.openedAt)}</strong></span>
+              <span><span className="k">{CRYPTO_QTY_KEYS.has(detail.strategy) ? 'Jumlah' : 'Lot'}</span><strong>{CRYPTO_QTY_KEYS.has(detail.strategy) ? detail.lot : detail.lot.toFixed(2)}</strong></span>
+            </div>
+            <div className="dt-actions">
+              <button className="btn" onClick={async () => { const t = detail; setDetail(null); await fix(t); }}>Koreksi</button>
+              <button className="btn" onClick={async () => { const t = detail; setDetail(null); await remove(t); }}>Hapus</button>
+            </div>
+          </div>
+        </Sheet>
+      ) : null}
+      {jErr && !draft ? <div className="error" style={{ marginTop: 10 }}>{jErr}</div> : null}
 
     </div>
   );

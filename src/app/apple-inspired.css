@@ -1367,3 +1367,9 @@ input.bx-slider { background: linear-gradient(90deg, #22c26e 0%, #22c26e 22%, #f
 .rd-line.near i { background: #e09400; }   /* yellow, not the light theme's brown warning ink (owner); same as the dark theme's --warn */
 .rd-line.go i { background: #1f9d55; }
 .dt-sheet .trade-review-chart.rd-chart { height: min(66svh, 600px); min-height: 380px; }
+.rd-lvls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.rd-lvls > span { display: flex; flex-direction: column; gap: 2px; padding: 9px 11px; border-radius: 12px; background: var(--sunk); min-width: 0; }
+.rd-lvls .k { font-size: 11px; font-weight: 600; color: var(--mute); letter-spacing: .02em; }
+.rd-lvls strong { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rd-pill { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: color-mix(in srgb, var(--down) 12%, transparent); color: var(--down); }
+.rd-pill.rtx { background: color-mix(in srgb, var(--up) 12%, transparent); color: var(--up); }

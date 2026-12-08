@@ -59,7 +59,7 @@ export const CRYPTO_ARCHIVES: readonly CryptoEra[] = [
   {
     id: 'alt-sell',
     name: 'Alt Sell',
-    subtitle: 'Arsip strategi lama · ALT, BIG, ALTS, BIGB, IFVG, SQZ, V2B, Z7, BZ, MACD, LISTING',
+    subtitle: '8 Nov – 3 Des 2026',
     keys: ['iv', 'sq', 'bh', 'a2', 'v2s', 'v2b', 'snr', 'btc', 'alt', 'mb', 'lst', 'z7', 'bz'],
     startKey: 'crypto',
     fallbackStart: 199.02,
