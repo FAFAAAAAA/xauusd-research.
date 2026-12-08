@@ -1,0 +1,215 @@
+/* =========================================================================
+   XAUUSD Research: motion (8 Dec 2026). The one place for movement; loaded last.
+
+   Calm precision (DESIGN.md, MOTION 2):
+   - 90–260 ms for state changes, 480 ms only for the equity line drawing itself.
+   - opacity and transform only; arrivals decelerate, exits are shorter and accelerate.
+   - no overshoot, no hover lifts: hover changes border / background colour only, so a
+     static card never pretends to be clickable.
+   - prefers-reduced-motion (end of file): no travel, no stagger, 120 ms fades remain,
+     the loading spinner keeps turning.
+
+   Contracts used by the components:
+   .route                         page wrapper in Shell, keyed on the path (entrance + stagger)
+   .market-pane[data-dir]         'left' = new pane travels left (comes in from the right), 'right' = opposite
+   .cal[data-dir]                 'next' | 'prev' | 'none' on the keyed PnL calendar grid
+   .si-pane[data-dir]             optional, same values as .market-pane
+   .flash[data-tick][data-dir]    data-tick alternates 'a' / 'b' to restart the pulse; data-dir 'up' | 'down'
+   dialog.sheet[data-closing]     exit animation; [data-dragging] while a finger moves the sheet
+                                  --drag-y / --scrim-o carry the drag position into the exit
+   .apple-mobile-menu[data-open]  with .is-open while shown or leaving
+   .apple-menu-scrim[data-open]   tap-to-close backdrop behind the phone menu
+   .apple-nav-ind[data-ready]     sliding dot under the active desktop link (.apple-nav-links.has-ind)
+   [data-anim] / [data-seen]      entrance waits until the block is on screen (no-preference only)
+   ========================================================================= */
+
+:root {
+  --press-sm: .96;          /* buttons, chips, calendar days, segmented buttons */
+  --press-lg: .985;         /* whole clickable rows and cards */
+  --press-in: 90ms;
+  --press-out: 160ms;
+  --hover-t: 140ms;
+  --mo-out: cubic-bezier(.16, 1, .3, 1);   /* sheets, menus: quick start, long settle */
+  --mo-y: 6px;              /* entrance travel; 0 under reduced motion */
+  --mo-x: 16px;             /* sideways travel (calendar, market switch); 0 under reduced motion */
+  --mo-s: .96;              /* menu start scale; 1 under reduced motion */
+}
+
+/* ---------------------------------------------------------------- keyframes
+   `from` only: the end state is the element's own style, so nothing is held afterwards
+   (a kept transform would trap position:fixed children). */
+@keyframes mo-fade { from { opacity: 0; } }
+@keyframes mo-fade-out { to { opacity: 0; } }
+@keyframes mo-rise { from { opacity: 0; transform: translateY(var(--mo-y)); } }
+@keyframes mo-unfold { from { opacity: 0; transform: translateY(calc(var(--mo-y) * -.66)); } }
+@keyframes mo-from-right { from { opacity: 0; transform: translateX(var(--mo-x)); } }
+@keyframes mo-from-left { from { opacity: 0; transform: translateX(calc(var(--mo-x) * -1)); } }
+@keyframes mo-grow-x { from { transform: scaleX(0); } }
+@keyframes mo-grow-y { from { transform: scaleY(0); } }
+@keyframes mo-draw { from { stroke-dashoffset: 1; } }
+@keyframes mo-dot { from { opacity: 0; transform: scale(.4); } }
+
+/* ---------------------------------------------------------------- hover: colour only */
+.btn, .chip, .rrbtn, .cal-arrow, .cal .cell, .tabs button, .research-filter, .research-view, .hist-toggle,
+.hcard, .perf-card, .pairrow, .research-option {
+  transition: transform var(--press-out) var(--ease), background-color var(--hover-t) var(--ease), border-color var(--hover-t) var(--ease),
+    color var(--hover-t) var(--ease), opacity var(--hover-t) var(--ease), box-shadow var(--hover-t) var(--ease);
+}
+.hist-toggle .chev { transition: transform var(--d-2) var(--ease); }
+
+/* ---------------------------------------------------------------- press: a small give, quick in, slower out */
+@media (prefers-reduced-motion: no-preference) {
+  :is(.btn, .chip, .rrbtn, .cal-arrow, .tabs button, .research-filter, .research-view):active:not(:disabled),
+  .cal .cell:active, .seg button:active {
+    transform: scale(var(--press-sm)); transition-duration: var(--press-in); transition-timing-function: ease-out;
+  }
+  :is(.hcard, .perf-card.tap, .pairrow, .research-option, .hist-toggle):active:not(:disabled) {
+    transform: scale(var(--press-lg)); transition-duration: var(--press-in); transition-timing-function: ease-out;
+  }
+}
+
+/* ---------------------------------------------------------------- segmented control
+   The pill slides; labels change colour in step with it. The arriving label waits a little,
+   so in light mode its light text never sits on the light track before the dark pill is under it.
+   The leaving label darkens at once for the same reason. */
+.seg .seg-ind { transition: transform var(--d-3) var(--ease), width var(--d-3) var(--ease), opacity var(--d-1) var(--ease); }
+.seg .seg-ind[data-ready='false'] { transition: none; }
+.seg button { transition: color var(--d-2) var(--ease), transform var(--press-out) var(--ease); }
+.seg.has-ind button[aria-pressed='true'] { transition: color var(--d-2) var(--ease) 70ms, transform var(--press-out) var(--ease); }
+
+/* ---------------------------------------------------------------- page entrance */
+.route { animation: mo-rise 220ms var(--ease) backwards; }
+/* .route sits between .tool-content and the page's .stack: keep the page rhythm from apple-inspired.css */
+.research-section > .tool-content > .route > .stack { gap: 18px; }
+@media (max-width: 899px) { .research-section > .tool-content > .route > .stack { gap: 16px; } }
+/* top-level blocks follow one another, 40 ms apart, never more than 200 ms late.
+   :where() keeps this at zero specificity so any component animation wins. Dialogs are left alone. */
+:where(.route > .stack > :not(dialog)) { animation: mo-rise 220ms var(--ease) backwards; }
+:where(.route > .stack) > :nth-child(2) { animation-delay: 40ms; }
+:where(.route > .stack) > :nth-child(3) { animation-delay: 80ms; }
+:where(.route > .stack) > :nth-child(4) { animation-delay: 120ms; }
+:where(.route > .stack) > :nth-child(5) { animation-delay: 160ms; }
+:where(.route > .stack) > :nth-child(n+6) { animation-delay: 200ms; }
+
+.appear { animation: mo-rise 200ms var(--ease) backwards; }
+.facts > div, .hold3 > div, .rr3 > .rrbtn { animation: mo-rise 200ms var(--ease) backwards; }
+.facts > div:nth-child(2), .hold3 > div:nth-child(2), .rr3 > .rrbtn:nth-child(2) { animation-delay: 30ms; }
+.facts > div:nth-child(3), .hold3 > div:nth-child(3), .rr3 > .rrbtn:nth-child(3) { animation-delay: 60ms; }
+.facts > div:nth-child(4), .hold3 > div:nth-child(4) { animation-delay: 90ms; }
+.facts > div:nth-child(n+5) { animation-delay: 120ms; }
+
+details[open] > .body, details.more[open] > :not(summary) { animation: mo-unfold var(--d-2) var(--ease) backwards; }
+.notice, .ok, .error { animation: mo-unfold var(--d-2) var(--ease) backwards; }
+/* the chart tooltip positions itself with transform, so it only fades */
+.eq-tip { animation: mo-fade var(--d-1) var(--ease) backwards; }
+
+/* ---------------------------------------------------------------- market switch (Trade, Backtest) */
+/* the pane (and Backtest's keyed tab view inside it) keeps the page's own spacing */
+.market-pane, .market-pane > .stack.appear { gap: inherit; }
+.market-pane[data-dir='left'] { animation: mo-from-right 200ms var(--ease) backwards; }
+.market-pane[data-dir='right'] { animation: mo-from-left 200ms var(--ease) backwards; }
+
+/* ---------------------------------------------------------------- strategy sheet tabs */
+.si-pane { animation: mo-rise 180ms var(--ease) backwards; }
+.si-pane[data-dir='left'] { animation: mo-from-right 180ms var(--ease) backwards; }
+.si-pane[data-dir='right'] { animation: mo-from-left 180ms var(--ease) backwards; }
+
+/* ---------------------------------------------------------------- sheet (phone) / modal (desktop) */
+dialog.sheet .scrim { animation: mo-fade 240ms var(--mo-out) backwards; transition: opacity 240ms var(--mo-out); }
+dialog.sheet .panel-s { animation: mo-sheet-in 240ms var(--mo-out) backwards; transition: transform 240ms var(--mo-out); }
+dialog.sheet[data-closing='true'] .scrim { animation: mo-scrim-out 160ms var(--ease-in) forwards; }
+dialog.sheet[data-closing='true'] .panel-s { animation: mo-sheet-out 160ms var(--ease-in) forwards; }
+/* the finger moves the sheet directly: no easing behind it */
+dialog.sheet[data-dragging='true'] .panel-s, dialog.sheet[data-dragging='true'] .scrim { transition: none; }
+dialog.sheet .grab, dialog.sheet .s-head { touch-action: none; }
+@keyframes mo-sheet-in { from { transform: translateY(100%); } }
+@keyframes mo-sheet-out { from { transform: translateY(var(--drag-y, 0px)); } to { transform: translateY(100%); } }
+@keyframes mo-scrim-out { from { opacity: var(--scrim-o, 1); } to { opacity: 0; } }
+@media (min-width: 900px) {
+  dialog.sheet .panel-s { animation: mo-modal-in 240ms var(--mo-out) backwards; }
+  dialog.sheet[data-closing='true'] .panel-s { animation: mo-modal-out 160ms var(--ease-in) forwards; }
+  dialog.sheet .grab, dialog.sheet .s-head { touch-action: auto; }
+}
+@keyframes mo-modal-in { from { opacity: 0; transform: translate(-50%, calc(-50% + 8px)) scale(.98); } }
+@keyframes mo-modal-out { to { opacity: 0; transform: translate(-50%, calc(-50% + 4px)) scale(.985); } }
+
+/* ---------------------------------------------------------------- toasts */
+.toast { animation: mo-rise 200ms var(--mo-out) backwards; }
+.toast[data-out='true'] { animation: mo-fade-out 160ms var(--ease-in) forwards; }
+
+/* ---------------------------------------------------------------- phone menu
+   Grows from the menu button (top right). Shell keeps .is-open until the exit has played. */
+.apple-shell .apple-topbar .apple-mobile-menu.is-open { transform-origin: top right; animation: mo-menu-in 180ms var(--mo-out) backwards; }
+.apple-shell .apple-topbar .apple-mobile-menu.is-open[data-open='false'] { animation: mo-menu-out 120ms var(--ease-in) forwards; pointer-events: none; }
+@keyframes mo-menu-in { from { opacity: 0; transform: scale(var(--mo-s)); } }
+@keyframes mo-menu-out { to { opacity: 0; transform: scale(var(--mo-s)); } }
+.apple-menu-scrim { position: fixed; inset: 0; z-index: 59; background: color-mix(in srgb, var(--scrim) 40%, transparent);
+  opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 120ms var(--ease-in), visibility 0s linear 120ms; }
+.apple-menu-scrim[data-open='true'] { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity 180ms var(--mo-out), visibility 0s; }
+@media (min-width: 1051px) { .apple-menu-scrim { display: none; } }
+
+/* ---------------------------------------------------------------- desktop nav: the active dot slides */
+.apple-nav-links { position: relative; }
+.apple-nav-links.has-ind a[aria-current='page']::after { content: none; }
+.apple-nav-ind { position: absolute; left: 0; bottom: 10px; width: 4px; height: 4px; border-radius: 50%; background: var(--ink); pointer-events: none;
+  opacity: 0; transition: transform var(--d-3) var(--ease), opacity var(--d-1) var(--ease); }
+.apple-nav-ind[data-ready='false'] { transition: opacity var(--d-1) var(--ease); }
+
+/* ---------------------------------------------------------------- PnL calendar
+   The month slides 16 px in the direction you stepped; a tab change just fades. */
+.cal[data-dir='next'] { animation: mo-from-right 200ms var(--ease) backwards; }
+.cal[data-dir='prev'] { animation: mo-from-left 200ms var(--ease) backwards; }
+.cal[data-dir='none'] { animation: mo-fade 160ms var(--ease) backwards; }
+.cal-pick { animation: mo-unfold 160ms var(--ease) backwards; }
+
+/* ---------------------------------------------------------------- live P&L tick
+   A tint behind the figure fades out; the text itself never moves or remounts. */
+.flash { position: relative; isolation: isolate; border-radius: 6px; }
+.flash::after { content: ''; position: absolute; inset: -1px -3px; z-index: -1; border-radius: inherit; background: var(--up); opacity: 0; pointer-events: none; }
+.flash[data-dir='down']::after { background: var(--down); }
+.flash[data-tick='a']::after { animation: mo-flash-a 480ms var(--ease) both; }
+.flash[data-tick='b']::after { animation: mo-flash-b 480ms var(--ease) both; }
+@keyframes mo-flash-a { from { opacity: .22; } to { opacity: 0; } }
+@keyframes mo-flash-b { from { opacity: .22; } to { opacity: 0; } }
+
+/* ---------------------------------------------------------------- charts and bars */
+.eq-fig .eq-line { stroke-dasharray: 1; stroke-dashoffset: 0; animation: mo-draw 480ms var(--ease) backwards; }
+.eq-fig .eq-area { animation: mo-fade 320ms var(--ease) 200ms backwards; }
+.eq-fig .eq-dd { animation: mo-fade 320ms var(--ease) 260ms backwards; }
+.eq-fig .eq-end { animation: mo-dot 320ms var(--ease) 400ms backwards; }
+
+.st-chart .st-up .st-bar { transform-origin: bottom; }
+.st-chart .st-dn .st-bar { transform-origin: top; }
+.st-chart .st-bar { animation: mo-grow-y 240ms var(--ease) backwards; animation-delay: min(var(--i, 0) * 4ms, 160ms); }
+
+.wlbar span, .perf-bar .fill, .rd-line i { transform-origin: left; animation: mo-grow-x 320ms var(--ease) 80ms backwards; }
+/* progress bars move with transform (scaleX set inline), never width */
+.wlbar.progress span { width: 100%; animation: none; transition: transform 240ms var(--ease); }
+.rd-line i { transition: transform 240ms var(--ease); }   /* Radar sets scaleX inline */
+.si-bar i { transform-origin: bottom; animation: mo-grow-y 260ms var(--ease) backwards; }
+
+/* ---------------------------------------------------------------- blocks further down wait until they are on screen
+   Only when motion is allowed: with reduced motion nothing is ever held back. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-anim]:not([data-seen]), [data-anim]:not([data-seen]) * { animation-play-state: paused !important; }
+}
+
+/* ---------------------------------------------------------------- reduced motion
+   No travel and no stagger. State changes stay readable as short 120 ms fades. */
+@media (prefers-reduced-motion: reduce) {
+  :root { --mo-y: 0px; --mo-x: 0px; --mo-s: 1; }
+  html { scroll-behavior: auto !important; }
+  *, *::before, *::after {
+    animation-delay: 0ms !important; animation-duration: 120ms !important;
+    transition-delay: 0ms !important; transition-duration: 120ms !important;
+  }
+  /* loading indicators must keep working */
+  .spin, .btn .spin { animation-duration: .7s !important; }
+  .sk, .research-flow .sk, .og-img { animation: none !important; }
+  /* the pill and the nav dot jump; only their opacity eases */
+  .seg .seg-ind, .apple-nav-ind { transition-property: opacity !important; }
+  /* sheets, modals, lines and bars appear instead of sliding / drawing / growing */
+  dialog.sheet .panel-s, .eq-fig .eq-line, .eq-fig .eq-end, .st-chart .st-bar, .wlbar span, .perf-bar .fill, .rd-line i, .si-bar i { animation-name: mo-fade !important; }
+  dialog.sheet[data-closing='true'] .panel-s { animation-name: mo-fade-out !important; }
+  .wlbar.progress span { animation: none !important; }
+}

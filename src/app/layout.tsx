@@ -4,6 +4,7 @@ import './apple-inspired.css';
 import './tokens.css';
 import './polish.css';
 import './theme.css';
+import './motion.css';
 
 export const metadata: Metadata = {
   title: 'q',
@@ -15,7 +16,10 @@ export const metadata: Metadata = {
 };
 export const viewport: Viewport = {
   width: 'device-width', initialScale: 1, viewportFit: 'cover',
-  themeColor: '#f5f4f0',
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#f4f4f5' },
+    { media: '(prefers-color-scheme: dark)', color: '#0c0c0e' },
+  ],
 };
 // Applies the saved theme (Atur → Tampilan) before the first paint, so there is no flash. Light ("Terang Bersih") is the default.
 // 'auto' follows the phone's light/dark setting. Storage may be blocked: then light.

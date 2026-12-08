@@ -24,7 +24,9 @@ export default function TradeDashboard({ trades, market, tz, fallbackStart, grou
   groupOf: (t: JournalTrade) => string; groupLabel?: string; renderTrades: (list: JournalTrade[]) => React.ReactNode; startKey?: string; label?: string;
 }) {
   const storageKey = startKey ?? market;
-  const [start, setStart] = useState(fallbackStart);
+  // read the saved starting balance on the first render (this component only renders on the client, after the
+  // journal has loaded), so the balance never shows a fallback-based figure first and then counts to the real one
+  const [start, setStart] = useState(() => readStart(storageKey, fallbackStart));
   useEffect(() => { setStart(readStart(storageKey, fallbackStart)); }, [storageKey, fallbackStart]);
   // starting balance editor (bottom sheet, not a browser prompt)
   const [edit, setEdit] = useState<string | null>(null);

@@ -31,9 +31,9 @@ export function RiskCalculator() {
   const ok = modal > 0 && r > 0 && Number.isFinite(r);
   const dd = s.maxDdR * r, ddShare = dd / modal;
   const status = ddShare <= IDEAL_DD_SHARE ? { t: 'Sesuai modal ideal', c: 'pos', bg: 'var(--up-tint)' }
-    : ddShare < 0.7 ? { t: 'Berisiko — di atas batas ideal', c: 'warn', bg: 'var(--warn-tint)' }
+    : ddShare < 0.7 ? { t: 'Berisiko: di atas batas ideal', c: 'warn', bg: 'var(--warn-tint)' }
     : ddShare < 1 ? { t: 'Terlalu berisiko', c: 'neg', bg: 'var(--down-tint)' }
-    : { t: 'Akun bisa habis — drawdown historis melebihi modal', c: 'neg', bg: 'var(--down-tint)' };
+    : { t: 'Akun bisa habis: drawdown historis melebihi modal', c: 'neg', bg: 'var(--down-tint)' };
   const idealR = (IDEAL_DD_SHARE * modal) / s.maxDdR;                         // $ risk per trade that keeps DD ≤ 40%
   const dp = meta.dp ?? 2, f10 = 10 ** dp;   // lot decimals (Binance BTC quantity: 0.001)
   const lotAt = (risk: number) => Math.floor((risk / (s.medianSl * meta.contract)) * f10 * (unit === 'cent' ? 100 : 1) + 1e-9) / f10;
@@ -67,7 +67,7 @@ export function RiskCalculator() {
               Risiko <strong>{usd(r)}</strong>/trade{mode === 'pct' && !meta.noLot ? ` · lot ${lotAt(r) >= minLot ? `±${lotAt(r).toFixed(dp)}` : `< ${minLot.toFixed(dp).replace('.', ',')} (minimum broker)`}` : ''} · drawdown terburuk <strong>{pc(ddShare)}</strong> modal ({usd(-dd)})
             </div>
             <div style={{ height: 6, borderRadius: 3, background: 'var(--line)', marginTop: 8, overflow: 'hidden' }}>
-              <div style={{ width: `${bar * 100}%`, height: '100%', borderRadius: 3, transition: 'width .5s var(--ease)', background: ddShare <= IDEAL_DD_SHARE ? 'var(--up)' : ddShare < 0.7 ? 'var(--warn)' : 'var(--down)' }} />
+              <div style={{ width: '100%', height: '100%', borderRadius: 3, transform: `scaleX(${bar})`, transformOrigin: 'left', transition: 'transform 240ms var(--ease)', background: ddShare <= IDEAL_DD_SHARE ? 'var(--up)' : ddShare < 0.7 ? 'var(--warn)' : 'var(--down)' }} />
             </div>
           </div>
 

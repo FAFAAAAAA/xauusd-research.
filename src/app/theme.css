@@ -1,19 +1,18 @@
 /* =========================================================================
-   Component layer (monochrome) (20 Nov 2026). Loaded after tokens.css and
-   polish.css. Uses tokens only; the few local overrides below re-point tokens
-   inside one component (the dark balance panel) so its children follow along.
+   Component layer (monochrome). Loaded after tokens.css and polish.css,
+   and before motion.css. Uses tokens only.
    ========================================================================= */
 
 /* (typography is exactly as before the redesign: no font, weight, size or letter-spacing overrides here) */
 
 /* ---------------------------------------------------------- cards
    Hairline outline + a very soft lift in light mode; outline only in dark mode. */
-.research-flow .group:not(:has(.chart,.chartbox,.cal,canvas)),
-.research-flow .panel:not(:has(.chart,.chartbox,.cal,canvas)),
-.research-flow .group, .b-tile, .td-hero {
+.research-flow .group, .research-flow .panel, .b-tile, .td-hero {
   border: 1px solid var(--line); box-shadow: var(--card-edge); border-radius: var(--r);
 }
 .b-tile { padding: 16px; gap: 8px; }
+/* desktop toasts in topbar layout (.apple-shell) stay truly centered (no left sidebar) */
+@media (min-width: 900px) { .apple-shell .toasts { left: 50%; } }
 
 /* the balance card stays a normal (white) card, as before (owner's choice) */
 .td-period { border-top-color: var(--line); }
@@ -40,7 +39,7 @@
 .eq-svg:focus-visible { box-shadow: 0 0 0 2px var(--gold); }
 .eq-tip { position: absolute; top: -6px; z-index: 2; pointer-events: none; display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
   padding: 8px 10px; border-radius: var(--r-s); background: var(--ink); color: var(--bg); box-shadow: 0 10px 24px -12px var(--shadow);
-  font-size: 13px; font-feature-settings: var(--num-features); line-height: 1.25; white-space: nowrap; animation: unfold var(--d-1) var(--ease) both; }
+  font-size: 13px; font-feature-settings: var(--num-features); line-height: 1.25; white-space: nowrap; }
 .eq-tip strong { font-size: 15px; font-weight: 600; }
 .eq-tip small { font-size: 12px; opacity: .75; }
 /* on the inverted chip, profit/loss use the opposite theme's green/red so they stay readable */
@@ -76,19 +75,19 @@
 .flagship-verdict .verdict-context, .flagship-verdict .summary-risk, .flagship-verdict .summary-meta, .summary-trades { font-size: 12px; }
 .research-filter > span:first-of-type { font-size: 12px; }
 
-/* Atur: the bot card's main button is light on the dark card (monochrome accent; was mint green) */
-.bxs-btn .go { background: #f4f4f5; color: #18181b; }
+/* Atur: the bot card's main button is high-contrast monochrome on the dark panel */
+.bxs-btn .go { background: var(--inv-ink); color: var(--inv-bg); }
 
 /* ---------------------------------------------------------- icons (monochrome)
-   Atur's app icons and the Bitcoin badge follow the monochrome accent (they were one
-   colour gradient each). Status dots on the icons (green ok / amber warning) keep their meaning. */
-.ap-ic { background: linear-gradient(160deg, #3a3a40, #18181b); color: #fff; box-shadow: 0 6px 14px -6px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .14); }
-:root[data-theme='dark'] .ap-ic { background: linear-gradient(160deg, #3f3f46, #27272a); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .10); }
+   Atur's app icons and the Bitcoin badge follow the monochrome accent (flat, no decorative gradient).
+   Status dots on the icons (green ok / amber warning) keep their meaning. */
+.ap-ic { background: var(--ink); color: var(--bg); border: 1px solid transparent; box-shadow: 0 4px 12px -6px var(--shadow); }
+:root[data-theme='dark'] .ap-ic { background: var(--sunk); color: var(--ink); border-color: var(--line-2); box-shadow: none; }
 @media (prefers-color-scheme: dark) {
-  :root[data-theme='auto'] .ap-ic { background: linear-gradient(160deg, #3f3f46, #27272a); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .10); }
+  :root[data-theme='auto'] .ap-ic { background: var(--sunk); color: var(--ink); border-color: var(--line-2); box-shadow: none; }
 }
-.opencard .btc-badge { background: #18181b; color: #fff; }
-:root[data-theme='dark'] .opencard .btc-badge { background: #3f3f46; }
-@media (prefers-color-scheme: dark) { :root[data-theme='auto'] .opencard .btc-badge { background: #3f3f46; } }
-/* Atur: the bot card is the same neutral dark panel as Saldo (it had a green glow) */
-.bxs { background: radial-gradient(120% 90% at 100% 0%, rgba(255, 255, 255, .07), transparent 55%), #121214; border: 1px solid rgba(255, 255, 255, .08); }
+.opencard .btc-badge { background: var(--ink); color: var(--bg); }
+:root[data-theme='dark'] .opencard .btc-badge { background: var(--sunk); color: var(--ink); border: 1px solid var(--line-2); }
+@media (prefers-color-scheme: dark) { :root[data-theme='auto'] .opencard .btc-badge { background: var(--sunk); color: var(--ink); border: 1px solid var(--line-2); } }
+/* Atur: the bot card is a clean flat monochrome dark panel (no decorative glow gradient) */
+.bxs { background: var(--inv-bg); color: var(--inv-ink); border: 1px solid var(--inv-line); }

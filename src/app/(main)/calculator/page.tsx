@@ -47,24 +47,24 @@ export default function CalculatorPage() {
       <section className="group stack">
         <SecHead title="Rencana risiko" />
         <div className="grid two">
-          <label className="field">Modal ($)<input inputMode="decimal" value={cap} onChange={(e) => setCap(e.target.value)} /></label>
-          <label className="field">Risiko per trade (%)<input inputMode="decimal" value={rp} onChange={(e) => setRp(e.target.value)} /></label>
+          <label className="field">Modal ($)<input inputMode="decimal" autoComplete="off" value={cap} onChange={(e) => setCap(e.target.value)} /></label>
+          <label className="field">Risiko per trade (%)<input inputMode="decimal" autoComplete="off" value={rp} onChange={(e) => setRp(e.target.value)} /></label>
         </div>
         <div className="row between">
           <span className="mute">Risiko per trade <strong className="ink" style={{ fontSize: 18, marginLeft: 6 }}>{Number.isFinite(riskUsd) ? `$${riskUsd.toFixed(2)}` : '—'}</strong></span>
-          <button className="btn sm primary" onClick={saveRisk}>Simpan</button>
+          <button type="button" className="btn sm primary" onClick={saveRisk}>Simpan</button>
         </div>
-        {saved ? <div className="error">{saved}</div> : null}
+        {saved ? <div className="error" role="alert">{saved}</div> : null}
       </section>
 
       <section className="group stack">
         <SecHead title="Lot per trade" meta="TP = RR 1:2" />
         <div style={{ maxWidth: 260 }}><Seg full label="Arah" options={[['BUY', 'BUY'], ['SELL', 'SELL']] as const} value={cSide} onChange={setCSide} /></div>
         <div className="grid two">
-          <label className="field">Entry<input inputMode="decimal" value={cEntry} onChange={(e) => setCEntry(e.target.value)} placeholder="mis. 2650.50" /></label>
-          <label className="field">Stop loss<input inputMode="decimal" value={cSl} onChange={(e) => setCSl(e.target.value)} placeholder="mis. 2642.00" /></label>
+          <label className="field">Entry<input inputMode="decimal" autoComplete="off" value={cEntry} onChange={(e) => setCEntry(e.target.value)} placeholder="mis. 2650.50" /></label>
+          <label className="field">Stop loss<input inputMode="decimal" autoComplete="off" value={cSl} onChange={(e) => setCSl(e.target.value)} placeholder="mis. 2642.00" /></label>
         </div>
-        {cEntry && cSl && !cOk ? <p className="error">SL harus {cSide === 'BUY' ? 'di bawah' : 'di atas'} entry.</p> : null}
+        {cEntry && cSl && !cOk ? <p className="error" role="alert">SL harus {cSide === 'BUY' ? 'di bawah' : 'di atas'} entry.</p> : null}
         {calc ? (
           <div className="facts" style={{ marginTop: 0 }}>
             <div><span className="mute small">Lot</span><strong>{calc.lot > 0 ? calc.lot.toFixed(2) : '< 0,01'}</strong></div>
@@ -75,7 +75,7 @@ export default function CalculatorPage() {
         ) : null}
         {jMsg ? <p className="mute small">{jMsg} <Link href="/trade">Buka</Link></p> : null}
         {calc && calc.lot > 0 ? (
-          <div><button className="btn sm" onClick={() => openDraft({ side: cSide, entry: cEntry, sl: cSl, tp: cTp.toFixed(2), lot: calc.lot.toFixed(2) })}>Catat ke jurnal</button></div>
+          <div><button type="button" className="btn sm" onClick={() => openDraft({ side: cSide, entry: cEntry, sl: cSl, tp: cTp.toFixed(2), lot: calc.lot.toFixed(2) })}>Catat ke jurnal</button></div>
         ) : null}
       </section>
 

@@ -204,7 +204,7 @@ export const STRATEGY_INFO: Record<string, StrategyDossier> = {
     extra: [['Standalone PF', '1,51'], ['Harsh 2× Biaya', '1,29'], ['Tutup 12 Jam', '±48%'], ['Data 5m Asli', 'PF 1,64']],
     years: [['2021', 40.5], ['2022', -1.5], ['2023', 29.4], ['2024', 45.6], ['2025', -14.7], ['2026', 13.6]],
     period: '2021–Okt 2026 · 6 koin besar · Binance',
-    strengths: 'Mesin BUY penyeimbang berkorelasi negatif dengan 3 strategi SELL — panen besar di tahun bull.',
+    strengths: 'Mesin BUY penyeimbang berkorelasi negatif dengan 3 strategi SELL, panen besar di tahun bull.',
     risks: 'Rugi tipis di tahun bear/choppy (2022, 2025); 3 koin bisa kena SL bersamaan jika BTC fakeout.',
     note: 'Prioritas #3 dari 4 strategi. Angka 2026 sampai Oktober.',
   },
@@ -216,7 +216,7 @@ export const STRATEGY_INFO: Record<string, StrategyDossier> = {
     tf: 'H4',
     schedule: 'Tiap 4 jam · 00, 04, 08, 12, 16, 20 UTC',
     entry: 'Support pivot H4 jebol di tren turun (body ≥ 1,5 ATR, BTC tidak anjlok)',
-    concept: 'Menjual altcoin ber-tren turun saat support pivot pentingnya jebol oleh candle merah besar — ditahan jika BTC baru anjlok > 4% dalam 24 jam agar tidak telat masuk.',
+    concept: 'Menjual altcoin ber-tren turun saat support pivot pentingnya jebol oleh candle merah besar, ditahan jika BTC baru anjlok > 4% dalam 24 jam agar tidak telat masuk.',
     coins: 'Semua altcoin likuid (vol 30h ≥ $20 jt, non-BTC)',
     rr: 'RR 1:2',
     rrRatio: 2,
@@ -573,10 +573,16 @@ function PatternDiagram({ s }: { s: StrategyDossier }) {
 
 const fmtUsd = (n: number) => `${n < 0 ? '−' : n > 0 ? '+' : ''}$${Math.abs(n).toFixed(2)}`;
 type Tab = 'ringkas' | 'aturan' | 'backtest';
+const TAB_ORDER: Record<Tab, number> = { ringkas: 0, aturan: 1, backtest: 2 };
 
 export default function StrategyInfo({ k, live }: { k: string; live?: { win: number | null; closed: number; pnl?: number; open?: number } }) {
   const s = STRATEGY_INFO[k];
-  const [tab, setTab] = useState<Tab>('ringkas');
+  const [tabState, setTabState] = useState<{ tab: Tab; dir: 'left' | 'right' | undefined }>({ tab: 'ringkas', dir: undefined });
+  const tab = tabState.tab;
+  const setTab = (next: Tab) => setTabState((cur) => ({
+    tab: next,
+    dir: TAB_ORDER[next] === TAB_ORDER[cur.tab] ? cur.dir : TAB_ORDER[next] > TAB_ORDER[cur.tab] ? 'left' : 'right',
+  }));
   if (!s) return null;
 
   const max = s.years ? Math.max(...s.years.map((y) => Math.abs(y[1])), 1) : 1;
@@ -609,7 +615,7 @@ export default function StrategyInfo({ k, live }: { k: string; live?: { win: num
       />
 
       {tab === 'ringkas' ? (
-        <div className="stack si-pane" key="ringkas">
+        <div className="stack si-pane" key="ringkas" data-dir={tabState.dir}>
           <PatternDiagram s={s} />
 
           {/* Big 3 editorial KPIs */}
@@ -636,7 +642,7 @@ export default function StrategyInfo({ k, live }: { k: string; live?: { win: num
               <span className="sl" style={{ width: `${slShare}%` }}>−1R</span>
               <span className="tp" style={{ width: `${tpShare}%` }}>+{String(s.rrRatio).replace('.', ',')}R</span>
             </div>
-            <p className="si-rr-foot">Ukuran posisi dihitung otomatis — risiko dolar tetap sama di SL sempit maupun lebar.</p>
+            <p className="si-rr-foot">Ukuran posisi dihitung otomatis, risiko dolar tetap sama di SL sempit maupun lebar.</p>
           </div>
 
           {/* Concise Strengths vs Real Risk */}
@@ -654,7 +660,7 @@ export default function StrategyInfo({ k, live }: { k: string; live?: { win: num
       ) : null}
 
       {tab === 'aturan' ? (
-        <div className="stack si-pane" key="aturan">
+        <div className="stack si-pane" key="aturan" data-dir={tabState.dir}>
           <div className="si-card">
             <p className="si-concept">{s.concept}</p>
             <div className="si-meta">
@@ -695,7 +701,7 @@ export default function StrategyInfo({ k, live }: { k: string; live?: { win: num
       ) : null}
 
       {tab === 'backtest' ? (
-        <div className="stack si-pane" key="backtest">
+        <div className="stack si-pane" key="backtest" data-dir={tabState.dir}>
           {s.years ? (
             <div className="si-card">
               <div className="si-yr-head">

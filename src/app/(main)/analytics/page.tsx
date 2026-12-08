@@ -3,7 +3,7 @@ import { BROKER } from '@/lib/core/broker';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { call, fmt, peek, pct, px, usePeek } from '@/components/client';
-import { CountUp, EmptyState, ErrorBox, Loading, PageHead, SecHead, Seg, Sheet, Spinner } from '@/components/Status';
+import { CountUp, EmptyState, ErrorBox, Loading, PageHead, SecHead, Seg, Sheet, Spinner, usePaneDir } from '@/components/Status';
 import { DrawdownBreakdown, EquityChart, PnlCalendar, closedTrades, type ClosedTrade } from '@/components/ResultCharts';
 import { StatsBento, useResultStats } from '@/components/StatsBento';
 import { ReportButton } from '@/components/ReportImage';
@@ -55,9 +55,11 @@ function ResearchIcon({ name }: { name: keyof typeof UI_ICON_PATH }) {
   return <svg className="research-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={UI_ICON_PATH[name]} /></svg>;
 }
 
+const MARKET_ORDER = ['crypto', 'forex'] as const;
 export default function Analytics() {
   const [dRaw, setD] = usePeek<any>('/api/analytics');
   const [market, setMarket] = useMarket();
+  const paneDir = usePaneDir(market, MARKET_ORDER);   // Crypto | Forex: the new market's results slide in from its side
   // only the chosen market's results (Forex = MT5 strategies, Crypto = Binance strategies)
   const d = useMemo(() => (dRaw?.sessions ? { ...dRaw, sessions: dRaw.sessions.filter((s: any) => marketOfStrategy(String(s.strategy ?? '')) === market) } : dRaw), [dRaw, market]);
   const [busy, setBusy] = useState(false);
@@ -149,10 +151,14 @@ export default function Analytics() {
         </div>
       </Sheet> : null}
 
+      {/* keyed on the market: the figures remount with their own values, the pane slides in from the switch side */}
+      <div key={market} className="market-pane stack" data-dir={paneDir}>
       {err ? <ErrorBox error={err} retry={load} /> : !d ? <Loading what="hasil" variant="dashboard" /> : !hasRuns ? (
         <RunBacktest market={market} existingFor={() => []} onDone={(k) => { setCfg(k); setPair(null); reloadAll(); }} />
       ) : (
         <>
+          {/* keyed on the tab (Hasil / Jalankan / Kelola): the new view fades up instead of snapping */}
+          <div key={tab} className="stack appear">
           {tab === 'jalan' ? (
             <section className="group"><RunBacktest market={market} bare existingFor={(k, sym) => yearRows(d.sessions.filter((s: any) => configKey(s) === k && symOf(s) === sym)).map((r) => r.label)} onDone={(k) => { setCfg(k); setPair(null); reloadAll(); setTab('hasil'); window.scrollTo({ top: 0 }); }} /></section>
           ) : tab === 'kelola' ? (
@@ -335,8 +341,10 @@ export default function Analytics() {
 
           </>
           )}
+          </div>
         </>
       )}
+      </div>
     </div>
   );
 }
@@ -722,7 +730,7 @@ function RunBacktest({ onDone, bare = false, existingFor, market }: { onDone: (c
       {prog ? (
         <div className="stack tight appear" role="status" aria-live="polite">
           <div className="row between small"><strong className={busy ? '' : 'pos'}>{busy ? 'Sedang berjalan… biarkan halaman ini terbuka' : '✓ Selesai'}</strong><span className="mute num">{finished}/{total} tahun</span></div>
-          <div className="wlbar progress" aria-hidden><span style={{ width: `${(finished / Math.max(1, total)) * 100}%` }} /></div>
+          <div className="wlbar progress" aria-hidden><span style={{ transform: `scaleX(${finished / Math.max(1, total)})` }} /></div>
           <div className="list">
             {prog.map((p) => (
               <div key={p.id} className="item">

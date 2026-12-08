@@ -115,28 +115,113 @@ export function Seg<T extends string | number>({ options, value, onChange, label
   );
 }
 
-/* --------------------------------------------------------------- bottom sheet (phone) / modal (desktop) */
+/* --------------------------------------------------------------- bottom sheet (phone) / modal (desktop)
+ * Closing plays the exit (motion.css) and finishes on its animationend; a 260 ms timer finishes it anyway
+ * (reduced motion, an interrupted animation, a hidden tab), so a sheet can never get stuck half closed.
+ * Phone: drag the handle / header down (or the content when it is scrolled to the top) to close. */
 export function Sheet({ title, onClose, children }: { title: React.ReactNode; onClose: () => void; children: React.ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const [closing, setClosing] = useState(false);
   const done = useRef(onClose);
   done.current = onClose;
+  const state = useRef({ closing: false, finished: false, timer: 0 });
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) { try { d.showModal(); } catch { d.setAttribute('open', ''); } }
     const prev = document.documentElement.style.overflow;
     document.documentElement.style.overflow = 'hidden';
-    return () => { document.documentElement.style.overflow = prev; };
+    const st = state.current;
+    return () => { document.documentElement.style.overflow = prev; window.clearTimeout(st.timer); };
+  }, []);
+  const finish = useCallback(() => {
+    const st = state.current;
+    if (st.finished) return;
+    st.finished = true;
+    window.clearTimeout(st.timer);
+    try { ref.current?.close(); } catch { /* already closed */ }
+    done.current();
   }, []);
   const close = useCallback(() => {
+    const st = state.current;
+    if (st.closing) return;
+    st.closing = true;
     setClosing(true);
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    setTimeout(() => { try { ref.current?.close(); } catch { /* already closed */ } done.current(); }, reduce ? 0 : 190);
-  }, []);
+    st.timer = window.setTimeout(finish, 260);
+  }, [finish]);
+
+  // drag to dismiss (phone layout only): follows the finger down, resists 0.2x upwards,
+  // closes past 30% of the sheet height or on a quick flick (> 0.5 px/ms), otherwise springs back
+  useEffect(() => {
+    const d = ref.current, p = panel.current;
+    if (!d || !p) return;
+    const scrim = d.querySelector<HTMLElement>('.scrim');
+    const body = p.querySelector<HTMLElement>('.s-body');
+    let y0 = 0, x0 = 0, off = 0, lastY = 0, lastT = 0, v = 0, h = 1;
+    let mode: 'none' | 'maybe' | 'drag' = 'none';
+    const set = (y: number) => {
+      off = y;
+      p.style.transform = `translateY(${y}px)`;
+      if (scrim) scrim.style.opacity = String(Math.max(0, Math.min(1, 1 - y / h)));
+    };
+    const reset = () => {
+      delete d.dataset.dragging;
+      p.style.transform = ''; if (scrim) scrim.style.opacity = '';
+    };
+    const start = (e: TouchEvent) => {
+      mode = 'none';
+      if (state.current.closing || e.touches.length !== 1 || !window.matchMedia('(max-width: 899px)').matches) return;
+      const t = e.target as HTMLElement;
+      if (t.closest('input, textarea, select, canvas, [data-noswipe], .tv-lightweight-charts')) return;
+      const onHandle = !!t.closest('.grab, .s-head');
+      const onTop = !!body && body.contains(t) && body.scrollTop <= 0;
+      if (!onHandle && !onTop) return;
+      y0 = lastY = e.touches[0].clientY; x0 = e.touches[0].clientX; lastT = e.timeStamp; v = 0; off = 0;
+      h = p.getBoundingClientRect().height || 1;
+      mode = onHandle ? 'drag' : 'maybe';
+      if (mode === 'drag') d.dataset.dragging = 'true';
+    };
+    const move = (e: TouchEvent) => {
+      if (mode === 'none') return;
+      const y = e.touches[0].clientY, dy = y - y0;
+      if (mode === 'maybe') {
+        // from the content: only a downward pull at the top takes over; anything else is a normal scroll
+        if (Math.abs(dy) < 6 && Math.abs(e.touches[0].clientX - x0) < 6) return;
+        if (dy <= 0 || Math.abs(e.touches[0].clientX - x0) > dy || (body && body.scrollTop > 0)) { mode = 'none'; return; }
+        mode = 'drag'; d.dataset.dragging = 'true';
+      }
+      e.preventDefault();
+      const dt = e.timeStamp - lastT;
+      if (dt > 0) v = 0.8 * ((y - lastY) / dt) + 0.2 * v;
+      lastY = y; lastT = e.timeStamp;
+      set(dy >= 0 ? dy : dy * 0.2);
+    };
+    const end = () => {
+      if (mode !== 'drag') { mode = 'none'; return; }
+      mode = 'none';
+      if (off > h * 0.3 || (v > 0.5 && off > 0)) {
+        // the exit animation starts where the finger let go
+        p.style.setProperty('--drag-y', `${off}px`);
+        d.style.setProperty('--scrim-o', scrim ? scrim.style.opacity || '1' : '1');
+        delete d.dataset.dragging;
+        close();
+        return;
+      }
+      reset();   // springs back with the panel's transition (motion.css)
+    };
+    p.addEventListener('touchstart', start, { passive: true });
+    p.addEventListener('touchmove', move, { passive: false });
+    p.addEventListener('touchend', end); p.addEventListener('touchcancel', end);
+    return () => {
+      p.removeEventListener('touchstart', start); p.removeEventListener('touchmove', move);
+      p.removeEventListener('touchend', end); p.removeEventListener('touchcancel', end);
+    };
+  }, [close]);
+
   return (
     <dialog ref={ref} className="sheet" data-closing={closing} onCancel={(e) => { e.preventDefault(); close(); }} aria-label={typeof title === 'string' ? title : undefined}>
       <div className="scrim" onClick={close} />
-      <div className="panel-s">
+      <div ref={panel} className="panel-s" onAnimationEnd={(e) => { if (e.target === e.currentTarget && state.current.closing && e.animationName.endsWith('-out')) finish(); }}>
         <span className="grab" aria-hidden />
         <div className="s-head"><h2 style={{ minWidth: 0 }}>{title}</h2><button className="btn sm" onClick={close}>Tutup</button></div>
         <div className="s-body">{children}</div>
@@ -175,16 +260,16 @@ export function Toaster() {
 /** Copies text and confirms with a toast. */
 export async function copyText(text: string, done = 'Tersalin') {
   try { await navigator.clipboard.writeText(text); toast(done); return true; }
-  catch { toast('Gagal menyalin — salin manual', 'err'); return false; }
+  catch { toast('Gagal menyalin, salin manual', 'err'); return false; }
 }
 export function CopyButton({ text, label = 'Salin', done }: { text: string; label?: string; done?: string }) {
   const [ok, setOk] = useState(false);
   return <button className="btn sm" onClick={async () => { if (await copyText(text, done)) { setOk(true); setTimeout(() => setOk(false), 1600); } }}>{ok ? '✓ Tersalin' : label}</button>;
 }
 
-/** Headline number that counts smoothly to its value (from 0 on first show, then from the previous value). */
-/** Marks an element once it scrolls into view: its entrance animations (polish.css, [data-anim]) wait until then,
- *  so charts further down the page draw in front of the user instead of while off screen. */
+/** Marks an element once it scrolls into view: its entrance animations (motion.css, [data-anim]) wait until then,
+ *  so charts further down the page draw in front of the user instead of while off screen.
+ *  Safety net: 800 ms after mounting, a block that is on screen (or has no size to observe) is shown anyway. */
 export function useSeen<T extends Element>(existing?: React.RefObject<T | null>, ready = true) {
   const own = useRef<T>(null);
   const ref = existing ?? own;
@@ -193,14 +278,22 @@ export function useSeen<T extends Element>(existing?: React.RefObject<T | null>,
     if (!el) return;
     const show = () => el.setAttribute('data-seen', '');
     if (typeof IntersectionObserver === 'undefined') { show(); return; }
-    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { show(); io.disconnect(); } }, { threshold: 0.2 });
+    const io = new IntersectionObserver((es) => {
+      // a block taller than the screen counts as seen once a quarter of the screen shows it
+      if (es.some((e) => e.isIntersecting && (e.intersectionRatio >= 0.08 || e.intersectionRect.height >= window.innerHeight * 0.25))) { show(); io.disconnect(); }
+    }, { threshold: [0, 0.08] });
     io.observe(el);
-    return () => io.disconnect();
+    const t = window.setTimeout(() => {
+      const r = el.getBoundingClientRect();
+      if (r.height === 0 || (r.top < window.innerHeight && r.bottom > 0)) { show(); io.disconnect(); }
+    }, 800);
+    return () => { io.disconnect(); window.clearTimeout(t); };
   }, [ref, ready]);
   return ref;
 }
 
-/** Live number that briefly glows green / red when it ticks up / down (the text itself does not move). */
+/** Live number whose background briefly tints green / red when it ticks up / down. The span stays the same element
+ *  (children never remount); alternating data-tick restarts the CSS pulse (motion.css .flash). */
 export function Flash({ value, children }: { value: number | null | undefined; children: React.ReactNode }) {
   const prev = useRef(value);
   const [tick, setTick] = useState<{ n: number; dir: 'up' | 'down' | null }>({ n: 0, dir: null });
@@ -210,26 +303,43 @@ export function Flash({ value, children }: { value: number | null | undefined; c
     if (a == null || b == null || !Number.isFinite(a) || !Number.isFinite(b) || Math.abs(b - a) < 0.005) return;
     setTick((t) => ({ n: t.n + 1, dir: b > a ? 'up' : 'down' }));
   }, [value]);
-  // a new key restarts the CSS animation on every tick
-  return <span key={tick.n} className={tick.dir ? `flash flash-${tick.dir}` : 'flash'}>{children}</span>;
+  return <span className="flash" data-dir={tick.dir ?? undefined} data-tick={tick.n ? (tick.n % 2 ? 'a' : 'b') : undefined}>{children}</span>;
 }
 
-export function CountUp({ value, format, ms = 700 }: { value: number; format: (n: number) => string; ms?: number }) {
+/** Headline number. The first render shows the real value (it never counts up from $0); later changes of the same
+ *  figure tween between the two real values in at most 240 ms. Screen readers get the final value only. */
+export function CountUp({ value, format, ms = 240 }: { value: number; format: (n: number) => string; ms?: number }) {
   const [shown, setShown] = useState(value);
-  const from = useRef(0);
+  const cur = useRef(value);
   useEffect(() => {
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const a = from.current, b = value;
-    from.current = value;
-    if (reduce || !Number.isFinite(a) || !Number.isFinite(b) || a === b) { setShown(b); return; }
+    const a = cur.current, b = value, dur = Math.min(ms, 240);
+    const jump = () => { cur.current = b; setShown(b); };
+    if (reduce || dur <= 0 || !Number.isFinite(a) || !Number.isFinite(b) || a === b) { jump(); return; }
     let raf = 0; const t0 = performance.now();
     const tick = (t: number) => {
-      const k = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - k, 3);
-      setShown(k >= 1 ? b : a + (b - a) * e);
+      const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      cur.current = k >= 1 ? b : a + (b - a) * e;
+      setShown(cur.current);
       if (k < 1) raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    return () => { cancelAnimationFrame(raf); };
   }, [value, ms]);
-  return <span aria-label={format(value)}><span aria-hidden>{format(shown)}</span></span>;
+  return <><span className="sr-only">{format(value)}</span><span aria-hidden>{format(shown)}</span></>;
+}
+
+/** Which way a keyed pane travels when `value` changes (market switch): 'left' when the new value sits later in
+ *  `order` (it comes in from the right), 'right' when earlier. Nothing while the page settles (first 400 ms),
+ *  so a stored choice restored on load does not slide in. Use as data-dir on `.market-pane` (motion.css). */
+export function usePaneDir<T>(value: T, order: readonly T[]): 'left' | 'right' | undefined {
+  const [armed, setArmed] = useState(false);
+  const [s, setS] = useState<{ v: T; dir?: 'left' | 'right' }>({ v: value });
+  useEffect(() => { const t = window.setTimeout(() => setArmed(true), 400); return () => window.clearTimeout(t); }, []);
+  if (s.v !== value) {
+    const dir = armed ? (order.indexOf(value) > order.indexOf(s.v) ? 'left' : 'right') : undefined;
+    setS({ v: value, dir });
+    return dir;
+  }
+  return s.dir;
 }

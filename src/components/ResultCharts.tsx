@@ -243,9 +243,7 @@ export function PeriodBreakdown({ trades, tz }: { trades: ClosedTrade[]; tz: str
 
   return (
     <div className="stack">
-      <div className="seg scroll" role="group" aria-label="Kelompokkan per">
-        {MODES.map(([k, l]) => <button key={k} aria-pressed={mode === k} onClick={() => { setMode(k); setAll(false); }}>{l}</button>)}
-      </div>
+      <Seg scroll label="Kelompokkan per" options={MODES} value={mode} onChange={(k) => { setMode(k); setAll(false); }} />
 
       {rows.length ? (
         <>
@@ -321,6 +319,8 @@ export function PnlCalendar({ trades, tz, simple = false, renderSelection }: { t
   const seen = useSeen<HTMLDivElement>();
   const [metric, setMetric] = useState<Metric>('pnl');
   const [sel, setSel] = useState<string | null>(null);
+  // which way the last step went: the next grid slides in from that side (motion.css .cal[data-dir])
+  const [dir, setDir] = useState<'prev' | 'next' | 'none'>('none');
 
   // aggregate by local day / Monday-week / month of the CLOSE (realized PnL day, like the exchange), display timezone
   const agg = useMemo(() => {
@@ -354,6 +354,7 @@ export function PnlCalendar({ trades, tz, simple = false, renderSelection }: { t
   const lastY = Math.floor(lastYM / 12), lastM = lastYM % 12;
   const shift = (dir: -1 | 1) => {
     setSel(null);
+    setDir(dir < 0 ? 'prev' : 'next');
     if (simple) {
       if (tab === 'day') { const t = Y * 12 + M + dir; setYm([Math.floor(t / 12), ((t % 12) + 12) % 12]); }
       else setYm([Y + dir, M]);
@@ -411,7 +412,7 @@ export function PnlCalendar({ trades, tz, simple = false, renderSelection }: { t
     <div ref={seen} data-anim className="stack">
       {simple ? <>
         <div className="cal-top"><h2>Kalender PnL</h2><strong className={tot.pnl > 0 ? 'pos' : tot.pnl < 0 ? 'neg' : 'mute'}>{`${tot.pnl < 0 ? '−' : tot.pnl > 0 ? '+' : ''}$${Math.abs(tot.pnl).toFixed(2)}`}</strong></div>
-        <Seg full label="Periode" options={[['day', 'Harian'], ['week', 'Mingguan'], ['month', 'Bulanan']] as const} value={tab} onChange={(k) => { setTab(k as CalTab); setSel(null); }} />
+        <Seg full label="Periode" options={[['day', 'Harian'], ['week', 'Mingguan'], ['month', 'Bulanan']] as const} value={tab} onChange={(k) => { setTab(k as CalTab); setSel(null); setDir('none'); }} />
         <div className="cal-nav">
           <button className="cal-arrow" onClick={() => shift(-1)} disabled={!canPrev} aria-label="Sebelumnya">‹</button>
           <div className="cal-title"><strong>{heading}</strong></div>
@@ -420,7 +421,7 @@ export function PnlCalendar({ trades, tz, simple = false, renderSelection }: { t
       </> : <>
       <div className="tabs" role="tablist">
         {([['day', simple ? 'Harian' : 'PnL Harian'], ['week', 'Mingguan'], ['month', 'Bulanan']] as const).map(([k, l]) => (
-          <button key={k} role="tab" aria-selected={tab === k} onClick={() => { setTab(k); setSel(null); }}>{l}</button>
+          <button key={k} role="tab" aria-selected={tab === k} onClick={() => { setTab(k); setSel(null); setDir('none'); }}>{l}</button>
         ))}
       </div>
 
@@ -428,11 +429,11 @@ export function PnlCalendar({ trades, tz, simple = false, renderSelection }: { t
         <div className="row" style={{ gap: 4 }}>
           <button className="btn sm" onClick={() => shift(-1)} disabled={!canPrev} aria-label="Sebelumnya">‹</button>
           {tab === 'day' ? (
-            <select value={`${Y}-${M}`} onChange={(e) => { const [a, b] = e.target.value.split('-').map(Number); setYm([a, b]); setSel(null); }} style={{ width: 'auto', minHeight: 34, padding: '4px 30px 4px 10px', fontWeight: 700 }} aria-label="Bulan">
+            <select value={`${Y}-${M}`} onChange={(e) => { const [a, b] = e.target.value.split('-').map(Number); setDir(a * 12 + b < Y * 12 + M ? 'prev' : 'next'); setYm([a, b]); setSel(null); }} style={{ width: 'auto', minHeight: 34, padding: '4px 30px 4px 10px', fontWeight: 700 }} aria-label="Bulan">
               {months.map(([a, b]) => <option key={`${a}-${b}`} value={`${a}-${b}`}>{MONTHS[b]} {a}</option>)}
             </select>
           ) : (
-            <select value={Y} onChange={(e) => { const y = Number(e.target.value); setYm([y, months.filter((m) => m[0] === y).slice(-1)[0][1]]); setSel(null); }} style={{ width: 'auto', minHeight: 34, padding: '4px 30px 4px 10px', fontWeight: 700 }} aria-label="Tahun">
+            <select value={Y} onChange={(e) => { const y = Number(e.target.value); setDir(y < Y ? 'prev' : 'next'); setYm([y, months.filter((m) => m[0] === y).slice(-1)[0][1]]); setSel(null); }} style={{ width: 'auto', minHeight: 34, padding: '4px 30px 4px 10px', fontWeight: 700 }} aria-label="Tahun">
               {years.map((y) => <option key={y} value={y}>{y}</option>)}
             </select>
           )}
@@ -453,10 +454,10 @@ export function PnlCalendar({ trades, tz, simple = false, renderSelection }: { t
 
       <div className={simple ? 'cal-simple' : undefined} style={{ display: 'contents' }}>
       {tab === 'day' ? <div className="cal dow">{DOW.map((d) => <span key={d}>{d}</span>)}</div> : null}
-      {/* keyed on the period: the cells ripple in again when you step to another month / year */}
-      <div key={`${tab}:${heading}`} className={`cal ${tab}`}>
-        {view.map((v, i) => v.blank ? <span key={v.key} /> : (
-          <button key={v.key} style={{ '--i': i } as React.CSSProperties} className={`cell ${tone(v.cell)}`} aria-pressed={sel === v.key} onClick={() => setSel(sel === v.key ? null : v.key)} aria-label={v.label}>
+      {/* keyed on the period: stepping to another month / year slides the new grid in from that side */}
+      <div key={`${tab}:${heading}`} className={`cal ${tab}`} data-dir={dir}>
+        {view.map((v) => v.blank ? <span key={v.key} /> : (
+          <button key={v.key} className={`cell ${tone(v.cell)}`} aria-pressed={sel === v.key} onClick={() => setSel(sel === v.key ? null : v.key)} aria-label={v.label}>
             <span className="n">{v.title}</span>
             <span className="v">{value(v.cell) ?? ''}</span>
           </button>
@@ -465,7 +466,7 @@ export function PnlCalendar({ trades, tz, simple = false, renderSelection }: { t
       </div>
 
       {selected && renderSelection ? (
-        <div className="cal-pick">
+        <div key={sel} className="cal-pick">
           <div className="cal-pick-head"><strong>{selected.label}</strong>{selected.cell ? <span className={selected.cell.pnl > 0 ? 'pos' : selected.cell.pnl < 0 ? 'neg' : 'mute'}>{`${selected.cell.pnl < 0 ? '−' : selected.cell.pnl > 0 ? '+' : ''}$${Math.abs(selected.cell.pnl).toFixed(2)}`}</span> : null}</div>
           {selected.cell ? renderSelection((ms) => {
             const d = wall(ms, tz), y = d.getUTCFullYear(), m = d.getUTCMonth(), dd = d.getUTCDate();
@@ -474,7 +475,7 @@ export function PnlCalendar({ trades, tz, simple = false, renderSelection }: { t
           }, selected.label) : <p className="mute small" style={{ margin: 0 }}>Tidak ada trade.</p>}
         </div>
       ) : selected ? (
-        <div className="notice">
+        <div key={sel} className="notice">
           <strong>{selected.label}</strong><br />
           {selected.cell
             ? <>{selected.cell.trades} trade · <span className="pos">{selected.cell.wins} menang</span> · <span className="neg">{selected.cell.losses} kalah</span> · <strong className={selected.cell.pnl >= 0 ? 'pos' : 'neg'}>{money(selected.cell.pnl)}</strong></>

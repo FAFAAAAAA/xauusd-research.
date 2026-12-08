@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { warm } from '@/components/client';
@@ -21,6 +21,22 @@ export default function Shell({ children, showLogout = false }: { children: Reac
   const [pending, setPending] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => { setPending(null); setMenuOpen(false); }, [path]);
+  // the phone menu stays rendered (.is-open) while its exit plays, then leaves the layout
+  const [menuShown, setMenuShown] = useState(false);
+  if (menuOpen && !menuShown) setMenuShown(true);
+  useEffect(() => {
+    if (menuOpen || !menuShown) return;
+    const t = window.setTimeout(() => setMenuShown(false), 160);
+    return () => window.clearTimeout(t);
+  }, [menuOpen, menuShown]);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  // Escape closes the menu and puts focus back on the menu button
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { setMenuOpen(false); toggleRef.current?.focus(); } };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [menuOpen]);
   // after the first page shows: prepare the other pages and their data, so switching is instant
   const router = useRouter();
   // opening the app always starts in the office;
@@ -109,7 +125,7 @@ export default function Shell({ children, showLogout = false }: { children: Reac
         const next = dx < 0 ? 'forex' : 'crypto';
         if (next === g.market) { set(0, true); return; }
         g.setMarket(next);
-        set(dx < 0 ? 40 : -40, false); requestAnimationFrame(() => set(0, true));   // new market slides in from the swipe side
+        set(0, true);   // the page settles back; the new market's pane slides in from the swipe side (.market-pane)
         return;
       }
       if (dx <= 0) { set(0, true); return; }
@@ -124,6 +140,28 @@ export default function Shell({ children, showLogout = false }: { children: Reac
   }, [router]);
   const cur = pending ?? path;
   const active = (href: string) => (href === '/' ? cur === '/' : cur.startsWith(href));
+  // desktop nav: one dot slides under the active link (same craft as <Seg>)
+  const navRef = useRef<HTMLElement>(null);
+  const indRef = useRef<HTMLSpanElement>(null);
+  const indReady = useRef(false);
+  const placeInd = useCallback(() => {
+    const n = navRef.current, i = indRef.current;
+    if (!n || !i) return;
+    const a = n.querySelector<HTMLAnchorElement>('a[aria-current="page"]');
+    if (!a || !a.offsetWidth) { i.style.opacity = '0'; indReady.current = false; return; }
+    i.dataset.ready = String(indReady.current);
+    i.style.opacity = '1';
+    i.style.transform = `translateX(${a.offsetLeft + a.offsetWidth / 2 - 2}px)`;
+    indReady.current = true;
+  }, []);
+  useLayoutEffect(placeInd, [placeInd, cur]);
+  useEffect(() => {
+    const n = navRef.current;
+    if (typeof ResizeObserver === 'undefined' || !n) return;
+    const ro = new ResizeObserver(() => { indReady.current = false; placeInd(); });   // resize: jump, do not slide
+    ro.observe(n);
+    return () => ro.disconnect();
+  }, [placeInd]);
   const go = (href: string) => () => {
     setMenuOpen(false);
     if (href !== path) setPending(href);
@@ -137,12 +175,14 @@ export default function Shell({ children, showLogout = false }: { children: Reac
   if (path === '/') return <>{children}<Toaster /></>;
   return (
     <div className="shell apple-shell">
+      <div className="apple-menu-scrim" data-open={menuOpen} onClick={() => setMenuOpen(false)} aria-hidden />
       <header className="apple-topbar">
         <div className="apple-topbar-inner">
           <Link href="/" className="apple-brand" aria-label="Kantor" onClick={go('/')}>
             <span className="apple-brand-symbol" aria-hidden>Au</span>
           </Link>
-          <nav className="apple-nav-links" aria-label="Navigasi utama">
+          <nav ref={navRef} className="apple-nav-links has-ind" aria-label="Navigasi utama">
+            <span ref={indRef} className="apple-nav-ind" data-ready="false" aria-hidden />
             {LINKS.map((item) => (
               <Link key={item.href} href={item.href} aria-current={active(item.href) ? 'page' : undefined} onClick={go(item.href)}>
                 {item.label}
@@ -151,6 +191,7 @@ export default function Shell({ children, showLogout = false }: { children: Reac
           </nav>
           <div className="apple-nav-actions">
             <button
+              ref={toggleRef}
               type="button"
               className={'apple-menu-toggle' + (menuOpen ? ' is-open' : '')}
               aria-label={menuOpen ? 'Tutup menu' : 'Buka menu'}
@@ -160,13 +201,13 @@ export default function Shell({ children, showLogout = false }: { children: Reac
             ><span /><span /><span /></button>
           </div>
         </div>
-        <nav id="apple-mobile-menu" className={'apple-mobile-menu' + (menuOpen ? ' is-open' : '')} aria-label="Menu mobile" hidden={!menuOpen}>
+        <nav id="apple-mobile-menu" className={'apple-mobile-menu' + (menuShown ? ' is-open' : '')} data-open={menuOpen} aria-label="Menu mobile" aria-hidden={!menuOpen} inert={!menuOpen}>
           {LINKS.map((item) => <Link key={item.href} href={item.href} onClick={go(item.href)} aria-current={active(item.href) ? 'page' : undefined}>{item.label}<span aria-hidden>↗</span></Link>)}
         </nav>
       </header>
       <main className="main" aria-busy={pending ? true : undefined}>
         {/* the research-flow / research-section wrappers carry the page styles (pills, cards, radii) */}
-        <div className="page" ref={pageRef}><div className="research-flow"><section className="research-section"><div className="tool-content">{children}</div></section></div></div>
+        <div className="page" ref={pageRef}><div className="research-flow"><section className="research-section"><div className="tool-content"><div key={path} className="route">{children}</div></div></section></div></div>
         {showLogout ? <div className="mobile-only-logout"><button className="btn sm ghost" onClick={logout}>Keluar</button></div> : null}
       </main>
       <footer className="apple-site-footer">

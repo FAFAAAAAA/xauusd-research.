@@ -51,7 +51,7 @@ export function BotControlCard() {
   const put = (k: BotKey, x: BotVal) => setSet({ ...set, [k]: x });
   const dirty = BOT_KEYS.some((k) => !same(set[k], c.set[k]));
   const pending = !dirty && ap && c.updatedAt > seen.at;
-  const send = async (body: any, msg = 'Terkirim — bot memakai setelan baru dalam ±1 menit') => {
+  const send = async (body: any, msg = 'Terkirim, bot memakai setelan baru dalam ±1 menit') => {
     setBusy(true); setErr(null);
     try { const r = await call<any>('/api/bot-control', { method: 'PUT', json: body }); setD(r); toast(msg); return r; }
     catch (e) { setErr((e as Error).message); return null; } finally { setBusy(false); }
@@ -113,11 +113,17 @@ export function BotControlCard() {
   const grossN = v<number>('gross_r_max', 12);
   const posTxt = `${xsN}·${xbN}`;
   const changed = BOT_KEYS.filter((k) => !same(set[k], c.set[k]) && !same(v(k, null as unknown as BotVal), ap?.cfg?.[k]));
-  const tiles: Array<[string, string, string, string, string]> = [
-    ['pos', '⇅', 'Posisi', posTxt, `P12S·P12B · maks ${grossN}`],
-    ['brake', '⛨', 'Rem', stopBal > 0 ? fmtUsd(stopBal) : 'Mati', streak > 0 ? `${streak} SL beruntun` : 'beruntun mati'],
-    ['lev', '⚡', 'Leverage', lev ? 'Otomatis' : `${v<number>('leverage', 5)}x`, v<boolean>('margin_isolated', true) ? 'Isolated' : 'Cross'],
-    ['sum', '✈', 'Ringkasan', v<boolean>('daily_summary', true) ? hours.map((h) => String(h).padStart(2, '0')).join(' & ') : 'Mati', 'Telegram'],
+  const TILE_ICON: Record<string, string> = {
+    pos: 'M7 4v16M7 4l-3 3M7 4l3 3M17 20V4M17 20l-3-3M17 20l3-3',
+    brake: 'M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3z',
+    lev: 'M13 2 4 14h7l-1 8 9-12h-7l1-8z',
+    sum: 'M22 2 11 13M22 2l-7 20-4-9-9-4z',
+  };
+  const tiles: Array<[string, string, string, string]> = [
+    ['pos', 'Posisi', posTxt, `P12S·P12B · maks ${grossN}`],
+    ['brake', 'Rem', stopBal > 0 ? fmtUsd(stopBal) : 'Mati', streak > 0 ? `${streak} SL beruntun` : 'beruntun mati'],
+    ['lev', 'Leverage', lev ? 'Otomatis' : `${v<number>('leverage', 5)}x`, v<boolean>('margin_isolated', true) ? 'Isolated' : 'Cross'],
+    ['sum', 'Ringkasan', v<boolean>('daily_summary', true) ? hours.map((h) => String(h).padStart(2, '0')).join(' & ') : 'Mati', 'Telegram'],
   ];
 
   const ver = ap?.version || '';
@@ -136,8 +142,12 @@ export function BotControlCard() {
           <div><small>Rem</small><b>{stopBal > 0 ? fmtUsd(stopBal) : 'Mati'}</b></div>
         </div>
         <div className="bxs-btn">
-          <button type="button" className="ps" disabled={busy} onClick={() => send({ ...c, paused: !c.paused }, c.paused ? 'Trading dilanjutkan' : 'Trading dijeda')}>{c.paused ? '▶ Lanjutkan' : '❚❚ Jeda'}</button>
-          <button type="button" className="go" onClick={() => setSheet(true)}>Atur bot ›{dirty ? <i /> : null}</button>
+          <button type="button" className="ps" disabled={busy} onClick={() => send({ ...c, paused: !c.paused }, c.paused ? 'Trading dilanjutkan' : 'Trading dijeda')}>
+            {c.paused
+              ? <><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5v14l11-7z" /></svg>Lanjutkan</>
+              : <><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>Jeda</>}
+          </button>
+          <button type="button" className="go" onClick={() => setSheet(true)}>Atur bot<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>{dirty ? <i /> : null}</button>
         </div>
       </div>
       {sheet ? <Sheet title="Atur bot" onClose={() => setSheet(false)}>
@@ -168,9 +178,9 @@ export function BotControlCard() {
       </div>
 
       <div className="bx-grid">
-        {tiles.map(([id, ic, t, b, i]) => (
+        {tiles.map(([id, t, b, i]) => (
           <button key={id} type="button" className={`bx-t ${open === id ? 'open' : ''}`} onClick={() => setOpen(open === id ? null : id)}>
-            <span className="bx-ic">{ic}</span><small>{t}</small><b>{b}</b><i>{i}</i>
+            <span className="bx-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d={TILE_ICON[id]} /></svg></span><small>{t}</small><b>{b}</b><i>{i}</i>
           </button>
         ))}
       </div>
@@ -189,7 +199,7 @@ export function BotControlCard() {
           {open === 'brake' ? <>
             <Step k="stop_balance_usdt" label="Rem saldo" unit="$" by={10} lo={0} hi={100000} dflt={0} />
             <Step k="max_loss_streak" label="Rem beruntun" unit=" SL" by={1} lo={0} hi={30} dflt={25} />
-            <div className="bc-row"><span className="bc-l">Kalah beruntun<small>{streak > 0 && ls >= streak ? 'REM AKTIF — bot tidak buka posisi baru' : `dari ${streak || '—'}`}</small></span>
+            <div className="bc-row"><span className="bc-l">Kalah beruntun<small>{streak > 0 && ls >= streak ? 'REM AKTIF: bot tidak buka posisi baru' : `dari ${streak || '—'}`}</small></span>
               <span className="bc-step"><b className={streak > 0 && ls >= streak ? 'dn' : ''}>{ls}</b>
                 <button type="button" className="bc-mini" disabled={busy || !ls} onClick={() => send({ ...c, reset: true }, 'Hitungan kalah beruntun di-nol-kan')}>Nol-kan</button></span></div>
           </> : null}
@@ -243,7 +253,7 @@ export function BotControlCard() {
             <button type="button" className="dark" disabled={busy} onClick={async () => { const r = await send({ ...c, set: {} }, 'Semua setelan kembali ke config VPS'); if (r) setSet({}); setRevert(false); }}>Ya, kembalikan</button>
           </div>
         </div>
-      ) : <button type="button" className="bx-rv-btn" onClick={() => setRevert(true)}>↺ Kembalikan ke config VPS</button>) : null}
+      ) : <button type="button" className="bx-rv-btn" onClick={() => setRevert(true)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg>Kembalikan ke config VPS</button>) : null}
       {sos ? (
         <div className="bx-sos open">
           <b>Tutup semua posisi bot?</b>
@@ -251,7 +261,7 @@ export function BotControlCard() {
           <div className="bx-sos-row">
             <button type="button" className="ghost" onClick={() => setSos(0)}>Batal</button>
             {sos === 1 ? <button type="button" onClick={() => setSos(2)}>Lanjut</button>
-              : <button type="button" disabled={busy} onClick={async () => { const r = await send({ ...c, closeAll: true, confirm: 'TUTUP SEMUA' }, 'Perintah darurat terkirim — bot menutup semua posisi dalam ±1 menit'); if (r) setSos(0); }}>Ya, tutup semua</button>}
+              : <button type="button" disabled={busy} onClick={async () => { const r = await send({ ...c, closeAll: true, confirm: 'TUTUP SEMUA' }, 'Perintah darurat terkirim, bot menutup semua posisi dalam ±1 menit'); if (r) setSos(0); }}>Ya, tutup semua</button>}
           </div>
         </div>
       ) : null}

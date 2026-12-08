@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { Spinner } from '@/components/Status';
 
 export default function Login() {
   const [pw, setPw] = useState('');
@@ -16,18 +17,18 @@ export default function Login() {
     window.location.href = next && next.startsWith('/') && !next.startsWith('//') ? next : '/';
   };
   return (
-    <main style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', padding: 16 }}>
-      <form onSubmit={submit} className="panel stack appear" style={{ width: 'min(380px, 100%)', padding: 28 }}>
+    <main className="login">
+      <form onSubmit={submit} className="panel stack appear">
         <div className="stack tight">
-          <span aria-hidden style={{ width: 32, height: 32, borderRadius: 9, background: 'var(--gold)', color: 'var(--gold-ink)', display: 'grid', placeItems: 'center', fontSize: 13, fontWeight: 700 }}>Au</span>
-          <h1 style={{ fontSize: 22, marginTop: 6 }}>XAUUSD Research</h1>
-          <p className="mute small" style={{ margin: 0 }}>Masuk sebagai admin untuk membuka dashboard.</p>
+          <span className="login-brand" aria-hidden="true">Au</span>
+          <h1>XAUUSD Research</h1>
+          <p className="mute small">Masuk sebagai admin untuk membuka dashboard.</p>
         </div>
         <label className="field">Password admin
-          <input type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} required />
+          <input type="password" name="password" autoComplete="current-password" spellCheck={false} value={pw} onChange={(e) => setPw(e.target.value)} required />
         </label>
-        {err ? <div className="error small" role="alert">{err}</div> : null}
-        <button className="btn primary" disabled={busy || !pw}>{busy ? 'Memeriksa…' : 'Masuk'}</button>
+        {err ? <div className="error small" role="alert" aria-live="polite">{err}</div> : null}
+        <button type="submit" className="btn primary block" disabled={busy || !pw}>{busy ? <><Spinner />Memeriksa…</> : 'Masuk'}</button>
       </form>
     </main>
   );

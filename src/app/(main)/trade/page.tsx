@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState, type KeyboardEvent } from 'react';
 import { call, fmt, px, usePeek } from '@/components/client';
-import { ErrorBox, Flash, Loading, PageHead, SecHead, Seg, Sheet, Spinner, toast } from '@/components/Status';
+import { ErrorBox, Flash, Loading, PageHead, SecHead, Seg, Sheet, Spinner, toast, usePaneDir } from '@/components/Status';
 import Link from 'next/link';
 import { MarketSwitch, useMarket } from '@/components/MarketSwitch';
 import { CRYPTO_ACTIVE, JOURNAL_KEYS, RETIRED, flowInEra, inCryptoEra, isMt5Key, isNasKey, marketOfJournal } from '@/lib/core/markets';
@@ -19,6 +19,7 @@ import StrategyInfo, { STRATEGY_INFO } from '@/components/StrategyInfo';
 const num = (s: string) => (s.trim() === '' ? NaN : Number(s.replace(',', '.')));
 interface Draft { strategy: string; side: 'BUY' | 'SELL'; entry: string; sl: string; tp: string; lot: string; note: string }
 const EMPTY: Draft = { strategy: 'v2', side: 'BUY', entry: '', sl: '', tp: '', lot: '', note: '' };
+const MARKET_ORDER = ['crypto', 'forex'] as const;
 
 export default function TradePage() {
   const [d, setD] = usePeek<any>('/api/live');
@@ -27,6 +28,7 @@ export default function TradePage() {
   const setJ = (v: any) => setJRaw((old) => (v && v.binance === undefined && old ? { ...v, binance: old.binance, mt5: old.mt5, cashflow: old.cashflow } : v));
   const [err, setErr] = useState<string | null>(null);
   const [market, setMarket] = useMarket();
+  const paneDir = usePaneDir(market, MARKET_ORDER);   // Crypto | Forex: the new market slides in from its side
   // history list: same look as the backtest trade list (hidden until opened, 10 at a time, tap a row for the detail sheet)
   const [showHist, setShowHist] = useState(false);
   const [histLimit, setHistLimit] = useState(10);
@@ -227,6 +229,8 @@ export default function TradePage() {
  />
       <MarketSwitch value={market} onChange={(m) => { setMarket(m); setDraft(null); }} />
 
+      {/* keyed on the market: switching remounts the figures with their real values (no count from the other market) */}
+      <div key={market} className="market-pane stack" data-dir={paneDir}>
       <TradeDashboard trades={activeTrades} market={market} startKey={market === 'crypto' ? CRYPTO_ACTIVE.startKey : 'forex'} label={market === 'crypto' ? CRYPTO_ACTIVE.name : 'Forex'} tz={tz} live={market === 'crypto' ? j.binance ?? null : j.mt5 ?? null}
         cashflow={flowsAll}
         openSlot={<>
@@ -309,7 +313,7 @@ export default function TradePage() {
             const s = j.stats[k] ?? { closed: 0, open: 0, wins: 0, losses: 0, winRate: null, pnl: 0, avgR: null };
             const win = s.winRate == null ? null : s.winRate * 100, bt = BT[k] ? BT[k].win * 100 : null;
             const si = STRATEGY_INFO[k];
-            const tap = si ? { role: 'button', tabIndex: 0, onClick: () => setInfo(k), onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter') setInfo(k); } } : {};
+            const tap = si ? { role: 'button', tabIndex: 0, onClick: () => setInfo(k), onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setInfo(k); } } } : {};
             return (
               <div key={k} className={`perf-card${si ? ' tap' : ''}`} {...tap}>
                 <div className="perf-head">
@@ -358,6 +362,7 @@ export default function TradePage() {
           </div> : null}
         </section>
       ) : null}
+      </div>
       {btcOpen ? <Sheet title="Bitcoin" onClose={() => setBtcOpen(false)}><BtcChart tz={tz} /></Sheet> : null}
       {fxOpen ? <Sheet title={NAME_INST[fxOpen]} onClose={() => setFxOpen(null)}><div className="dt-sheet"><Mt5Chart inst={fxOpen} tz={tz} /></div></Sheet> : null}
       {info ? <Sheet title={`Strategi ${NAME[info] ?? info}`} onClose={() => setInfo(null)}><StrategyInfo k={info} live={j.stats[info] ? { win: j.stats[info].winRate, closed: j.stats[info].closed, pnl: j.stats[info].pnl, open: j.stats[info].open } : undefined} /></Sheet> : null}
