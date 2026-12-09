@@ -7,7 +7,7 @@
 export type BotKey =
   | 'risk_mode' | 'risk_percent' | 'risk_usdt' | 'max_positions' | 'max_buy_positions' | 'buy_enabled' | 'mb_enabled' | 'max_mb_positions' | 'lst_enabled' | 'max_lst_positions' | 'z7_enabled' | 'max_z7_positions' | 'bz_enabled' | 'max_bz_positions' | 'v2s_enabled' | 'max_v2s_positions' | 'v2b_enabled' | 'max_v2b_positions'
   | 'a2_enabled' | 'max_a2_positions' | 'iv_enabled' | 'max_iv_positions' | 'sq_enabled' | 'max_sq_positions' | 'bh_enabled' | 'max_bh_positions'
-  | 'xs_enabled' | 'max_xs_positions' | 'xb_enabled' | 'max_xb_positions' | 'gross_r_max'
+  | 'xs_enabled' | 'max_xs_positions' | 'xb_enabled' | 'max_xb_positions' | 'gross_r_max' | 'confirm_live'
   | 'stop_balance_usdt' | 'max_loss_streak' | 'leverage_auto' | 'leverage' | 'margin_isolated'
   | 'daily_summary' | 'summary_hours_kst' | 'exclude';
 export type BotVal = number | boolean | string | number[] | string[];
@@ -48,6 +48,7 @@ export const BOT_SPEC: Record<BotKey, Spec> = {
   xb_enabled: { t: 'bool' },
   max_xb_positions: { t: 'num', lo: 0, hi: 6, dp: 0 },
   gross_r_max: { t: 'num', lo: 1, hi: 12, dp: 0 },
+  confirm_live: { t: 'bool' },
   stop_balance_usdt: { t: 'num', lo: 0, hi: 100000, dp: 0 },
   max_loss_streak: { t: 'num', lo: 0, hi: 30, dp: 0 },
   leverage_auto: { t: 'bool' },
@@ -117,7 +118,7 @@ export function cleanApplied(x: unknown): BotApplied | null {
 
 export interface BotLogEntry { at: number; items: string[] }
 const LABELS: Record<BotKey, string> = {
-  risk_mode: 'Cara risiko', risk_percent: 'Risiko', risk_usdt: 'Risiko USD', max_positions: 'Maks ALT', max_buy_positions: 'Maks BIG', buy_enabled: 'BIG', mb_enabled: 'MACD', max_mb_positions: 'Maks MACD', lst_enabled: 'LISTING', max_lst_positions: 'Maks LISTING', z7_enabled: 'Z7', max_z7_positions: 'Maks Z7', bz_enabled: 'BZ', max_bz_positions: 'Maks BZ', v2s_enabled: 'V2B SELL', max_v2s_positions: 'Maks V2B SELL', v2b_enabled: 'V2B BUY', max_v2b_positions: 'Maks V2B BUY', a2_enabled: 'ALTS', max_a2_positions: 'Maks ALTS', iv_enabled: 'IFVG', max_iv_positions: 'Maks IFVG', sq_enabled: 'SQZ', max_sq_positions: 'Maks SQZ', bh_enabled: 'BIGB', max_bh_positions: 'Maks BIGB', xs_enabled: 'P12S', max_xs_positions: 'Maks P12S', xb_enabled: 'P12B', max_xb_positions: 'Maks P12B', gross_r_max: 'Maks bersamaan',
+  risk_mode: 'Cara risiko', risk_percent: 'Risiko', risk_usdt: 'Risiko USD', max_positions: 'Maks ALT', max_buy_positions: 'Maks BIG', buy_enabled: 'BIG', mb_enabled: 'MACD', max_mb_positions: 'Maks MACD', lst_enabled: 'LISTING', max_lst_positions: 'Maks LISTING', z7_enabled: 'Z7', max_z7_positions: 'Maks Z7', bz_enabled: 'BZ', max_bz_positions: 'Maks BZ', v2s_enabled: 'V2B SELL', max_v2s_positions: 'Maks V2B SELL', v2b_enabled: 'V2B BUY', max_v2b_positions: 'Maks V2B BUY', a2_enabled: 'ALTS', max_a2_positions: 'Maks ALTS', iv_enabled: 'IFVG', max_iv_positions: 'Maks IFVG', sq_enabled: 'SQZ', max_sq_positions: 'Maks SQZ', bh_enabled: 'BIGB', max_bh_positions: 'Maks BIGB', xs_enabled: 'P12S', max_xs_positions: 'Maks P12S', xb_enabled: 'P12B', max_xb_positions: 'Maks P12B', gross_r_max: 'Maks bersamaan', confirm_live: 'Konfirmasi',
   stop_balance_usdt: 'Rem saldo', max_loss_streak: 'Rem beruntun', leverage_auto: 'Leverage otomatis', leverage: 'Leverage', margin_isolated: 'Margin Isolated',
   daily_summary: 'Ringkasan', summary_hours_kst: 'Jam ringkasan', exclude: 'Koin dikecualikan',
 };

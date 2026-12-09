@@ -22,6 +22,10 @@ P12B (BUY, journal key 'xb'), dicek tiap tutup H1:
   Exit     = SL = entry − 2,0 × ATR14(H1) (jarak 0,4%..12%) · TP = 2,0 × risiko (Pure 1:2).
   Default  = maks 6 posisi (bisa diatur 0..6 di website).
 
+Konfirmasi (confirm_live, 10 Des 2026, bisa dimatikan di website): SELL dilewati bila rasio L/S top trader BTC < 1,15;
+  risiko SELL x1,0 (delta BTC 2j <= -8% DAN OI koin 24j <= -6%), x0,75 (salah satu), x0,4 (tidak ada);
+  risiko BUY x1,0 bila delta BTC 2j >= +10%, selain itu x0,4. Backtest 5m-32 2023-26: PF 1,56 -> 1,97, DD 27,2R -> 10,5R, Calmar 2,87 -> 6,43
+  (aturan dipilih setelah melihat data: perkirakan live 20-30% lebih lemah). Semua nilai tercatat di confirm_shadow.csv.
 Semua: risiko per trade sama (risk_percent / risk_usdt dari website, default 0,50% saldo = $2 di $400), maks 6 posisi per sisi
 (maks gross_r_max = 12 bersamaan), maks 1 posisi per koin (One-Way Mode), 100% murni SL/TP tanpa auto-close.
 Backtest PAIR A FINAL Jan 2021 – Okt 2026 (biaya + slippage + funding nyata, 6×0,5R per sisi, 0 mismatch, 0 look-ahead):
@@ -62,7 +66,7 @@ STOP_FILE = os.path.join(HERE, 'stop.flag')
 RESET_FILE = os.path.join(HERE, 'reset.flag')
 BAT_FILE = os.path.join(HERE, 'start_bot.bat')
 TASK = 'SNR Bot'
-BOT_VERSION = '2026.12.10.1'
+BOT_VERSION = '2026.12.10.2'
 LOCK_PORT = 47219
 
 DEFAULT_CONFIG = {
@@ -79,6 +83,7 @@ DEFAULT_CONFIG = {
     "xb_enabled": True,              # P12B: BUY Top-8 RS24 Market saat BTC +1,8%/2j · SL 2,0 ATR(H1) · Pure TP 1:2
     "max_xb_positions": 6,           # maks posisi P12B (default 6, bisa diatur 0..6 di website)
     "xb_risk_mult": 1.0,             # risiko P12B = 1,0 x risiko per trade
+    "confirm_live": True,            # konfirmasi (10 Des 2026): SELL dilewati bila top trader L/S BTC < 1,15; risiko x1,0/0,75/0,4 menurut skor (bisa dimatikan di website)
     "gross_r_max": 12.0,             # maks posisi P12S + P12B terbuka bersamaan (default 12, bisa diatur 1..12 di website)
     "stop_balance_usdt": 0,          # rem: tidak buka posisi baru bila saldo Futures di bawah angka ini (0 = mati)
     "max_loss_streak": 25,           # rem kalah beruntun (backtest PAIR A: maks 22 di M30, 15 di 5m); lanjut: python snr_bot.py --reset
@@ -361,7 +366,7 @@ def fetch_control(cfg, applied):
 
 
 def confirm_snapshot(sym, side, at_ms):
-    """SHADOW LOG ONLY (10 Dec 2026): confirmation data at the signal, never changes the trade.
+    """Confirmation data at the signal (10 Dec 2026). With confirm_live on, confirm_weight() turns it into skip / risk weight.
     Same definitions as the research (confirm_lab + confirm_lab_gemini), only data stamped before the H1 close:
       top  = BTC top-trader long/short POSITION ratio (= sum_toptrader_long_short_ratio in Binance metrics); SELL ok when >= 1.15
       d2   = BTC perp delta% over the 12 closed 5m candles before the H1 close = (2*taker_buy - volume) / volume
@@ -406,16 +411,27 @@ def confirm_snapshot(sym, side, at_ms):
     return out
 
 
+def confirm_weight(side, c):
+    """LIVE confirmation rule = research 'A+B' (backtest 5m-32 2023-26: PF 1.56 -> 1.97, DD 27.2R -> 10.5R, Calmar 2.87 -> 6.43).
+    SELL: skip when BTC top-trader L/S < 1.15; risk x1.0 with 2 confirmations, x0.75 with 1, x0.4 with 0.
+    BUY : risk x1.0 when BTC delta 2h >= +10%, else x0.4.
+    Missing data never skips a trade: a missing top-trader value does not filter, a missing delta/OI counts as not confirmed."""
+    if side == 'SELL':
+        if c.get('top') is not None and not c.get('top_ok'): return 0.0
+        return {2: 1.0, 1: 0.75}.get(c.get('score', 0), 0.4)
+    return 1.0 if c.get('d2_ok') else 0.4
+
+
 def shadow_write(at_ms, sym, side, strat, status, c):
     """one line per signal (also skipped / dry-run ones) in confirm_shadow.csv next to the bot"""
     try:
         new = not os.path.exists(SHADOW_FILE)
         with open(SHADOW_FILE, 'a', encoding='utf-8') as f:
-            if new: f.write('h1_close_utc,symbol,side,part,status,btc_top_ls,btc_delta_2h,coin_oi_24h,top_ok,score,score_max\n')
+            if new: f.write('h1_close_utc,symbol,side,part,status,btc_top_ls,btc_delta_2h,coin_oi_24h,top_ok,score,score_max,weight\n')
             fx = lambda x: '' if x is None else f'{x:.5f}'
             f.write(','.join([datetime.fromtimestamp(at_ms / 1000, timezone.utc).strftime('%Y-%m-%d %H:%M'), sym, side, STRAT_NAME[strat], status,
                               fx(c.get('top')), fx(c.get('d2')), fx(c.get('oi24')), str(int(bool(c.get('top_ok')))) if side == 'SELL' else '',
-                              str(c.get('score', '')), str(c.get('max', ''))]) + '\n')
+                              str(c.get('score', '')), str(c.get('max', '')), str(c.get('w', ''))]) + '\n')
     except OSError as e: log.warning('confirm_shadow.csv tidak bisa ditulis: %s', e)
 
 
@@ -689,12 +705,16 @@ class Bot:
         for sym, side, sl, close, level, strat, meta in sigs:
             if sym in busy: continue
             nm = STRAT_NAME[strat]
-            cf = confirm_snapshot(sym, side, at_ms)          # shadow log only: the trade is taken exactly as before
-            log.info('%s %s %s %s', nm, side, sym, cf['text'])
+            cf = confirm_snapshot(sym, side, at_ms)
+            cw = confirm_weight(side, cf) if self.cfg.get('confirm_live', True) else 1.0
+            cf['w'] = cw
+            log.info('%s %s %s %s -> %s', nm, side, sym, cf['text'], 'DILEWATI (top trader BTC < 1,15)' if cw == 0 else f'risiko x{cw:g}')
+            if cw == 0:
+                shadow_write(at_ms, sym, side, strat, 'lewat_konfirmasi', cf); continue
             if not self.cfg['dry_run'] and len(n_side[strat]) >= cap[strat]:
                 shadow_write(at_ms, sym, side, strat, 'lewat_maks', cf)
                 log.info('Sinyal %s %s %s dilewati: sudah %d posisi %s', nm, side, sym, len(n_side[strat]), nm); continue
-            w = float(self.cfg.get(f'{strat}_risk_mult') or 0)
+            w = float(self.cfg.get(f'{strat}_risk_mult') or 0) * cw
             if not w > 0: shadow_write(at_ms, sym, side, strat, 'mati', cf); continue
             if not self.cfg['dry_run'] and gross_max > 0 and gross + w > gross_max + 1e-9:
                 shadow_write(at_ms, sym, side, strat, 'lewat_maks', cf)
@@ -791,7 +811,7 @@ class Bot:
         save_state(self.st)
         log.info('%s %s %s qty %s @ %s | SL %s | TP %s (tanpa auto-close)', STRAT_NAME[strat], side, sym, filled, entry, fmt(sl_r, f['tick']), fmt(tp_r, f['tick']))
         report(self.cfg, {'event': 'open', 'strategy': strat, 'ticket': ticket, 'symbol': sym, 'side': side, 'price': entry, 'sl': sl_r, 'tp': tp_r, 'lot': filled, 'time': t,
-                          **({'confirm': confirm['text']} if confirm else {})})
+                          **({'confirm': confirm['text'] + (f" · risiko x{confirm['w']:g}" if self.cfg.get('confirm_live', True) and 'w' in confirm else '')} if confirm else {})})
         return True
 
     def close_now(self, sym, qty, side='SELL'):
@@ -929,14 +949,14 @@ class Bot:
     REMOTE = {'risk_mode': ('mode',), 'risk_percent': ('num', 0.1, 5, 2), 'risk_usdt': ('num', 0.5, 500, 2),
               'xs_enabled': ('bool',), 'max_xs_positions': ('num', 0, 6, 0),
               'xb_enabled': ('bool',), 'max_xb_positions': ('num', 0, 6, 0),
-              'gross_r_max': ('num', 1, 12, 0),
+              'gross_r_max': ('num', 1, 12, 0), 'confirm_live': ('bool',),
               'stop_balance_usdt': ('num', 0, 100000, 0), 'max_loss_streak': ('num', 0, 30, 0),
               'leverage_auto': ('bool',), 'leverage': ('num', 1, 20, 0), 'margin_isolated': ('bool',), 'daily_summary': ('bool',),
               'summary_hours_kst': ('hours',), 'exclude': ('syms',)}
     LABEL = {'risk_mode': 'Cara risiko', 'risk_percent': 'Risiko', 'risk_usdt': 'Risiko USD',
              'xs_enabled': 'P12S', 'max_xs_positions': 'Maks P12S',
              'xb_enabled': 'P12B', 'max_xb_positions': 'Maks P12B',
-             'gross_r_max': 'Maks bersamaan',
+             'gross_r_max': 'Maks bersamaan', 'confirm_live': 'Konfirmasi',
              'stop_balance_usdt': 'Rem saldo', 'max_loss_streak': 'Rem kalah beruntun',
              'leverage_auto': 'Leverage otomatis', 'leverage': 'Leverage', 'margin_isolated': 'Margin isolated', 'daily_summary': 'Ringkasan',
              'summary_hours_kst': 'Jam ringkasan', 'exclude': 'Koin dikecualikan'}
