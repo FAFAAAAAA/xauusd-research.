@@ -167,7 +167,9 @@ export async function handleEaReport(db: Db, raw: string, opts: { fetchImpl?: Fe
   const lbl = strat === 'nas' ? 'v1 NAS' : strat === 'ibs' ? 'NAS IBS' : strat === 'n2' ? 'NAS N2' : strat === 'n1' ? 'NAS N1' : strat === 'v1' ? 'v1 Level' : strat === 'snr' ? 'ALT' : strat === 'btc' ? 'BIG' : strat === 'mb' ? 'MACD' : strat === 'lst' ? 'LISTING' : strat === 'z7' ? 'Z7' : strat === 'bz' ? 'BZ' : strat === 'v2s' ? 'V2B SELL' : strat === 'v2b' ? 'V2B BUY' : strat === 'a2' ? 'ALTS' : strat === 'iv' ? 'IFVG' : strat === 'sq' ? 'SQZ' : strat === 'bh' ? 'BIGB' : strat === 'xs' ? 'P12S' : strat === 'xb' ? 'P12B' : 'v1 XAU';
   const symbol = typeof b.symbol === 'string' ? b.symbol.replace(/[^0-9A-Za-z]/g, '').slice(0, 24).toUpperCase() : '';
   // BIG trailing (28 Nov 2026): no TP order; the bot sends a 10R reference TP and trail=true
-  const src = bot ? `Bot Binance${symbol ? ` ${symbol}` : ''}${b.trail === true ? ' · SL ikut naik' : ''}` : 'EA';
+  // shadow log (bot 2026.12.10.1+): confirmation data at the signal ("Konf: TopLS BTC 1.21✓ ΔBTC 2j −9.1%✓ OI 24j −3.2%✗ skor 1/2"); display only
+  const conf = bot && typeof b.confirm === 'string' && b.confirm.startsWith('Konf:') ? ` · ${b.confirm.replace(/[<>&\n\r]/g, '').slice(0, 160)}` : '';
+  const src = bot ? `Bot Binance${symbol ? ` ${symbol}` : ''}${b.trail === true ? ' · SL ikut naik' : ''}${conf}` : 'EA';
   const who = bot ? `Bot ${lbl}${symbol ? ` ${symbol}` : ''}` : `EA ${lbl}`;
   // prices of small coins need more than 2 decimals
   const fp = (x: number) => (Math.abs(x) >= 100 ? x.toFixed(2) : Math.abs(x) >= 1 ? x.toFixed(4) : x.toPrecision(5));
@@ -233,6 +235,8 @@ export function snrMessage(t: JournalTrade, symbol: string, event: 'open' | 'clo
   const riskUsd = Math.abs(t.entry - t.sl) * t.lot, trail = /SL ikut naik/.test(t.note);
   const dur = (ms: number) => { const m = Math.max(0, Math.round(ms / 60000)); return m >= 1440 ? `${Math.floor(m / 1440)}h ${Math.floor((m % 1440) / 60)}j` : `${Math.floor(m / 60)}j ${m % 60}m`; };
   const c = escapeHtml(symbol.replace(/USDT$/, '') || 'koin'), lb = escapeHtml(label);
+  const konf = /Konf: (.*)$/.exec(t.note)?.[1];
+  const konfLine = konf ? ['', `🧭 <i>Konfirmasi (catatan saja): ${escapeHtml(konf)}</i>`] : [];
   if (event === 'open') {
     const reward = Math.abs(t.tp - t.entry) * t.lot;
     return [`${t.side === 'SELL' ? '🔴' : '🟢'} <b>${t.side} ${c}</b>  ·  ${lb}`, LINE,
@@ -241,12 +245,14 @@ export function snrMessage(t: JournalTrade, symbol: string, event: 'open' | 'clo
       trail ? 'TP      tanpa TP · SL ikut naik' : `TP      <code>${fp(t.tp)}</code>  (${pctOf(t.tp)})`,
       `Risiko  <b>${riskUsd.toFixed(2)} USDT</b>${trail ? '' : `  →  target <b>${money(reward)}</b>`}`,
       ...(TIME_STOP[t.strategy] ? [`⏱ Tutup otomatis maks ${TIME_STOP[t.strategy]}`] : []),
+      ...konfLine,
       '', `🕐 ${escapeHtml(formatInTz(t.openedAt, tz))}`].join('\n');
   }
   const pnl = t.pnl ?? 0, r = riskUsd > 0 ? `  (${pnl >= 0 ? '+' : '−'}${(Math.abs(pnl) / riskUsd).toFixed(1)}R)` : '';
   const head = t.result === 'tp' ? (trail ? '✅ <b>Untung · SL ikut naik' : '✅ <b>TP') : t.result === 'sl' ? '❌ <b>SL' : timeExit ? '⏱ <b>Batas waktu' : '⚪ <b>Ditutup manual';
   return [`${head}  ${money(pnl)}</b>${r}`, `${c}  ·  ${lb} ${t.side}`, LINE,
     `Harga   ${fp(t.entry)} → ${fp(t.exit ?? 0)}`, `Durasi  ${dur((t.closedAt ?? now) - t.openedAt)}`,
+    ...konfLine,
     '', `🕐 ${escapeHtml(formatInTz(t.closedAt ?? now, tz))}`].join('\n');
 }
 

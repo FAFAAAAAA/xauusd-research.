@@ -62,7 +62,7 @@ STOP_FILE = os.path.join(HERE, 'stop.flag')
 RESET_FILE = os.path.join(HERE, 'reset.flag')
 BAT_FILE = os.path.join(HERE, 'start_bot.bat')
 TASK = 'SNR Bot'
-BOT_VERSION = '2026.12.08.2'
+BOT_VERSION = '2026.12.10.1'
 LOCK_PORT = 47219
 
 DEFAULT_CONFIG = {
@@ -106,6 +106,8 @@ A2_HOURS, IV_HOURS, SQ_HOURS, BH_HOURS = 504, 240, 96, 12
 NOT_COINS = ('USDCUSDT', 'BTCDOMUSDT', 'FDUSDUSDT', 'USDPUSDT', 'TUSDUSDT', 'DEFIUSDT')
 H1, H4, H6 = 3600, 4 * 3600, 6 * 3600
 LINE = '━━━━━━━━━━━━'
+SHADOW_FILE = os.path.join(HERE, 'confirm_shadow.csv')
+PUB = 'https://fapi.binance.com'   # market data for the confirmations always comes from the real market (also on testnet)
 
 # names of every part ever used (older positions still close under their own name in the journal)
 STRAT_NAME = {'xs': 'P12S', 'xb': 'P12B', 'iv': 'IFVG', 'sq': 'SQZ', 'bh': 'BIGB', 'a2': 'ALTS', 'snr': 'ALT', 'btc': 'BIG', 'mb': 'MACD', 'lst': 'LISTING', 'z7': 'Z7', 'bz': 'BZ', 'v2s': 'V2B SELL', 'v2b': 'V2B BUY'}
@@ -358,6 +360,65 @@ def fetch_control(cfg, applied):
         return None
 
 
+def confirm_snapshot(sym, side, at_ms):
+    """SHADOW LOG ONLY (10 Dec 2026): confirmation data at the signal, never changes the trade.
+    Same definitions as the research (confirm_lab + confirm_lab_gemini), only data stamped before the H1 close:
+      top  = BTC top-trader long/short POSITION ratio (= sum_toptrader_long_short_ratio in Binance metrics); SELL ok when >= 1.15
+      d2   = BTC perp delta% over the 12 closed 5m candles before the H1 close = (2*taker_buy - volume) / volume
+             SELL ok when <= -8%, BUY ok when >= +10%
+      oi24 = coin open interest change over 24h; SELL ok when <= -6%
+    score = d2 ok + oi24 ok (SELL 0..2, BUY 0..1)."""
+    def g(path, params):
+        r = requests.get(PUB + path, params=params, timeout=8); r.raise_for_status(); return r.json()
+    def last(path, sym_, end_ms, key):
+        rows = [x for x in g(path, {'symbol': sym_, 'period': '5m', 'limit': 3, 'endTime': end_ms - 1}) if int(x['timestamp']) < end_ms]
+        if not rows or end_ms - int(rows[-1]['timestamp']) > 6 * 3_600_000: return None
+        return float(rows[-1][key])
+    out = {'top': None, 'd2': None, 'oi24': None}
+    try: out['top'] = last('/futures/data/topLongShortPositionRatio', 'BTCUSDT', at_ms, 'longShortRatio')
+    except Exception as e: log.warning('Konfirmasi top trader gagal: %s', e)
+    try:
+        k = [x for x in g('/fapi/v1/klines', {'symbol': 'BTCUSDT', 'interval': '5m', 'startTime': at_ms - 2 * 3_600_000, 'endTime': at_ms - 1, 'limit': 30}) if int(x[0]) < at_ms]
+        v = sum(float(x[5]) for x in k); tb = sum(float(x[9]) for x in k)
+        if len(k) >= 20 and v > 0: out['d2'] = (2 * tb - v) / v
+    except Exception as e: log.warning('Konfirmasi delta BTC gagal: %s', e)
+    if side == 'SELL':
+        try:
+            a, b = last('/futures/data/openInterestHist', sym, at_ms, 'sumOpenInterest'), last('/futures/data/openInterestHist', sym, at_ms - 24 * 3_600_000, 'sumOpenInterest')
+            if a and b: out['oi24'] = a / b - 1
+        except Exception as e: log.warning('Konfirmasi OI %s gagal: %s', sym, e)
+    top, d2, oi = out['top'], out['d2'], out['oi24']
+    if side == 'SELL':
+        out['top_ok'] = top is not None and top >= 1.15
+        out['d2_ok'] = d2 is not None and d2 <= -0.08
+        out['oi_ok'] = oi is not None and oi <= -0.06
+        out['score'] = int(out['d2_ok']) + int(out['oi_ok']); out['max'] = 2
+    else:
+        out['d2_ok'] = d2 is not None and d2 >= 0.10
+        out['score'] = int(out['d2_ok']); out['max'] = 1
+    mk = lambda ok: '✓' if ok else '✗'
+    pct = lambda x: '–' if x is None else f"{x * 100:+.1f}%"
+    parts = []
+    if side == 'SELL': parts.append(f"TopLS BTC {'–' if top is None else f'{top:.2f}'}{mk(out['top_ok'])}")
+    parts.append(f"ΔBTC 2j {pct(d2)}{mk(out['d2_ok'])}")
+    if side == 'SELL': parts.append(f"OI 24j {pct(oi)}{mk(out['oi_ok'])}")
+    out['text'] = f"Konf: {' '.join(parts)} skor {out['score']}/{out['max']}"
+    return out
+
+
+def shadow_write(at_ms, sym, side, strat, status, c):
+    """one line per signal (also skipped / dry-run ones) in confirm_shadow.csv next to the bot"""
+    try:
+        new = not os.path.exists(SHADOW_FILE)
+        with open(SHADOW_FILE, 'a', encoding='utf-8') as f:
+            if new: f.write('h1_close_utc,symbol,side,part,status,btc_top_ls,btc_delta_2h,coin_oi_24h,top_ok,score,score_max\n')
+            fx = lambda x: '' if x is None else f'{x:.5f}'
+            f.write(','.join([datetime.fromtimestamp(at_ms / 1000, timezone.utc).strftime('%Y-%m-%d %H:%M'), sym, side, STRAT_NAME[strat], status,
+                              fx(c.get('top')), fx(c.get('d2')), fx(c.get('oi24')), str(int(bool(c.get('top_ok')))) if side == 'SELL' else '',
+                              str(c.get('score', '')), str(c.get('max', ''))]) + '\n')
+    except OSError as e: log.warning('confirm_shadow.csv tidak bisa ditulis: %s', e)
+
+
 class Bot:
     def __init__(self, cfg):
         self.cfg, self.api, self.st = cfg, Binance(cfg), load_state()
@@ -597,7 +658,7 @@ class Bot:
                 sigs.append((sym, 'BUY', cl - sd, cl, round(rs24 * 100, 2), 'xb', {'rr': X1B_RR}))
         return sigs
 
-    def open_signals(self, sigs):
+    def open_signals(self, sigs, hb=None):
         """open the signals of one check within the per-part caps, the total cap and the brakes"""
         sigs = [x for p in PARTS for x in sigs if x[5] == p]       # priority: P12S -> P12B
         if not sigs: return
@@ -624,20 +685,26 @@ class Bot:
         mx = int(self.cfg.get('max_loss_streak') or 0)
         if mx > 0 and self.st.get('loss_streak', 0) >= mx:
             log.error('REM KALAH BERUNTUN aktif (%d SL berturut-turut): %d sinyal dilewati. Lanjut: python snr_bot.py --reset', self.st['loss_streak'], len(sigs)); return
+        at_ms = int((hb if hb else time.time() // H1 * H1) * 1000)
         for sym, side, sl, close, level, strat, meta in sigs:
             if sym in busy: continue
             nm = STRAT_NAME[strat]
+            cf = confirm_snapshot(sym, side, at_ms)          # shadow log only: the trade is taken exactly as before
+            log.info('%s %s %s %s', nm, side, sym, cf['text'])
             if not self.cfg['dry_run'] and len(n_side[strat]) >= cap[strat]:
+                shadow_write(at_ms, sym, side, strat, 'lewat_maks', cf)
                 log.info('Sinyal %s %s %s dilewati: sudah %d posisi %s', nm, side, sym, len(n_side[strat]), nm); continue
             w = float(self.cfg.get(f'{strat}_risk_mult') or 0)
-            if not w > 0: continue
+            if not w > 0: shadow_write(at_ms, sym, side, strat, 'mati', cf); continue
             if not self.cfg['dry_run'] and gross_max > 0 and gross + w > gross_max + 1e-9:
+                shadow_write(at_ms, sym, side, strat, 'lewat_maks', cf)
                 log.info('Sinyal %s %s %s dilewati: sudah %.0f posisi terbuka (maks %.0f)', nm, side, sym, gross, gross_max); continue
             why = f'H1 retest jebol low {level}' if strat == 'xs' else f'BTC +1,8% · Top-8 RS24 ({level:+.1f}%)'
             log.info('Sinyal %s %s %s: harga %s, %s', nm, side, sym, close, why)
             try:
-                ok = self.open_pos(sym, side, sl, close, strat, w, rr=meta.get('rr', RR))
+                ok = self.open_pos(sym, side, sl, close, strat, w, rr=meta.get('rr', RR), confirm=cf)
             except RuntimeError as e: log.error('%s: order gagal: %s', sym, e); ok = False
+            shadow_write(at_ms, sym, side, strat, 'buka' if ok else ('dry_run' if self.cfg['dry_run'] else 'gagal'), cf)
             busy.add(sym)
             if ok:
                 n_side[strat].add(sym)
@@ -666,7 +733,7 @@ class Bot:
             del pend[sym]
         save_state(self.st)
 
-    def open_pos(self, sym, side, sl, close, strat, w=1.0, rr=RR):
+    def open_pos(self, sym, side, sl, close, strat, w=1.0, rr=RR, confirm=None):
         """market order, then SL and TP (RR = rr) as Binance algo orders (closePosition). Returns True when open with SL/TP."""
         f = self.filters[sym]
         s = 1 if side == 'BUY' else -1; ex = 'SELL' if side == 'BUY' else 'BUY'
@@ -719,10 +786,12 @@ class Bot:
         ticket = f"{sym}-{o['orderId']}"
         exp = (t + 3600 * EXPIRE_HOURS[strat]) if strat in EXPIRE_HOURS else None
         self.st['positions'][sym] = {'ticket': ticket, 'side': side, 'strat': strat, 'entry': entry, 'sl': sl_r, 'sl0': sl_r, 'tp': tp_r, 'qty': filled, 'opened': t,
-                                     'trim_id': trim_id, 'sl_id': a.get('algoId'), 'tp_id': b.get('algoId'), 'w': w, 'expire': exp}
+                                     'trim_id': trim_id, 'sl_id': a.get('algoId'), 'tp_id': b.get('algoId'), 'w': w, 'expire': exp,
+                                     'confirm': {k: v for k, v in (confirm or {}).items() if k != 'text'} or None}
         save_state(self.st)
         log.info('%s %s %s qty %s @ %s | SL %s | TP %s (tanpa auto-close)', STRAT_NAME[strat], side, sym, filled, entry, fmt(sl_r, f['tick']), fmt(tp_r, f['tick']))
-        report(self.cfg, {'event': 'open', 'strategy': strat, 'ticket': ticket, 'symbol': sym, 'side': side, 'price': entry, 'sl': sl_r, 'tp': tp_r, 'lot': filled, 'time': t})
+        report(self.cfg, {'event': 'open', 'strategy': strat, 'ticket': ticket, 'symbol': sym, 'side': side, 'price': entry, 'sl': sl_r, 'tp': tp_r, 'lot': filled, 'time': t,
+                          **({'confirm': confirm['text']} if confirm else {})})
         return True
 
     def close_now(self, sym, qty, side='SELL'):
@@ -1030,7 +1099,7 @@ class Bot:
                 s_xb = self.scan_x1b(now_s, hb)
                 if s_xb: sigs += s_xb
                 if not sigs: log.info('PAIR A: belum ada entry di jam ini (watch P12S: %d).', len(self.st.get('x1s_watch', {})))
-            if sigs: self.open_signals(sigs)
+            if sigs: self.open_signals(sigs, hb)
             try: self.manage()
             except RuntimeError as e: log.warning('Cek posisi gagal: %s', e)
             try: self.summary()
