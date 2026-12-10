@@ -65,7 +65,7 @@ STOP_FILE = os.path.join(HERE, 'stop.flag')
 RESET_FILE = os.path.join(HERE, 'reset.flag')
 BAT_FILE = os.path.join(HERE, 'start_bot.bat')
 TASK = 'SNR Bot'
-BOT_VERSION = '2026.12.10.3'
+BOT_VERSION = '2026.12.10.4'
 LOCK_PORT = 47219
 
 DEFAULT_CONFIG = {
@@ -82,6 +82,7 @@ DEFAULT_CONFIG = {
     "xb_enabled": True,              # P12B: BUY Top-8 RS24 Market saat BTC +1,8%/2j · SL 2,0 ATR(H1) · Pure TP 1:2
     "max_xb_positions": 6,           # maks posisi P12B (default 6, bisa diatur 0..6 di website)
     "xb_risk_mult": 1.0,             # risiko P12B = 1,0 x risiko per trade
+    "auto_update": True,             # update otomatis (cek tiap jam): hanya file bertanda tangan digital pemilik, versi lebih baru; gagal -> kembali ke versi lama
     "confirm_live": True,            # konfirmasi (10 Des 2026): SELL dilewati bila top trader L/S BTC < 1,15; risiko tetap sama (bisa dimatikan di website)
     "gross_r_max": 12.0,             # maks posisi P12S + P12B terbuka bersamaan (default 12, bisa diatur 1..12 di website)
     "stop_balance_usdt": 0,          # rem: tidak buka posisi baru bila saldo Futures di bawah angka ini (0 = mati)
@@ -111,6 +112,13 @@ NOT_COINS = ('USDCUSDT', 'BTCDOMUSDT', 'FDUSDUSDT', 'USDPUSDT', 'TUSDUSDT', 'DEF
 H1, H4, H6 = 3600, 4 * 3600, 6 * 3600
 LINE = '━━━━━━━━━━━━'
 SHADOW_FILE = os.path.join(HERE, 'confirm_shadow.csv')
+UPDATE_URL = 'https://xauusd-research.vercel.app/bot/snr_bot.py'
+UPDATE_MARK = os.path.join(HERE, 'update.json')        # {"from", "to", "at"} while a fresh update is on probation
+UPDATE_SKIP = os.path.join(HERE, 'update_skip.json')   # versions that crashed and were rolled back: never install again
+PREV_FILE = os.path.join(HERE, 'snr_bot.prev.py')
+# owner's RSA-3072 public key: an update is installed ONLY when its signature (snr_bot.py.sig) verifies with this key.
+# The private key never leaves the owner's build machine, so a hacked website cannot push code to this bot.
+SIGN_N = int('C518208B959FD4677B0991B3A151348389871E728F659C39CBAB6E0DE1855905E426BBE07D33AC58FB324E99C002601FC33974F57624C28B7104F133F642ABF1BB9CCA2CC5D35C02145E1EC328ABB3676EC194EC5867C72EDA83792E8EA2A7A3C55BF82B6AE8A5725C0038DF582A2E67B31F151B218DE24FA23087971D6274C204243098BBC8333072C6B2DF8DFE392DA89AB4D237532F28878BE976C39B85E2520152DBD01B73B5C89416454C219F0E08EF1057FD93B8BC1C1718012C2AC7980B08FB2DFC0E9C37262828B5A0EA3122F1B7C2D369C7CE88D18F7CA3BF78269C7CCA13FBCAEA48678CAF2A881327B5A1E710400F771A48B3E43770A2AD7AB9AC2D786E35FD6BCEAA2DD9656D5CBA250E573C77FC9DFB3ED818FC1C8E76616E4374E2AEF125CC02FA8B9EA5E89BF25FCA16A0145920FD6C7DBE7913A40897FD9EEEEE0233EAAF888DF8794113518864D51B4B8E966ADC67DD3372B908E0E672F8D73E21DCF9A80903562AA8D8B7024621C93F5A8CAA17B79BDB3A961D2CA410DF', 16)
 PUB = 'https://fapi.binance.com'   # market data for the confirmations always comes from the real market (also on testnet)
 
 # names of every part ever used (older positions still close under their own name in the journal)
@@ -430,6 +438,77 @@ def shadow_write(at_ms, sym, side, strat, status, c):
                               fx(c.get('top')), fx(c.get('d2')), fx(c.get('oi24')), str(int(bool(c.get('top_ok')))) if side == 'SELL' else '',
                               str(c.get('score', '')), str(c.get('max', '')), str(c.get('w', ''))]) + '\n')
     except OSError as e: log.warning('confirm_shadow.csv tidak bisa ditulis: %s', e)
+
+
+def ver_tuple(v):
+    try: return tuple(int(x) for x in str(v).split('.'))
+    except ValueError: return ()
+
+
+def sig_ok(data, sig):
+    """RSA PKCS#1 v1.5 + SHA-256 signature check (pure Python, exact encoding compare)"""
+    k = (SIGN_N.bit_length() + 7) // 8
+    if len(sig) != k: return False
+    m = pow(int.from_bytes(sig, 'big'), 65537, SIGN_N).to_bytes(k, 'big')
+    di = bytes.fromhex('3031300d060960864801650304020105000420') + hashlib.sha256(data).digest()
+    return hmac.compare_digest(m, b'\x00\x01' + b'\xff' * (k - 3 - len(di)) + b'\x00' + di)
+
+
+def read_json(path, dflt):
+    try:
+        with open(path, encoding='utf-8') as f: return json.load(f)
+    except (OSError, ValueError): return dflt
+
+
+def try_update(cfg):
+    """download, verify and install a newer signed version. Returns the new version string when installed (caller exits so the
+    autostart loop starts the new file), else None. Never touches orders or positions."""
+    import base64, re, shutil
+    try:
+        q = {'t': int(time.time())}
+        code = requests.get(UPDATE_URL, params=q, timeout=30).content
+        sig = base64.b64decode(requests.get(UPDATE_URL + '.sig', params=q, timeout=30).text.strip())
+    except (requests.RequestException, ValueError) as e:
+        log.info('Cek update gagal: %s', e); return None
+    m = re.search(rb"^BOT_VERSION = '([0-9.]+)'", code, re.M)
+    new = m.group(1).decode() if m else ''
+    if not new or ver_tuple(new) <= ver_tuple(BOT_VERSION): return None
+    if new in read_json(UPDATE_SKIP, []): return None
+    if not sig_ok(code, sig):
+        log.warning('Update %s DITOLAK: tanda tangan digital tidak cocok (file tidak dipasang).', new); return None
+    tmp = os.path.join(HERE, 'snr_bot.new.py')
+    with open(tmp, 'wb') as f: f.write(code)
+    try:                                                   # the new file must at least start (syntax, imports) before it replaces this one
+        r = subprocess.run([sys.executable, tmp, '--selftest'], capture_output=True, text=True, timeout=120)
+        ok = r.returncode == 0 and new in r.stdout
+    except (OSError, subprocess.SubprocessError): ok = False
+    if not ok:
+        log.error('Update %s gagal tes mulai, tidak dipasang.', new)
+        try: os.remove(tmp)
+        except OSError: pass
+        return None
+    me = os.path.abspath(__file__)
+    shutil.copyfile(me, PREV_FILE)
+    os.replace(tmp, me)
+    with open(UPDATE_MARK, 'w', encoding='utf-8') as f: json.dump({'from': BOT_VERSION, 'to': new, 'at': int(time.time())}, f)
+    log.info('Update terpasang: %s -> %s. Bot mulai ulang dalam ±30 detik.', BOT_VERSION, new)
+    notify(cfg, f'⬆️ Bot diperbarui otomatis\n{BOT_VERSION} → {new}\nMulai ulang ±30 detik. Posisi terbuka tetap aman dengan SL/TP di Binance.')
+    return new
+
+
+def rollback_if_fresh_update(cfg):
+    """called when this version crashes: if it was installed by an update less than 2 h ago, put the previous file back"""
+    mk = read_json(UPDATE_MARK, None)
+    if not mk or mk.get('to') != BOT_VERSION or time.time() - mk.get('at', 0) > 7200 or not os.path.exists(PREV_FILE): return
+    import shutil
+    try:
+        shutil.copyfile(PREV_FILE, os.path.abspath(__file__))
+        skip = read_json(UPDATE_SKIP, [])
+        with open(UPDATE_SKIP, 'w', encoding='utf-8') as f: json.dump((skip + [BOT_VERSION])[-20:], f)
+        os.remove(UPDATE_MARK)
+        log.error('Versi %s error setelah update: kembali ke versi %s.', BOT_VERSION, mk.get('from'))
+        notify(cfg, f'↩️ Update dibatalkan\nVersi {BOT_VERSION} error, bot kembali ke {mk.get("from")} dalam ±30 detik.', 'error')
+    except OSError as e: log.error('Kembali ke versi lama gagal: %s', e)
 
 
 class Bot:
@@ -946,14 +1025,14 @@ class Bot:
     REMOTE = {'risk_mode': ('mode',), 'risk_percent': ('num', 0.1, 5, 2), 'risk_usdt': ('num', 0.5, 500, 2),
               'xs_enabled': ('bool',), 'max_xs_positions': ('num', 0, 6, 0),
               'xb_enabled': ('bool',), 'max_xb_positions': ('num', 0, 6, 0),
-              'gross_r_max': ('num', 1, 12, 0), 'confirm_live': ('bool',),
+              'gross_r_max': ('num', 1, 12, 0), 'confirm_live': ('bool',), 'auto_update': ('bool',),
               'stop_balance_usdt': ('num', 0, 100000, 0), 'max_loss_streak': ('num', 0, 30, 0),
               'leverage_auto': ('bool',), 'leverage': ('num', 1, 20, 0), 'margin_isolated': ('bool',), 'daily_summary': ('bool',),
               'summary_hours_kst': ('hours',), 'exclude': ('syms',)}
     LABEL = {'risk_mode': 'Cara risiko', 'risk_percent': 'Risiko', 'risk_usdt': 'Risiko USD',
              'xs_enabled': 'P12S', 'max_xs_positions': 'Maks P12S',
              'xb_enabled': 'P12B', 'max_xb_positions': 'Maks P12B',
-             'gross_r_max': 'Maks bersamaan', 'confirm_live': 'Konfirmasi',
+             'gross_r_max': 'Maks bersamaan', 'confirm_live': 'Konfirmasi', 'auto_update': 'Update otomatis',
              'stop_balance_usdt': 'Rem saldo', 'max_loss_streak': 'Rem kalah beruntun',
              'leverage_auto': 'Leverage otomatis', 'leverage': 'Leverage', 'margin_isolated': 'Margin isolated', 'daily_summary': 'Ringkasan',
              'summary_hours_kst': 'Jam ringkasan', 'exclude': 'Koin dikecualikan'}
@@ -1121,6 +1200,13 @@ class Bot:
             except RuntimeError as e: log.warning('Cek posisi gagal: %s', e)
             try: self.summary()
             except Exception as e: log.warning('Ringkasan gagal: %s', e)
+            if self.cfg.get('auto_update', True) and 600 <= now_s - hb <= 3000 and now_s // H1 != self.st.get('upd_h'):   # once per hour, away from the H1 close
+                self.st['upd_h'] = now_s // H1
+                mk = read_json(UPDATE_MARK, None)
+                if mk and time.time() - mk.get('at', 0) > 7200:
+                    try: os.remove(UPDATE_MARK)
+                    except OSError: pass
+                if try_update(self.cfg): save_state(self.st); return
             if time.time() - last_sync > 3600:
                 try: self.api.sync_time(); self.load_symbols()
                 except RuntimeError as e: log.warning('%s', e)
@@ -1243,6 +1329,12 @@ def command(cmd):
         print('3 pesan tes dikirim (posisi TEST dibuka, ditutup TP, dan info). Hapus trade TEST di jurnal website (Trade -> Crypto) bila sudah dilihat.')
     elif cmd == '--sync':
         sync_command(sys.argv[2:])
+    elif cmd == '--selftest':
+        print(BOT_VERSION)
+    elif cmd == '--update':
+        cfg = load_config(); setup_log()
+        v = try_update(cfg)
+        print(f'Terpasang {v}. Bot yang berjalan di latar belakang memakai versi ini setelah mulai ulang.' if v else f'Tidak ada versi baru yang sah (sekarang {BOT_VERSION}).')
     elif cmd == '--status':
         try:
             with open(LOG_FILE, encoding='utf-8') as f: lines = f.readlines()[-15:]
@@ -1250,7 +1342,7 @@ def command(cmd):
         except FileNotFoundError: print('Belum ada log.')
         print('stop.flag ada -> bot dihentikan' if os.path.exists(STOP_FILE) else '')
     else:
-        sys.exit('Perintah: --install, --status, --stop, --reset, --uninstall, --test, --sync')
+        sys.exit('Perintah: --install, --status, --stop, --reset, --uninstall, --test, --sync, --update')
 
 
 if __name__ == '__main__':
@@ -1271,4 +1363,5 @@ if __name__ == '__main__':
     except Exception as e:
         log.exception('Bot error: %s', e)
         notify(cfg, f'💥 Bot error dan berhenti\n{e}\nMode autostart: jalan lagi otomatis dalam 30 detik.', 'error')
+        rollback_if_fresh_update(cfg)
         raise
