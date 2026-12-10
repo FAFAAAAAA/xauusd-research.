@@ -1378,3 +1378,21 @@ input.bx-slider { background: linear-gradient(90deg, var(--up) 0%, var(--up) 25%
 .rd-svg-pill.go { fill: var(--up); }
 .rd-g-foot { display: flex; align-items: flex-start; gap: 8px; padding: 11px 13px; border-radius: var(--r-m); border: 1px solid var(--line); background: var(--surface); font-size: 12.5px; line-height: 1.45; color: var(--ink-2); }
 .rd-g-foot .rd-held-dot { margin-top: 5px; }
+.rd-g-text { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--ink-2); }
+.rd-g-row.rd-g-row-wide { grid-template-columns: minmax(0, 1fr); }
+/* Radar status (10 Dec 2026): L8 trigger + confirmation filters above the coin list. Flat sunk blocks, no shadow; amber only for "ditahan" */
+.rd-stat { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.rd-stat-block { display: flex; flex-direction: column; gap: 8px; padding: 11px 13px; border-radius: var(--r-m); background: var(--sunk); min-width: 0; }
+.rd-stat-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.rd-stat-head strong { font-size: 13.5px; font-weight: 650; color: var(--ink); }
+.rd-stat-tag { font-size: 12.5px; font-weight: 600; color: var(--mute); white-space: nowrap; }
+.rd-stat-tag.go { color: var(--up); }
+.rd-stat-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.rd-stat-list li { display: grid; grid-template-columns: minmax(0, 1fr) 46px minmax(104px, auto); align-items: center; gap: 10px; font-size: 12.5px; }
+.rd-stat-list.cf li { grid-template-columns: minmax(0, 1fr) auto; row-gap: 2px; }
+.rd-stat-list.cf li .k { grid-column: 1 / -1; }
+.rd-stat-list .k { color: var(--ink-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rd-stat-list strong { font-weight: 650; color: var(--ink); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.rd-stat-list strong .mute { font-weight: 500; }
+.rd-stat-st { font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+.rd-stat-st.hold { color: var(--warn); }

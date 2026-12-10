@@ -9,6 +9,12 @@
  *                  Anti-flush: held when BTC 24h return < -3%.
  *  P12B BUY  (xb): BTC trigger, computed live every minute: BTC D1 > EMA50(D1), H1 > EMA200(H1), next H1 close
  *                  >= (close 2 bars back) x 1.018 -> Market BUY Top-8 altcoins by RS24 vs BTC, SL 2.0 ATR(H1), Pure TP 1:2.
+ *  L8 BUY    (l8, bot 2026.12.10.5+): live every minute on 5m data. Trigger: BTC 2h (24 x 5m) >= +1.0% and BTC > EMA20(M15)
+ *                  and BTC smart-money div = ln(top-trader position L/S) - ln(all-account L/S) >= 0.55. Coins (31): lagging BTC
+ *                  (2h <= BTC 2h - 0.4% and >= -0.5%), entry when a green 5m candle closes above the prior 48-candle high with
+ *                  taker buy >= 56% and volume >= 1.5x. SL clip(2 ATR14 H1, 1.5%..6%), Pure TP 1:2.
+ *  Confirmations (confirm_live, bot 2026.12.10.2+ / .6+): P12S is held while BTC top-trader L/S < 1.15; the P12B trigger is
+ *                  held while the BTC all-account L/S is above its 30-day mean (retail crowded long).
  */
 const FAPI = 'https://fapi.binance.com/fapi/v1';
 const SPOT = 'https://data-api.binance.vision/api/v3';
@@ -18,11 +24,17 @@ const PV = 5, XS_KEEP = 8, MIN_VOL = 20_000_000, NEAR = 1.0;
 const XS_SLK = 1.2, XS_BODY = 1.2, XS_BR = 0.45, XS_SL_MIN = 0.004, XS_SL_MAX = 0.08, XS_BTC_DROP = -0.03;
 const XS_RTX_GREEN_H = 6, XS_RTX_TRIG_H = 8;
 const XB_TRIG = 0.018, XB_SLK = 2.0, XB_TOP = 8;
-export const RADAR_VERSION = 6;
+export const RADAR_VERSION = 7;
+const FD = 'https://fapi.binance.com/futures/data';
+const L8_COINS = ['1000PEPEUSDT', '1000SHIBUSDT', 'AAVEUSDT', 'ADAUSDT', 'APTUSDT', 'ARBUSDT', 'ATOMUSDT', 'AVAXUSDT', 'BCHUSDT', 'BNBUSDT', 'CRVUSDT',
+  'DOGEUSDT', 'DOTUSDT', 'ETCUSDT', 'ETHUSDT', 'FILUSDT', 'HBARUSDT', 'INJUSDT', 'LDOUSDT', 'LINKUSDT', 'LTCUSDT', 'NEARUSDT', 'OPUSDT',
+  'SOLUSDT', 'SUIUSDT', 'TIAUSDT', 'TRXUSDT', 'UNIUSDT', 'WLDUSDT', 'XLMUSDT', 'XRPUSDT'];
+const L8_R2 = 0.010, L8_LAG = 0.004, L8_FLOOR = -0.005, L8_DIV = 0.55, L8_SLK = 2.0, L8_SL_MIN = 0.015, L8_SL_MAX = 0.06, M5 = 300_000;
+const TOP_MIN = 1.15;
 
 export type K = [number, number, number, number, number, number];   // open ms, o, h, l, c, quote volume
-export type RadarStrat = 'xs' | 'xb';
-export type RadarStage = 'near' | 'wait_green' | 'rtx';
+export type RadarStrat = 'xs' | 'xb' | 'l8';
+export type RadarStage = 'near' | 'wait_green' | 'rtx' | 'l8_gate' | 'l8_ready';
 /** per coin, fixed until the next H1 close (P12S) or the next minute (P12B) */
 export interface RadarBase {
   sym: string;
@@ -37,7 +49,10 @@ export interface RadarBase {
   stage?: RadarStage;
   at?: number;
 }
-export interface RadarItem extends RadarBase { price: number | null; dist: number | null; status: string }
+export interface RadarItem extends RadarBase { price: number | null; dist: number | null; status: string; held?: string }
+/** live state of the confirmations and the L8 trigger (shown above the coin list) */
+export interface RadarConfirm { on: boolean; top: number | null; retail: number | null; retailMean: number | null }
+export interface RadarL8 { on: boolean; br2: number | null; above: boolean | null; div: number | null; ready: boolean }
 export interface RadarData {
   v?: number;
   bar: number;
@@ -46,6 +61,10 @@ export interface RadarData {
   btcRef24?: number | null;
   btcUp: boolean;
   xb?: boolean;
+  /** L8 switched on in Kontrol bot (unset = on) */
+  l8?: boolean;
+  /** confirmations switched on in Kontrol bot (unset = on) */
+  cf?: boolean;
   topRs?: string[];
   items: RadarBase[];
   tried?: number;
@@ -189,7 +208,7 @@ export function xsCandidate(h4: K[], h1?: K[], now?: number): { stage: RadarStag
   return { stage: 'near', level: lv, trigger: lv, sl: lv + sd, tp: lv - 2 * sd, atr };
 }
 
-export async function buildRadar(now: number, enabled: { xs: boolean; xb: boolean }): Promise<RadarData> {
+export async function buildRadar(now: number, enabled: { xs: boolean; xb: boolean; l8?: boolean; cf?: boolean }): Promise<RadarData> {
   DEADLINE = now + 45_000; TRIED = 0; FAILED = 0;
   const bar = radarBar(now);
   const [info, tick, btcH1, btcD1] = await Promise.all([
@@ -235,7 +254,7 @@ export async function buildRadar(now: number, enabled: { xs: boolean; xb: boolea
     });
   }
   if (!btcH1.length && enabled.xs) FAILED += 5;
-  return { v: RADAR_VERSION, bar, builtAt: Date.now(), btcDrop, btcRef24, btcUp, xb: enabled.xb, topRs, items, tried: TRIED, failed: FAILED };
+  return { v: RADAR_VERSION, bar, builtAt: Date.now(), btcDrop, btcRef24, btcUp, xb: enabled.xb, l8: enabled.l8 !== false, cf: enabled.cf !== false, topRs, items, tried: TRIED, failed: FAILED };
 }
 
 /** P12B trigger for the next H1 close (live, kept 60 s): null when BTC's trend filters are off or 2h already >= +1.8% */
@@ -261,6 +280,82 @@ async function xbItem(now: number, topRs?: string[]): Promise<RadarBase | null> 
   return item;
 }
 
+/** a Binance futures-data ratio (5m or 1h rows), oldest first: [timestamp ms, longShortRatio] */
+async function ratios(path: string, period: string, limit: number, endTime?: number): Promise<Array<[number, number]>> {
+  const rows: any[] = await get(`${FD}/${path}?symbol=BTCUSDT&period=${period}&limit=${limit}${endTime ? `&endTime=${endTime}` : ''}`);
+  return rows.map((r) => [Number(r.timestamp), Number(r.longShortRatio)] as [number, number]).filter((r) => r[1] > 0);
+}
+
+/** confirmations, live (kept 60 s): BTC top-trader position L/S, and the BTC all-account L/S against its 30-day hourly mean */
+let CF: { at: number; v: Omit<RadarConfirm, 'on'> } = { at: 0, v: { top: null, retail: null, retailMean: null } };
+async function confirmLive(now: number): Promise<Omit<RadarConfirm, 'on'>> {
+  if (CF.at && now - CF.at < 60_000) return CF.v;
+  const v: Omit<RadarConfirm, 'on'> = { ...CF.v };
+  try { const t = await ratios('topLongShortPositionRatio', '5m', 2); v.top = t.length ? t[t.length - 1][1] : null; } catch { /* keep the last value */ }
+  try {
+    const [cur, h2] = await Promise.all([ratios('globalLongShortAccountRatio', '5m', 2), ratios('globalLongShortAccountRatio', '1h', 500)]);
+    const h1 = h2.length ? await ratios('globalLongShortAccountRatio', '1h', 500, h2[0][0] - 1).catch(() => []) : [];
+    const end = now - 300_000, hrs = [...h1, ...h2].filter((r) => r[0] >= now - 30 * 86_400_000 && r[0] <= end);
+    v.retail = cur.length ? cur[cur.length - 1][1] : null;
+    v.retailMean = hrs.length >= 100 ? hrs.reduce((a, r) => a + r[1], 0) / hrs.length : null;
+  } catch { /* keep the last value */ }
+  CF = { at: now, v };
+  return v;
+}
+
+type K5 = [number, number, number, number, number, number, number];   // open ms, o, h, l, c, base volume, taker-buy base volume
+async function k5(sym: string, limit: number, now: number): Promise<K5[]> {
+  const rows: any[] = await get(`${FAPI}/klines?symbol=${sym}&interval=5m&limit=${limit}`);
+  return rows.filter((r) => Number(r[6]) < now).map((r) => [Number(r[0]), Number(r[1]), Number(r[2]), Number(r[3]), Number(r[4]), Number(r[5]), Number(r[9])] as K5);
+}
+
+/** L8 live (kept 60 s): the BTC trigger, and while BTC is at least half way (+0.5% / 2h above EMA20 M15) the lagging coins with
+ *  the level their next 5m candle must close above (prior 48-candle high). Same rules as snr_bot.py l8_btc_gate / l8_coin_signal. */
+let L8S: { at: number; st: Omit<RadarL8, 'on'>; items: RadarBase[] } = { at: 0, st: { br2: null, above: null, div: null, ready: false }, items: [] };
+async function l8Live(now: number): Promise<{ st: Omit<RadarL8, 'on'>; items: RadarBase[] }> {
+  if (L8S.at && now - L8S.at < 60_000) return L8S;
+  const st: Omit<RadarL8, 'on'> = { br2: null, above: null, div: null, ready: false };
+  let items: RadarBase[] = [];
+  try {
+    const [b5, m15] = await Promise.all([k5('BTCUSDT', 30, now), klines('BTCUSDT', '15m', 200, now)]);
+    const n = b5.length;
+    if (n >= 25 && b5[n - 25][0] === b5[n - 1][0] - 24 * M5 && m15.length >= 100) {
+      const c = b5[n - 1][4], t5 = b5[n - 1][0] + M5;
+      st.br2 = c / b5[n - 25][4] - 1;
+      st.above = c > emaLast(m15.map((r) => r[4]), 20);
+      try {
+        const end = t5 - M5;
+        const [top, acc] = await Promise.all([ratios('topLongShortPositionRatio', '5m', 3, end), ratios('globalLongShortAccountRatio', '5m', 3, end)]);
+        const tp = top.filter((r) => r[0] <= end).pop(), ac = acc.filter((r) => r[0] <= end).pop();
+        if (tp && ac && end - tp[0] <= H1 && end - ac[0] <= H1) st.div = Math.log(tp[1]) - Math.log(ac[1]);
+      } catch { /* div unknown */ }
+      st.ready = st.br2 >= L8_R2 && st.above && st.div != null && st.div >= L8_DIV;
+      if (st.br2 >= L8_R2 / 2 && st.above) {
+        const found: Array<{ sym: string; hi: number; close: number }> = [];
+        await pool(L8_COINS, 8, async (sym) => {
+          const k = await k5(sym, 60, now), m = k.length;
+          if (m < 49 || k[m - 1][0] + M5 !== t5 || k[m - 48][0] !== k[m - 1][0] - 47 * M5) return;
+          const close = k[m - 1][4], c24 = k[m - 24][4];          // the next candle's 2h reference (24 candles before it)
+          const ar2 = c24 > 0 ? close / c24 - 1 : NaN;
+          if (!(ar2 <= (st.br2 as number) - L8_LAG && ar2 >= L8_FLOOR)) return;
+          found.push({ sym, hi: Math.max(...k.slice(m - 48).map((r) => r[2])), close });
+        });
+        found.sort((a, b) => (a.hi - a.close) / a.close - (b.hi - b.close) / b.close);
+        await pool(found.slice(0, 8), 4, async (f) => {
+          const h1 = await klines(f.sym, '1h', 200, now);
+          const atr = wilderSeries(h1, 14)[h1.length - 1];
+          if (!(atr > 0)) return;
+          const slp = Math.min(L8_SL_MAX, Math.max(L8_SL_MIN, (L8_SLK * atr) / f.hi)), sd = f.hi * slp;
+          items.push({ sym: f.sym, strat: 'l8', side: 'BUY', level: f.hi, trigger: f.hi, sl: f.hi - sd, tp: f.hi + 2 * sd, atr: sd,
+            note: `tertinggal dari BTC · tembus high 4 jam (taker ≥ 56%, volume ≥ 1,5×) · SL ${(slp * 100).toFixed(1).replace('.', ',')}%`, stage: st.ready ? 'l8_ready' : 'l8_gate' });
+        });
+      }
+    }
+  } catch { items = L8S.items; /* keep the last list on a failed call */ }
+  L8S = { at: now, st, items };
+  return L8S;
+}
+
 let PX: { at: number; px: Record<string, number> } = { at: 0, px: {} };
 /** live view: distance of the live price to each signal, near ones only, nearest first */
 export async function radarView(data: RadarData, now: number) {
@@ -277,7 +372,16 @@ export async function radarView(data: RadarData, now: number) {
   const liveBtc = px['BTCUSDT'];
   const btcDrop = liveBtc != null && data.btcRef24 ? liveBtc / data.btcRef24 - 1 : data.btcDrop;
   const base = (data.items ?? []).filter((b) => b.strat === 'xs');
-  if (data.xb) { const b = await xbItem(now, data.topRs); if (b) base.push(b); }
+  const cfOn = data.cf !== false, l8On = data.l8 !== false;
+  const [xb, cf, l8] = await Promise.all([
+    data.xb ? xbItem(now, data.topRs) : Promise.resolve(null),
+    confirmLive(now).catch(() => CF.v),
+    l8On ? l8Live(now).catch(() => L8S) : Promise.resolve(null),
+  ]);
+  if (xb) base.push(xb);
+  if (l8) base.push(...l8.items);
+  const topHeld = cfOn && cf.top != null && cf.top < TOP_MIN;
+  const retailHeld = cfOn && cf.retail != null && cf.retailMean != null && cf.retail > cf.retailMean;
   const out: RadarItem[] = [];
   for (const b of base) {
     const price = px[b.sym] ?? null;
@@ -293,14 +397,25 @@ export async function radarView(data: RadarData, now: number) {
         if (price != null) dist = (price - b.level) / b.atr;
         status = dist != null && dist < 0 ? 'Sudah di bawah support H4: sinyal jika tutup merah ≥ 1,2 ATR → H1 RTx' : 'Turun ke support H4 lalu tutup merah ≥ 1,2 ATR → H1 RTx';
       }
+    } else if (b.strat === 'l8') {
+      if (price != null) dist = (b.trigger - price) / b.atr;
+      status = b.stage !== 'l8_ready' ? 'Pemicu L8 belum lengkap (BTC +1%, EMA20 M15, smart money ≥ 0,55): koin ini kandidat'
+        : dist != null && dist < 0 ? 'Sudah di atas high 4 jam: BUY jika candle M5 tutup hijau dengan taker ≥ 56% dan volume ≥ 1,5×'
+          : 'Pemicu L8 siap: tunggu candle M5 tutup di atas high 4 jam';
     } else {
       if (price != null) dist = (b.trigger - price) / b.atr;
       status = dist != null && dist < 0 ? 'BTC sudah di atas pemicu +1,8%: BUY Top-8 RS24 jika H1 tutup di atasnya' : 'BTC naik ke pemicu +1,8% lalu H1 tutup di atasnya (BUY Top-8 RS24)';
     }
     if (dist != null && (dist > NEAR || dist < -1)) continue;
-    if (btcDrop != null && btcDrop < XS_BTC_DROP && b.strat === 'xs') status = 'Ditahan: BTC turun lebih dari 3% dalam 24 jam';
-    out.push({ ...b, price, dist, status });
+    let held: string | undefined;
+    if (b.strat === 'xs' && btcDrop != null && btcDrop < XS_BTC_DROP) held = 'Ditahan: BTC turun lebih dari 3% dalam 24 jam';
+    else if (b.strat === 'xs' && topHeld) held = `Ditahan: L/S top trader BTC ${(cf.top as number).toFixed(2).replace('.', ',')} di bawah 1,15`;
+    else if (b.strat === 'xb' && retailHeld) held = 'Ditahan: ritel BTC ramai long (di atas rata-rata 30 hari)';
+    if (held) status = held;
+    out.push({ ...b, price, dist, status, held });
   }
   out.sort((a, b) => Math.abs(a.dist ?? 5) - Math.abs(b.dist ?? 5));
-  return { bar: data.bar, builtAt: data.builtAt, items: out, btcUp: data.btcUp, btcDrop, building: false };
+  const confirm: RadarConfirm = { on: cfOn, ...cf };
+  const l8s: RadarL8 = { on: l8On, ...(l8?.st ?? { br2: null, above: null, div: null, ready: false }) };
+  return { bar: data.bar, builtAt: data.builtAt, items: out, btcUp: data.btcUp, btcDrop, confirm, l8: l8s, building: false };
 }

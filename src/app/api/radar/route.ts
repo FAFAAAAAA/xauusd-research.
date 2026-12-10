@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 const H1 = 3_600_000;
 
-/** Coins close to a PAIR A FINAL bot signal (P12S + P12B, public Binance data, bot rules).
+/** Coins close to a bot signal (P12S + P12B + L8, public Binance data, bot rules), plus the live confirmation filters.
  *  Levels rebuilt once per H1 candle; live prices & P12B BTC trigger on every call.
  *  The rebuild runs AFTER the response, so the page never waits on it:
  *  callers get the last levels (or an empty "being prepared" answer) and see the new ones on the next poll. */
@@ -34,6 +34,8 @@ export async function GET() {
             const fresh = await buildRadar(Date.now(), {
               xs: on('xs_enabled') && cap('max_xs_positions', 6) > 0,
               xb: on('xb_enabled') && cap('max_xb_positions', 6) > 0,
+              l8: on('l8_enabled') && cap('max_l8_positions', 10) > 0,
+              cf: on('confirm_live'),
             });
             // Binance refused / timed out on many coins (rate limit, slow network): keep the last good levels and try again in
             // ~90 s (the lock stays) instead of saving a half-empty radar until the next H1 close
@@ -51,7 +53,7 @@ export async function GET() {
         });
       }
     }
-    if (!data || data.v !== RADAR_VERSION) return { bar, builtAt: 0, items: [], btcUp: false, btcDrop: null, building: true };
+    if (!data || data.v !== RADAR_VERSION) return { bar, builtAt: 0, items: [], btcUp: false, btcDrop: null, confirm: null, l8: null, building: true };
     return { ...(await radarView(data, now)), building };
   });
 }

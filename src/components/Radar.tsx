@@ -6,16 +6,17 @@ import { px } from './client';
 import { SecHead, Seg, Sheet, Spinner } from './Status';
 import type { Candle } from '@/lib/core/types';
 import type { ChartLevel } from './CandleChart';
-import { useRadar, type RadarItemView } from './radarStore';
+import { useRadar, type RadarItemView, type RadarView } from './radarStore';
 import { radarGauge } from '@/lib/core/radar-gauge';
 import RadarGuide from './RadarGuide';
 
 const CandleChart = dynamic(() => import('./CandleChart'), { ssr: false });
 
-/* Radar (8 Dec 2026, PAIR A FINAL = P12S + P12B · Pure 1:2): coins close to a bot signal, from /api/radar (bot rules on public
- * Binance data, levels rebuilt every H1 close, live price each minute). Tap a coin: chart with the signal's lines. Read only. */
+/* Radar (8 Dec 2026, PAIR A FINAL = P12S + P12B · Pure 1:2; 10 Dec: + L8 and the confirmation filters): coins close to a bot
+ * signal, from /api/radar (bot rules on public Binance data, levels rebuilt every H1 close, live price and L8 each minute).
+ * Above the list: the L8 trigger and the two confirmation filters, so a held or quiet radar explains itself. Read only. */
 type Item = RadarItemView;
-const NAME = { xs: 'P12S', xb: 'P12B' } as const;
+const NAME = { xs: 'P12S', xb: 'P12B', l8: 'L8' } as const;
 const TFS = [['15m', 'M15'], ['1h', 'H1'], ['4h', 'H4'], ['8h', 'H8'], ['1d', 'D1']] as const;
 type Iv = (typeof TFS)[number][0];
 const toCandle = (k: any[]) => ({ time: Number(k[0]), open: Number(k[1]), high: Number(k[2]), low: Number(k[3]), close: Number(k[4]), volume: k[5] != null ? Number(k[5]) : null } as Candle);
@@ -31,8 +32,8 @@ function Gauge({ it }: { it: Item }) {
   return <span className={`rd-line ${g.tone}`} role="img" aria-label={g.label} title={g.label}><i style={{ transform: `scaleX(${g.fill})` }} /></span>;
 }
 
-function RadarChart({ it, tz, held }: { it: Item; tz: string; held: boolean }) {
-  const [iv, setIv] = useState<Iv>(it.strat === 'xb' || it.stage === 'rtx' ? '1h' : '4h');
+function RadarChart({ it, tz }: { it: Item; tz: string }) {
+  const [iv, setIv] = useState<Iv>(it.strat === 'l8' ? '15m' : it.strat === 'xb' || it.stage === 'rtx' ? '1h' : '4h');
   const [data, setData] = useState<{ iv: Iv; candles: Candle[] } | null>(null);
   const [err, setErr] = useState(false);
   // the chart is built after the sheet has slid up (building it during the slide made the animation stutter on iPhone)
@@ -60,13 +61,15 @@ function RadarChart({ it, tz, held }: { it: Item; tz: string; held: boolean }) {
       }
     }
     if (it.strat === 'xb') { L.push({ price: it.level, title: '', color: '#87909c', dashed: true, width: 1 }); L.push({ price: it.trigger, title: '', color: '#5f6873', width: 1 }); }
+    if (it.strat === 'l8') L.push({ price: it.trigger, title: '', color: '#5f6873', width: 1 });
     L.push({ price: it.sl, title: '', color: '#cf6674', width: 1 }, { price: it.tp, title: '', color: '#389b78', width: 1 });
     return L;
   }, [it]);
-  const entryLabel = it.strat === 'xb' ? 'Pemicu' : it.stage === 'rtx' ? 'RTx Low' : 'Support';
-  const entryVal = it.strat === 'xb' || it.stage === 'rtx' ? it.trigger : it.level;
+  const entryLabel = it.strat === 'l8' ? 'High 4 jam' : it.strat === 'xb' ? 'Pemicu' : it.stage === 'rtx' ? 'RTx Low' : 'Support';
+  const entryVal = it.strat === 'xb' || it.strat === 'l8' || it.stage === 'rtx' ? it.trigger : it.level;
   return <div className="stack" style={{ gap: 10 }}>
-    {held ? <span className="rd-pill">Ditahan · BTC −3%</span> : it.stage === 'rtx' ? <span className="rd-pill rtx">H1 Retest aktif</span> : null}
+    {it.held ? <span className="rd-pill">{it.held}</span> : it.stage === 'rtx' ? <span className="rd-pill rtx">H1 Retest aktif</span> : it.stage === 'l8_ready' ? <span className="rd-pill rtx">Pemicu L8 siap</span> : null}
+    <p className="small mute" style={{ margin: 0 }}>{it.status}</p>
     <div className="rd-lvls">
       <span><span className="k">{entryLabel}</span><strong>{px(entryVal)}</strong></span>
       <span><span className="k">SL</span><strong className="neg">{px(it.sl)}</strong></span>
@@ -78,6 +81,38 @@ function RadarChart({ it, tz, held }: { it: Item; tz: string; held: boolean }) {
         : err ? <div className="empty">Chart tidak bisa dimuat.</div> : <div className="empty">{ready ? <Spinner /> : null}</div>}
       {data && ready && data.iv !== iv && !err ? <div className="cv-loading"><Spinner /></div> : null}
     </div>
+  </div>;
+}
+
+const pct = (x: number) => `${x >= 0 ? '+' : '−'}${Math.abs(x * 100).toFixed(2).replace('.', ',')}%`;
+const dec = (x: number) => x.toFixed(2).replace('.', ',').replace('-', '−');
+/** a short progress line in the radar's own colours: full and green only when the condition is met */
+function Meter({ fill, label }: { fill: number; label: string }) {
+  const f = Math.min(1, Math.max(0, fill)), tone = f >= 1 ? 'go' : f >= 0.5 ? 'near' : 'far';
+  return <span className={`rd-line ${tone}`} role="img" aria-label={label}><i style={{ transform: `scaleX(${Math.max(0.04, f)})` }} /></span>;
+}
+/** the L8 trigger and the confirmation filters, live: explains why the radar is quiet or why a coin is held */
+function RadarStatus({ v }: { v: RadarView }) {
+  const l8 = v.l8, cf = v.confirm;
+  if (!l8 && !cf) return null;
+  const topOk = cf?.top == null || cf.top >= 1.15;
+  const retOk = cf?.retail == null || cf.retailMean == null || cf.retail <= cf.retailMean;
+  return <div className="rd-stat">
+    {l8 ? <div className="rd-stat-block">
+      <div className="rd-stat-head"><strong>Pemicu L8</strong><span className={l8.on ? (l8.ready ? 'rd-stat-tag go' : 'rd-stat-tag') : 'rd-stat-tag'}>{!l8.on ? 'Mati di Kontrol bot' : l8.ready ? 'Siap' : 'Belum siap'}</span></div>
+      {l8.on ? <ul className="rd-stat-list">
+        <li><span className="k">BTC naik 2 jam</span><Meter fill={(l8.br2 ?? 0) / 0.01} label={`BTC 2 jam ${l8.br2 == null ? 'tidak terbaca' : pct(l8.br2)} dari syarat +1,00%`} /><strong>{l8.br2 == null ? '—' : pct(l8.br2)}<span className="mute"> / +1,00%</span></strong></li>
+        <li><span className="k">BTC di atas EMA20 M15</span><Meter fill={l8.above ? 1 : 0} label={l8.above ? 'BTC di atas EMA20 M15' : 'BTC di bawah EMA20 M15'} /><strong>{l8.above == null ? '—' : l8.above ? 'Ya' : 'Tidak'}</strong></li>
+        <li><span className="k">Smart money BTC</span><Meter fill={(l8.div ?? 0) / 0.55} label={`Smart money ${l8.div == null ? 'tidak terbaca' : dec(l8.div)} dari syarat 0,55`} /><strong>{l8.div == null ? '—' : dec(l8.div)}<span className="mute"> / 0,55</span></strong></li>
+      </ul> : null}
+    </div> : null}
+    {cf ? <div className="rd-stat-block">
+      <div className="rd-stat-head"><strong>Filter konfirmasi</strong><span className="rd-stat-tag">{cf.on ? 'Nyala' : 'Mati di Kontrol bot'}</span></div>
+      <ul className="rd-stat-list cf">
+        <li><span className="k">P12S · L/S top trader BTC</span><span className={`rd-stat-st${cf.on && !topOk ? ' hold' : ''}`}>{!cf.on ? 'tidak dipakai' : topOk ? 'SELL boleh' : 'SELL ditahan'}</span><strong>{cf.top == null ? '—' : dec(cf.top)}<span className="mute"> / min 1,15</span></strong></li>
+        <li><span className="k">P12B · L/S ritel BTC</span><span className={`rd-stat-st${cf.on && !retOk ? ' hold' : ''}`}>{!cf.on ? 'tidak dipakai' : retOk ? 'BUY boleh' : 'BUY ditahan'}</span><strong>{cf.retail == null ? '—' : dec(cf.retail)}<span className="mute"> / rata-rata {cf.retailMean == null ? '—' : dec(cf.retailMean)}</span></strong></li>
+      </ul>
+    </div> : null}
   </div>;
 }
 
@@ -94,8 +129,8 @@ export default function Radar({ tz }: { tz: string }) {
         <button
           type="button"
           className="rd-info-btn"
-          aria-label="Cara baca garis radar"
-          title="Cara baca garis radar"
+          aria-label="Cara baca radar"
+          title="Cara baca radar"
           onClick={() => setGuideOpen(true)}
         >
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -106,18 +141,19 @@ export default function Radar({ tz }: { tz: string }) {
         </button>
       </span>
     </SecHead>
+    {v ? <RadarStatus v={v} /> : null}
     {!v ? (err ? <p className="small mute">Gagal memuat radar.</p> : <div style={{ padding: 12 }}><Spinner /></div>)
-      : !v.items.length ? <p className="small mute" style={{ margin: 0 }}>{v.building && !v.builtAt ? 'Memindai koin…' : 'Belum ada sinyal dekat.'}</p>
+      : !v.items.length ? <p className="small mute" style={{ margin: 0 }}>{v.building && !v.builtAt ? 'Memindai koin…' : 'Belum ada koin yang dekat sinyal. Bot tetap memantau tiap jam (L8 tiap 5 menit).'}</p>
       : <div className="hcards">
         {[...v.items].sort((a, b) => radarGauge(b).fill - radarGauge(a).fill || (a.dist ?? 9) - (b.dist ?? 9) || (a.at ?? 0) - (b.at ?? 0)).map((it) => {
-          const held = it.strat === 'xs' && v.btcDrop != null && v.btcDrop < -0.03;
+          const held = it.held;
           return (
             <button key={`${it.strat}-${it.sym}`} className="hcard opencard" onClick={() => setOpen(it)}>
               <span className={`hc-side op-badge ${it.side === 'BUY' ? 'b' : 's'}`}>{it.side === 'BUY' ? 'B' : 'S'}</span>
               <span className="op-left">
                 <span className="rd-name-row">
                   <strong className="hc-name">{coin(it.sym)}</strong>
-                  {held ? <i className="rd-held-dot" role="img" aria-label="Ditahan: BTC turun lebih dari 3% dalam 24 jam" title="Ditahan: BTC turun lebih dari 3% dalam 24 jam" /> : null}
+                  {held ? <i className="rd-held-dot" role="img" aria-label={held} title={held} /> : null}
                 </span>
                 <span className="op-strat">{NAME[it.strat]}{it.stage === 'rtx' ? ' · RTx' : ''}</span>
               </span>
@@ -127,7 +163,7 @@ export default function Radar({ tz }: { tz: string }) {
         })}
       </div>}
     {/* the sheet lives outside the card (portal): a chart inside the card switched the card's :has() styles on and off -> a laggy flash on close */}
-    {open ? createPortal(<Sheet title={`${coin(open.sym)} · ${NAME[open.strat]} ${open.side === 'BUY' ? 'Buy' : 'Sell'}`} onClose={() => setOpen(null)}><div className="dt-sheet"><RadarChart it={open} tz={tz} held={open.strat === 'xs' && v?.btcDrop != null && v.btcDrop < -0.03} /></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
-    {guideOpen ? createPortal(<Sheet title="Cara baca garis radar" onClose={() => setGuideOpen(false)}><div className="dt-sheet"><RadarGuide /></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
+    {open ? createPortal(<Sheet title={`${coin(open.sym)} · ${NAME[open.strat]} ${open.side === 'BUY' ? 'Buy' : 'Sell'}`} onClose={() => setOpen(null)}><div className="dt-sheet"><RadarChart it={open} tz={tz} /></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
+    {guideOpen ? createPortal(<Sheet title="Cara baca radar" onClose={() => setGuideOpen(false)}><div className="dt-sheet"><RadarGuide /></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
   </section>;
 }

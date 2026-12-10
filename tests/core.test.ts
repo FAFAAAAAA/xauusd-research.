@@ -304,7 +304,7 @@ test('radar PAIR A FINAL helpers: radarBar on H1 close, xsCandidate (near, SLmax
   const { radarBar, altSupports, xsCandidate, RADAR_VERSION } = await import('../src/lib/server/radar');
   type K = [number, number, number, number, number, number];
   const H = 3_600_000, H4 = 4 * H;
-  assert.equal(RADAR_VERSION, 6);
+  assert.equal(RADAR_VERSION, 7);
   assert.equal(radarBar(Date.UTC(2026, 11, 8, 4, 5)), Date.UTC(2026, 11, 8, 4, 0));
   assert.equal(radarBar(Date.UTC(2026, 11, 8, 5, 59)), Date.UTC(2026, 11, 8, 5, 0));
   // Build a downtrending 450-bar H4 series (EMA100 < EMA400) with a clean 5-bar pivot low at bar 435
@@ -411,4 +411,10 @@ test('radar gauge: P12S only turns green (go) when H1 RTx breaks green low, neve
   assert.equal(radarGauge({ strat: 'xb', dist: 0.2 }).fill, 0.75);
   assert.equal(radarGauge({ strat: 'xb', dist: 0.8 }).tone, 'far');
   assert.equal(radarGauge({ strat: 'xb', dist: 0.8 }).fill, 0.25);
+
+  // L8: red while the BTC trigger is incomplete (even above the 4h high), yellow when ready, green only ready AND above the 4h high
+  assert.equal(radarGauge({ strat: 'l8', stage: 'l8_gate', dist: -0.2 }).tone, 'far');
+  assert.equal(radarGauge({ strat: 'l8', stage: 'l8_ready', dist: 0.5 }).tone, 'near');
+  assert.equal(radarGauge({ strat: 'l8', stage: 'l8_ready', dist: 0.2 }).fill, 0.75);
+  assert.equal(radarGauge({ strat: 'l8', stage: 'l8_ready', dist: -0.01 }).tone, 'go');
 });

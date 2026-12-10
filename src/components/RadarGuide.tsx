@@ -64,6 +64,30 @@ const P12B_ROWS: StageRow[] = [
   },
 ];
 
+const L8_ROWS: StageRow[] = [
+  {
+    fill: 0.25,
+    tone: 'far',
+    pct: '25%',
+    title: 'Kandidat, pemicu belum lengkap',
+    desc: 'BTC sudah naik ≥ +0,5% dalam 2 jam dan koin ini tertinggal dari BTC, tapi syarat L8 di kotak "Pemicu L8" belum semua terpenuhi.',
+  },
+  {
+    fill: 0.6,
+    tone: 'near',
+    pct: '50–75%',
+    title: 'Pemicu siap, menuju high 4 jam',
+    desc: 'BTC +1% dalam 2 jam, di atas EMA20 M15, smart money ≥ 0,55. Tinggal koinnya menembus high 4 jam terakhir.',
+  },
+  {
+    fill: 1,
+    tone: 'go',
+    pct: '100%',
+    title: 'Siap entry BUY',
+    desc: 'Harga live di atas high 4 jam. Bot BUY bila candle M5 tutup hijau di atasnya dengan taker buy ≥ 56% dan volume ≥ 1,5× rata-rata.',
+  },
+];
+
 function MiniCandle({ x, o, cl, hi, lo, bull }: { x: number; o: number; cl: number; hi: number; lo: number; bull: boolean }) {
   const color = bull ? 'var(--up)' : 'var(--down)';
   return (
@@ -206,9 +230,54 @@ export default function RadarGuide() {
         <StageList rows={P12B_ROWS} />
       </section>
 
+      <section className="si-card">
+        <div className="rd-g-head">
+          <div className="rd-g-title">
+            <span className="hc-side op-badge b" aria-hidden="true">B</span>
+            <div>
+              <h3>L8 Buy</h3>
+              <p>Altcoin yang tertinggal saat BTC memimpin naik, dicek tiap 5 menit</p>
+            </div>
+          </div>
+          <span className="si-chip">M5</span>
+        </div>
+        <p className="rd-g-text">
+          L8 bekerja dua lapis. Pertama pemicu pasar di kotak <strong>Pemicu L8</strong> di atas daftar koin: BTC naik minimal 1% dalam 2 jam,
+          harga BTC di atas EMA20 M15, dan smart money BTC (rasio L/S posisi top trader dibanding L/S semua akun) minimal 0,55. Kedua, dari 31 koin,
+          yang naiknya tertinggal dari BTC dibeli saat menembus high 4 jam. SL 2 × ATR H1 (1,5–6%), TP 1:2. Pemicu ini hanya muncul beberapa kali
+          sebulan, tapi saat muncul bisa banyak koin sekaligus (maks 10 posisi).
+        </p>
+        <StageList rows={L8_ROWS} />
+      </section>
+
+      <section className="si-card">
+        <div className="rd-g-head">
+          <div className="rd-g-title">
+            <div>
+              <h3>Filter konfirmasi</h3>
+              <p>Saklar &quot;Konfirmasi&quot; di Kontrol bot. Risiko per trade tidak diubah, sinyal hanya dilewati.</p>
+            </div>
+          </div>
+        </div>
+        <ul className="rd-g-list">
+          <li className="rd-g-row rd-g-row-wide">
+            <span className="rd-g-copy">
+              <strong>P12S Sell: L/S top trader BTC minimal 1,15</strong>
+              <span>SELL hanya diambil bila trader besar Binance masih condong long (rasio L/S posisi top trader BTC ≥ 1,15), jadi ada &quot;bahan bakar&quot; untuk turun. Di bawah 1,15 sinyal dilewati. Backtest 2023–26: SELL yang terbuang ber-PF 0,91 (rugi); PF P12S naik 1,56 → 1,71.</span>
+            </span>
+          </li>
+          <li className="rd-g-row rd-g-row-wide">
+            <span className="rd-g-copy">
+              <strong>P12B Buy: ritel BTC tidak sedang ramai long</strong>
+              <span>Pemicu BTC +1,8% dilewati bila rasio L/S semua akun BTC (mayoritas ritel) di atas rata-rata 30 harinya. Pump saat ritel sudah ramai long lebih sering gagal. Backtest 155 koin: PF 1,32 → 1,46, drawdown 39R → 26R.</span>
+            </span>
+          </li>
+        </ul>
+      </section>
+
       <div className="rd-g-foot">
         <i className="rd-held-dot" aria-hidden="true" />
-        <span>Titik merah di samping nama koin menandakan sinyal P12S ditahan sementara karena BTC turun lebih dari 3% dalam 24 jam.</span>
+        <span>Titik merah di samping nama koin: sinyal sedang ditahan. Penyebabnya BTC turun lebih dari 3% dalam 24 jam (P12S), L/S top trader BTC di bawah 1,15 (P12S), atau ritel BTC ramai long (P12B). Ketuk koinnya untuk melihat alasan persisnya.</span>
       </div>
     </div>
   );

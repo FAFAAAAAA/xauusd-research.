@@ -1,8 +1,8 @@
 export type RadarGaugeTone = 'far' | 'near' | 'go';
 
 export interface RadarGaugeInput {
-  strat: 'xs' | 'xb';
-  stage?: 'near' | 'wait_green' | 'rtx';
+  strat: 'xs' | 'xb' | 'l8';
+  stage?: 'near' | 'wait_green' | 'rtx' | 'l8_gate' | 'l8_ready';
   dist: number | null;
 }
 
@@ -18,9 +18,16 @@ export interface RadarGaugeState {
  *   Early stages (near H4 support, or waiting for the first green H1 candle) stay red/yellow so the bar never
  *   signals "ready to enter" hours before entry is actually possible.
  * - P12B (xb) enters immediately on the next H1 close above the BTC +1.8% trigger, so dist <= 0 is green ('go').
+ * - L8 (l8) stays red while its BTC trigger (BTC +1% / 2h, above EMA20 M15, smart money >= 0.55) is incomplete; with the
+ *   trigger ready the coin is yellow until the live price is above its 4h high (green: buy if the M5 candle closes there).
  */
 export function radarGauge(it: RadarGaugeInput): RadarGaugeState {
   const d = it.dist;
+  if (it.strat === 'l8') {
+    if (it.stage !== 'l8_ready') return { fill: 0.25, tone: 'far', label: 'Kandidat L8, pemicu BTC belum lengkap' };
+    if (d != null && d <= 0) return { fill: 1, tone: 'go', label: 'Di atas high 4 jam, tunggu candle M5 tutup' };
+    return { fill: d != null && d <= 0.33 ? 0.75 : 0.5, tone: 'near', label: 'Pemicu L8 siap, menuju high 4 jam' };
+  }
   if (it.strat === 'xs') {
     if (it.stage === 'rtx') {
       if (d != null && d <= 0) return { fill: 1, tone: 'go', label: 'RTx tembus low hijau, tunggu H1 tutup' };
