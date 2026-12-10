@@ -48,7 +48,7 @@ export const BOT_SPEC: Record<BotKey, Spec> = {
   xb_enabled: { t: 'bool' },
   max_xb_positions: { t: 'num', lo: 0, hi: 6, dp: 0 },
   l8_enabled: { t: 'bool' },
-  max_l8_positions: { t: 'num', lo: 0, hi: 6, dp: 0 },
+  max_l8_positions: { t: 'num', lo: 0, hi: 15, dp: 0 },
   gross_r_max: { t: 'num', lo: 1, hi: 12, dp: 0 },
   confirm_live: { t: 'bool' },
   auto_update: { t: 'bool' },

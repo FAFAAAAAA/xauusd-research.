@@ -37,7 +37,7 @@ L8 (BUY, journal key 'l8', 10 Des 2026, Lab B scalp_confirm_gemini, diaudit ulan
   Backtest 32 koin 2023-26: 11,4 trade/bln · PF 1,58 (2023-24 1,60 / 2025-26 1,56) · Harsh 1,38 · DD 21R. Filter tren H4/D1 diuji: tidak membantu.
   Bersama PAIR A (5m-32): 27,3 trade/bln · PF 1,66 · Calmar 4,82. Banyak aturan dicoba (DSR rendah): perkirakan live lebih lemah.
 Semua: risiko per trade sama (risk_percent / risk_usdt dari website, default 0,50% saldo = $2 di $400), maks 6 posisi per sisi
-(maks gross_r_max = 12 bersamaan), maks 1 posisi per koin (One-Way Mode), 100% murni SL/TP tanpa auto-close.
+(maks gross_r_max = 12 bersamaan untuk P12S + P12B; L8 punya batas sendiri, default 10), maks 1 posisi per koin (One-Way Mode), 100% murni SL/TP tanpa auto-close.
 Backtest PAIR A FINAL Jan 2021 – Okt 2026 (biaya + slippage + funding nyata, 6×0,5R per sisi, 0 mismatch, 0 look-ahead):
   M30-155 : 37,2 trade/bln · WR 41,6% · PF 1,31 (Harsh 1,23) · +254R · Max DD 17,4R · Calmar 2,50 · 6/6 th · 76% bln hijau.
   Exact 5m: 19,8 trade/bln · WR 46,2% · PF 1,56 (Harsh 1,43) · +129R · Max DD 13,3R · Calmar 2,91 · 4/4 th · 72% bln hijau.
@@ -76,7 +76,7 @@ STOP_FILE = os.path.join(HERE, 'stop.flag')
 RESET_FILE = os.path.join(HERE, 'reset.flag')
 BAT_FILE = os.path.join(HERE, 'start_bot.bat')
 TASK = 'SNR Bot'
-BOT_VERSION = '2026.12.10.6'
+BOT_VERSION = '2026.12.10.7'
 LOCK_PORT = 47219
 
 DEFAULT_CONFIG = {
@@ -94,11 +94,13 @@ DEFAULT_CONFIG = {
     "max_xb_positions": 6,           # maks posisi P12B (default 6, bisa diatur 0..6 di website)
     "xb_risk_mult": 1.0,             # risiko P12B = 1,0 x risiko per trade
     "l8_enabled": True,              # L8: BUY altcoin tertinggal saat BTC +1%/2j & smart money BTC bullish (M5) · SL 2,0 ATR(H1) 1,5..6% · Pure TP 1:2
-    "max_l8_positions": 6,           # maks posisi L8 (default 6, bisa diatur 0..6 di website)
+    "max_l8_positions": 10,          # maks posisi L8 (default 10, bisa diatur 0..15 di website). L8 memicu banyak koin sekaligus dan trade terbaiknya
+                                     # ada di momen ramai: backtest 31 koin maks 6 -> PF 1,41 / +86R, maks 10 -> PF 1,54 / +136R, maks 15 -> PF 1,61 / +164R
+                                     # (DD sama ±21R; hari terburuk ±-8R). Batas ini terpisah dari gross_r_max.
     "l8_risk_mult": 1.0,             # risiko L8 = 1,0 x risiko per trade
     "auto_update": True,             # update otomatis (cek tiap jam): hanya file bertanda tangan digital pemilik, versi lebih baru; gagal -> kembali ke versi lama
     "confirm_live": True,            # konfirmasi (10 Des 2026): SELL dilewati bila top trader L/S BTC < 1,15; risiko tetap sama (bisa dimatikan di website)
-    "gross_r_max": 12.0,             # maks posisi P12S + P12B + L8 terbuka bersamaan (default 12, bisa diatur 1..12 di website)
+    "gross_r_max": 12.0,             # maks posisi P12S + P12B terbuka bersamaan (default 12, bisa diatur 1..12 di website); L8 dibatasi max_l8_positions
     "stop_balance_usdt": 0,          # rem: tidak buka posisi baru bila saldo Futures di bawah angka ini (0 = mati)
     "max_loss_streak": 25,           # rem kalah beruntun (backtest PAIR A: maks 22 di M30, 15 di 5m); lanjut: python snr_bot.py --reset
     "leverage": 5,                   # leverage tetap per koin (dipakai hanya bila leverage_auto = false)
@@ -883,7 +885,8 @@ class Bot:
         n_side = {g: ({k for k, v in own.items() if strat_of(v) == g} | {k for k, v in pend.items() if v.get('strat') == g}) for g in PARTS}
         cap = {p: int(self.cfg.get(f'max_{p}_positions') or 0) if self.cfg.get(f'{p}_enabled') else 0 for p in PARTS}
         gross_max = float(self.cfg.get('gross_r_max') or 0)
-        gross = sum(float(v.get('w', 1.0)) for v in own.values() if strat_of(v) in PARTS) + sum(float(v.get('w', 1.0)) for v in pend.values() if v.get('strat') in PARTS)
+        GP = ('xs', 'xb')                                           # the total cap covers P12S + P12B; L8 has its own cap (max_l8_positions)
+        gross = sum(float(v.get('w', 1.0)) for v in own.values() if strat_of(v) in GP) + sum(float(v.get('w', 1.0)) for v in pend.values() if v.get('strat') in GP)
         stop = float(self.cfg.get('stop_balance_usdt') or 0)
         if stop > 0 and not self.cfg['dry_run']:
             bal = self.balance()
@@ -915,7 +918,7 @@ class Bot:
                 log.info('Sinyal %s %s %s dilewati: sudah %d posisi %s', nm, side, sym, len(n_side[strat]), nm); continue
             w = float(self.cfg.get(f'{strat}_risk_mult') or 0) * cw
             if not w > 0: shadow_write(at_ms, sym, side, strat, 'mati', cf); continue
-            if not self.cfg['dry_run'] and gross_max > 0 and gross + w > gross_max + 1e-9:
+            if not self.cfg['dry_run'] and strat in GP and gross_max > 0 and gross + w > gross_max + 1e-9:
                 shadow_write(at_ms, sym, side, strat, 'lewat_maks', cf)
                 log.info('Sinyal %s %s %s dilewati: sudah %.0f posisi terbuka (maks %.0f)', nm, side, sym, gross, gross_max); continue
             why = f'H1 retest jebol low {level}' if strat == 'xs' else f'BTC +1,8% · Top-8 RS24 ({level:+.1f}%)' if strat == 'xb' else f"BTC +{meta.get('br2', 0) * 100:.2f}%/2j · div {level:.2f}"
@@ -927,7 +930,7 @@ class Bot:
             busy.add(sym)
             if ok:
                 n_side[strat].add(sym)
-                gross += w
+                if strat in GP: gross += w
 
     def prep_symbol_margin_lev(self, sym, sl_frac):
         if self.cfg.get('margin_isolated', True):
@@ -1148,7 +1151,7 @@ class Bot:
     REMOTE = {'risk_mode': ('mode',), 'risk_percent': ('num', 0.1, 5, 2), 'risk_usdt': ('num', 0.5, 500, 2),
               'xs_enabled': ('bool',), 'max_xs_positions': ('num', 0, 6, 0),
               'xb_enabled': ('bool',), 'max_xb_positions': ('num', 0, 6, 0),
-              'l8_enabled': ('bool',), 'max_l8_positions': ('num', 0, 6, 0),
+              'l8_enabled': ('bool',), 'max_l8_positions': ('num', 0, 15, 0),
               'gross_r_max': ('num', 1, 12, 0), 'confirm_live': ('bool',), 'auto_update': ('bool',),
               'stop_balance_usdt': ('num', 0, 100000, 0), 'max_loss_streak': ('num', 0, 30, 0),
               'leverage_auto': ('bool',), 'leverage': ('num', 1, 20, 0), 'margin_isolated': ('bool',), 'daily_summary': ('bool',),
@@ -1157,7 +1160,7 @@ class Bot:
              'xs_enabled': 'P12S', 'max_xs_positions': 'Maks P12S',
              'xb_enabled': 'P12B', 'max_xb_positions': 'Maks P12B',
              'l8_enabled': 'L8', 'max_l8_positions': 'Maks L8',
-             'gross_r_max': 'Maks bersamaan', 'confirm_live': 'Konfirmasi', 'auto_update': 'Update otomatis',
+             'gross_r_max': 'Maks bersamaan P12S+P12B', 'confirm_live': 'Konfirmasi', 'auto_update': 'Update otomatis',
              'stop_balance_usdt': 'Rem saldo', 'max_loss_streak': 'Rem kalah beruntun',
              'leverage_auto': 'Leverage otomatis', 'leverage': 'Leverage', 'margin_isolated': 'Margin isolated', 'daily_summary': 'Ringkasan',
              'summary_hours_kst': 'Jam ringkasan', 'exclude': 'Koin dikecualikan'}
@@ -1267,7 +1270,7 @@ class Bot:
                  f"P12B   {'BUY BIGB +1,8% Top-8 RS24 Market · SL 2,0 ATR · Pure 1:2 · maks ' + str(self.cfg['max_xb_positions']) if on('xb') else 'mati'}",
                  f"L8     {'BUY altcoin tertinggal saat BTC +1%/2j & smart money bullish (M5) · SL 2,0 ATR (1,5..6%) · Pure 1:2 · maks ' + str(self.cfg['max_l8_positions']) if on('l8') else 'mati'}",
                  f"Exit   100% Market + murni SL/TP 1:2 di Binance (NO partial · NO BE · ZERO auto-close)",
-                 f"Risiko {self.risk_text()} per trade · maks {int(float(self.cfg.get('gross_r_max') or 0))} posisi bersamaan",
+                 f"Risiko {self.risk_text()} per trade · maks {int(float(self.cfg.get('gross_r_max') or 0))} posisi P12S+P12B bersamaan",
                  f"Rem    {str(mx) + ' SL beruntun' if mx > 0 else 'beruntun mati'} · saldo {'$' + usd(stop) if stop > 0 else 'mati'}"]
         legacy = [k for k, v in self.st['positions'].items() if strat_of(v) not in PARTS]
         if legacy: lines.append(f"Posisi lama  {', '.join(coin(x) for x in legacy)} (selesai sendiri di SL/TP)")
