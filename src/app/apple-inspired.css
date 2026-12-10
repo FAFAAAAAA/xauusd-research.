@@ -1381,7 +1381,10 @@ input.bx-slider { background: linear-gradient(90deg, var(--up) 0%, var(--up) 25%
 .rd-g-text { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--ink-2); }
 .rd-g-row.rd-g-row-wide { grid-template-columns: minmax(0, 1fr); }
 /* Radar status (10 Dec 2026): L8 trigger + confirmation filters above the coin list. Flat sunk blocks, no shadow; amber only for "ditahan" */
-.rd-stat { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.rd-live-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.rd-live-head h3 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -.015em; color: var(--ink); }
+.rd-live-head span { font-size: 12px; color: var(--mute); }
+.rd-stat { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; }
 .rd-stat-block { display: flex; flex-direction: column; gap: 8px; padding: 11px 13px; border-radius: var(--r-m); background: var(--sunk); min-width: 0; }
 .rd-stat-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .rd-stat-head strong { font-size: 13.5px; font-weight: 650; color: var(--ink); }

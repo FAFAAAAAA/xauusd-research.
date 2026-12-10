@@ -92,17 +92,19 @@ function Meter({ fill, label }: { fill: number; label: string }) {
   return <span className={`rd-line ${tone}`} role="img" aria-label={label}><i style={{ transform: `scaleX(${Math.max(0.04, f)})` }} /></span>;
 }
 /** the L8 trigger and the confirmation filters, live: explains why the radar is quiet or why a coin is held */
-function RadarStatus({ v }: { v: RadarView }) {
+function RadarStatus({ v, checkedAt }: { v: RadarView; checkedAt?: string }) {
   const l8 = v.l8, cf = v.confirm;
   if (!l8 && !cf) return null;
   const topOk = cf?.top == null || cf.top >= 1.15;
   const retOk = cf?.retail == null || cf.retailMean == null || cf.retail <= cf.retailMean;
-  return <div className="rd-stat">
+  return <section className="si-card rd-live" aria-label="Status live">
+    <div className="rd-live-head"><h3>Status live</h3><span>diperbarui tiap menit{checkedAt ? ` · radar ${checkedAt}` : ''}</span></div>
+    <div className="rd-stat">
     {l8 ? <div className="rd-stat-block">
       <div className="rd-stat-head"><strong>Pemicu L8</strong><span className={l8.on ? (l8.ready ? 'rd-stat-tag go' : 'rd-stat-tag') : 'rd-stat-tag'}>{!l8.on ? 'Mati di Kontrol bot' : l8.ready ? 'Siap' : 'Belum siap'}</span></div>
       {l8.on ? <ul className="rd-stat-list">
         <li><span className="k">BTC naik 2 jam</span><Meter fill={(l8.br2 ?? 0) / 0.01} label={`BTC 2 jam ${l8.br2 == null ? 'tidak terbaca' : pct(l8.br2)} dari syarat +1,00%`} /><strong>{l8.br2 == null ? '—' : pct(l8.br2)}<span className="mute"> / +1,00%</span></strong></li>
-        <li><span className="k">BTC di atas EMA20 M15</span><Meter fill={l8.above ? 1 : 0} label={l8.above ? 'BTC di atas EMA20 M15' : 'BTC di bawah EMA20 M15'} /><strong>{l8.above == null ? '—' : l8.above ? 'Ya' : 'Tidak'}</strong></li>
+        <li><span className="k">BTC &gt; EMA20 M15</span><Meter fill={l8.above ? 1 : 0} label={l8.above ? 'BTC di atas EMA20 M15' : 'BTC di bawah EMA20 M15'} /><strong>{l8.above == null ? '—' : l8.above ? 'Ya' : 'Tidak'}</strong></li>
         <li><span className="k">Smart money BTC</span><Meter fill={(l8.div ?? 0) / 0.55} label={`Smart money ${l8.div == null ? 'tidak terbaca' : dec(l8.div)} dari syarat 0,55`} /><strong>{l8.div == null ? '—' : dec(l8.div)}<span className="mute"> / 0,55</span></strong></li>
       </ul> : null}
     </div> : null}
@@ -113,7 +115,8 @@ function RadarStatus({ v }: { v: RadarView }) {
         <li><span className="k">P12B · L/S ritel BTC</span><span className={`rd-stat-st${cf.on && !retOk ? ' hold' : ''}`}>{!cf.on ? 'tidak dipakai' : retOk ? 'BUY boleh' : 'BUY ditahan'}</span><strong>{cf.retail == null ? '—' : dec(cf.retail)}<span className="mute"> / rata-rata {cf.retailMean == null ? '—' : dec(cf.retailMean)}</span></strong></li>
       </ul>
     </div> : null}
-  </div>;
+    </div>
+  </section>;
 }
 
 export default function Radar({ tz }: { tz: string }) {
@@ -141,7 +144,6 @@ export default function Radar({ tz }: { tz: string }) {
         </button>
       </span>
     </SecHead>
-    {v ? <RadarStatus v={v} /> : null}
     {!v ? (err ? <p className="small mute">Gagal memuat radar.</p> : <div style={{ padding: 12 }}><Spinner /></div>)
       : !v.items.length ? <p className="small mute" style={{ margin: 0 }}>{v.building && !v.builtAt ? 'Memindai koin…' : 'Belum ada koin yang dekat sinyal. Bot tetap memantau tiap jam (L8 tiap 5 menit).'}</p>
       : <div className="hcards">
@@ -164,6 +166,6 @@ export default function Radar({ tz }: { tz: string }) {
       </div>}
     {/* the sheet lives outside the card (portal): a chart inside the card switched the card's :has() styles on and off -> a laggy flash on close */}
     {open ? createPortal(<Sheet title={`${coin(open.sym)} · ${NAME[open.strat]} ${open.side === 'BUY' ? 'Buy' : 'Sell'}`} onClose={() => setOpen(null)}><div className="dt-sheet"><RadarChart it={open} tz={tz} /></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
-    {guideOpen ? createPortal(<Sheet title="Cara baca radar" onClose={() => setGuideOpen(false)}><div className="dt-sheet"><RadarGuide /></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
+    {guideOpen ? createPortal(<Sheet title="Info radar" onClose={() => setGuideOpen(false)}><div className="dt-sheet"><div className="stack rd-guide">{v ? <RadarStatus v={v} checkedAt={checkedAt} /> : null}<RadarGuide /></div></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
   </section>;
 }
