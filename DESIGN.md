@@ -14,6 +14,7 @@ Dial: ENERGY 1 / RHYTHM 2 / MOTION 2
 ## Warna
 - **Monokrom** (pilihan pemilik). Aksen utama hampir hitam di tema terang, hampir putih di tema gelap. Token-nya tetap bernama `--gold` agar komponen tidak perlu diubah.
 - Hijau (`--up`) dan merah (`--down`) **hanya** untuk BUY/SELL dan profit/rugi. Amber (`--warn`) **hanya** untuk peringatan.
+- Pengecualian (pilihan pemilik, 10 Des 2026): kartu koin di Radar yang konfirmasinya lolos diberi latar hijau tipis (`--up-tint`), tanpa tulisan.
 - Tidak memakai gradien atau glow dekoratif (`--glow-*` sengaja `transparent`).
 - Semua teks minimal 4,5:1 terhadap `bg`, `surface`, dan `sunk`, di kedua tema.
 

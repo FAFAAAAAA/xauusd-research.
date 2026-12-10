@@ -4,7 +4,7 @@
  * first slow call came back) and both always show the same list. */
 import { useEffect, useState } from 'react';
 
-export interface RadarItemView { sym: string; strat: 'xs' | 'xb' | 'l8'; side: 'BUY' | 'SELL'; level: number; trigger: number; sl: number; tp: number; atr: number; note: string; stage?: 'near' | 'wait_green' | 'rtx' | 'l8_gate' | 'l8_ready'; at?: number; price: number | null; dist: number | null; status: string; held?: string }
+export interface RadarItemView { sym: string; strat: 'xs' | 'xb' | 'l8'; side: 'BUY' | 'SELL'; level: number; trigger: number; sl: number; tp: number; atr: number; note: string; stage?: 'near' | 'wait_green' | 'rtx' | 'l8_gate' | 'l8_ready'; at?: number; price: number | null; dist: number | null; status: string; held?: string; conf?: boolean }
 /** live confirmation filters (bot confirm_live) and the L8 trigger */
 export interface RadarConfirmView { on: boolean; top: number | null; retail: number | null; retailMean: number | null }
 export interface RadarL8View { on: boolean; br2: number | null; above: boolean | null; div: number | null; ready: boolean }

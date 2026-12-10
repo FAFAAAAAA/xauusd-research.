@@ -1337,6 +1337,9 @@ input.bx-slider { background: linear-gradient(90deg, var(--up) 0%, var(--up) 25%
 .rd-eye { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--sunk); color: var(--ink); }
 .rd-name-row { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .rd-held-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--down); flex: none; }
+/* owner's choice (10 Dec 2026): a radar coin whose confirmation passed is shown green, no text; held coins keep the red dot */
+.hcard.opencard.rd-ok { background: var(--up-tint); border-color: color-mix(in srgb, var(--up) 55%, transparent); }
+.hcard.opencard.rd-ok:hover { background: color-mix(in srgb, var(--up) 16%, var(--surface)); }
 .rd-line { display: block; width: 46px; height: 6px; border-radius: 9px; background: color-mix(in srgb, var(--ink) 13%, transparent); overflow: hidden; }
 .rd-line i { display: block; width: 100%; height: 100%; border-radius: 9px; transform-origin: left; }
 .rd-line.far i { background: var(--down); }

@@ -49,7 +49,7 @@ export interface RadarBase {
   stage?: RadarStage;
   at?: number;
 }
-export interface RadarItem extends RadarBase { price: number | null; dist: number | null; status: string; held?: string }
+export interface RadarItem extends RadarBase { price: number | null; dist: number | null; status: string; held?: string; conf?: boolean }
 /** live state of the confirmations and the L8 trigger (shown above the coin list) */
 export interface RadarConfirm { on: boolean; top: number | null; retail: number | null; retailMean: number | null }
 export interface RadarL8 { on: boolean; br2: number | null; above: boolean | null; div: number | null; ready: boolean }
@@ -412,7 +412,10 @@ export async function radarView(data: RadarData, now: number) {
     else if (b.strat === 'xs' && topHeld) held = `Ditahan: L/S top trader BTC ${(cf.top as number).toFixed(2).replace('.', ',')} di bawah 1,15`;
     else if (b.strat === 'xb' && retailHeld) held = 'Ditahan: ritel BTC ramai long (di atas rata-rata 30 hari)';
     if (held) status = held;
-    out.push({ ...b, price, dist, status, held });
+    // confirmation passed (card shown green): P12S top-trader filter, P12B retail filter, L8 smart-money trigger; only with the switch on
+    const conf = !held && (b.strat === 'l8' ? b.stage === 'l8_ready'
+      : cfOn && (b.strat === 'xs' ? cf.top != null && cf.top >= TOP_MIN : cf.retail != null && cf.retailMean != null && cf.retail <= cf.retailMean));
+    out.push({ ...b, price, dist, status, held, conf });
   }
   out.sort((a, b) => Math.abs(a.dist ?? 5) - Math.abs(b.dist ?? 5));
   const confirm: RadarConfirm = { on: cfOn, ...cf };
