@@ -26,7 +26,7 @@ export interface JournalTrade {
   closedAt: number | null; exit: number | null; result: JournalResult; pnl: number | null; note: string;
 }
 
-const STRATS = ['v1', 'v2', 'v3', 'nas', 'ibs', 'n2', 'n1', 'btc', 'alt', 'snr', 'mb', 'lst', 'z7', 'bz', 'v2s', 'v2b', 'a2', 'iv', 'sq', 'bh', 'xs', 'xb', 'lain'];
+const STRATS = ['v1', 'v2', 'v3', 'nas', 'ibs', 'n2', 'n1', 'btc', 'alt', 'snr', 'mb', 'lst', 'z7', 'bz', 'v2s', 'v2b', 'a2', 'iv', 'sq', 'bh', 'xs', 'xb', 'l8', 'lain'];
 /** Validates one journal entry from the browser. Returns an error message or the clean trade. */
 export function cleanTrade(b: Record<string, unknown>, id: string): JournalTrade | string {
   const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : typeof x === 'string' && x.trim() !== '' && Number.isFinite(Number(x)) ? Number(x) : NaN);
@@ -35,7 +35,7 @@ export function cleanTrade(b: Record<string, unknown>, id: string): JournalTrade
   const entry = num(b.entry), sl = num(b.sl), tp = num(b.tp), lot = num(b.lot);
   if (!(entry > 0) || !(sl > 0) || !(tp > 0)) return 'Entry, SL dan TP wajib diisi';
   if (side === 'BUY' ? !(sl < entry && tp > entry) : !(sl > entry && tp < entry)) return 'SL/TP tidak cocok dengan arah';
-  const crypto = ['btc', 'alt', 'snr', 'mb', 'lst', 'z7', 'bz', 'v2s', 'v2b', 'a2', 'iv', 'sq', 'bh', 'xs', 'xb'].includes(String(b.strategy));   // crypto: quantity in coins (can be large)
+  const crypto = ['btc', 'alt', 'snr', 'mb', 'lst', 'z7', 'bz', 'v2s', 'v2b', 'a2', 'iv', 'sq', 'bh', 'xs', 'xb', 'l8'].includes(String(b.strategy));   // crypto: quantity in coins (can be large)
   if (!(lot > 0 && lot <= (crypto ? 1e12 : 100))) return crypto ? 'Jumlah koin tidak valid' : 'Lot harus 0,01–100';
   const openedAt = num(b.openedAt);
   if (!(openedAt > 0)) return 'Waktu buka tidak valid';
@@ -89,6 +89,7 @@ export function liveSignalFrom(extra: Record<string, unknown> | null | undefined
 // 20-trade rolling / bootstrap 5th pct & median R)
 export const DRIFT_LIMIT: Record<string, { limit: number; median: number }> = {
   xs: { limit: -9.5, median: 4.0 }, xb: { limit: -10.0, median: 2.8 },
+  l8: { limit: -9.6, median: 7.7 },   // L8 (10 Dec 2026): Lab B 5m-32 2023 – Oct 2026, div >= 0.55, SL_MED
 };
 export interface DriftRow { strategy: string; n: number; sumR: number | null; limit: number; median: number; status: 'ok' | 'waspada' | 'alarm' | 'kurang' }
 export function driftReport(trades: readonly JournalTrade[]): DriftRow[] {
@@ -100,7 +101,7 @@ export function driftReport(trades: readonly JournalTrade[]): DriftRow[] {
     return { strategy: k, n: rs.length, sumR, limit: d.limit, median: d.median, status };
   });
 }
-const DRIFT_NAME: Record<string, string> = { xs: 'P12S', xb: 'P12B', iv: 'IFVG', sq: 'SQZ', bh: 'BIGB', a2: 'ALTS' };
+const DRIFT_NAME: Record<string, string> = { xs: 'P12S', xb: 'P12B', l8: 'L8', iv: 'IFVG', sq: 'SQZ', bh: 'BIGB', a2: 'ALTS' };
 export function driftText(rows: readonly DriftRow[]): string {
   const f = (x: number) => { const v = Math.round(x * 10) / 10; return `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}R`; };
   const icon = { ok: '🟢', waspada: '🟡', alarm: '🔴', kurang: '⚪' } as const;

@@ -25,6 +25,14 @@ P12B (BUY, journal key 'xb'), dicek tiap tutup H1:
 Konfirmasi (confirm_live, 10 Des 2026, bisa dimatikan di website): SELL dilewati bila rasio L/S top trader BTC < 1,15; risiko tidak diubah.
   Backtest 5m-32 2023-26: 19,9 -> 17,6 trade/bln, PF 1,56 -> 1,71, DD 27,2R -> 18,3R, Calmar 2,87 -> 4,53
   (aturan dipilih setelah melihat data: perkirakan live 20-30% lebih lemah). Delta BTC 2j & OI 24j hanya dicatat (confirm_shadow.csv).
+L8 (BUY, journal key 'l8', 10 Des 2026, Lab B scalp_confirm_gemini, diaudit ulang Lab A), dicek tiap tutup candle M5 di 31 altcoin riset:
+  Pemicu   = BTC naik ≥ 1,0% dalam 2 jam (24 candle M5) dan harga BTC di atas EMA20(M15).
+  Konfirm  = smart money BTC lebih bullish dari ritel: ln(L/S posisi top trader) − ln(L/S semua akun) ≥ 0,55 (data 5 menit sebelumnya).
+  Koin     = tertinggal dari BTC (naik 2 jam ≤ BTC − 0,4% dan ≥ −0,5%), candle M5 hijau menembus high 4 jam (48 candle),
+             taker buy ≥ 56% volume candle, volume ≥ 1,5 × rata-rata 24 candle sebelumnya.
+  Exit     = Market BUY, SL = 2,0 × ATR14(H1) (jarak 1,5%..6%) · TP = 2,0 × risiko (Pure 1:2), tanpa auto-close.
+  Backtest 32 koin 2023-26: 11,4 trade/bln · PF 1,58 (2023-24 1,60 / 2025-26 1,56) · Harsh 1,38 · DD 21R. Filter tren H4/D1 diuji: tidak membantu.
+  Bersama PAIR A (5m-32): 27,3 trade/bln · PF 1,66 · Calmar 4,82. Banyak aturan dicoba (DSR rendah): perkirakan live lebih lemah.
 Semua: risiko per trade sama (risk_percent / risk_usdt dari website, default 0,50% saldo = $2 di $400), maks 6 posisi per sisi
 (maks gross_r_max = 12 bersamaan), maks 1 posisi per koin (One-Way Mode), 100% murni SL/TP tanpa auto-close.
 Backtest PAIR A FINAL Jan 2021 – Okt 2026 (biaya + slippage + funding nyata, 6×0,5R per sisi, 0 mismatch, 0 look-ahead):
@@ -65,7 +73,7 @@ STOP_FILE = os.path.join(HERE, 'stop.flag')
 RESET_FILE = os.path.join(HERE, 'reset.flag')
 BAT_FILE = os.path.join(HERE, 'start_bot.bat')
 TASK = 'SNR Bot'
-BOT_VERSION = '2026.12.10.4'
+BOT_VERSION = '2026.12.10.5'
 LOCK_PORT = 47219
 
 DEFAULT_CONFIG = {
@@ -82,9 +90,12 @@ DEFAULT_CONFIG = {
     "xb_enabled": True,              # P12B: BUY Top-8 RS24 Market saat BTC +1,8%/2j · SL 2,0 ATR(H1) · Pure TP 1:2
     "max_xb_positions": 6,           # maks posisi P12B (default 6, bisa diatur 0..6 di website)
     "xb_risk_mult": 1.0,             # risiko P12B = 1,0 x risiko per trade
+    "l8_enabled": True,              # L8: BUY altcoin tertinggal saat BTC +1%/2j & smart money BTC bullish (M5) · SL 2,0 ATR(H1) 1,5..6% · Pure TP 1:2
+    "max_l8_positions": 6,           # maks posisi L8 (default 6, bisa diatur 0..6 di website)
+    "l8_risk_mult": 1.0,             # risiko L8 = 1,0 x risiko per trade
     "auto_update": True,             # update otomatis (cek tiap jam): hanya file bertanda tangan digital pemilik, versi lebih baru; gagal -> kembali ke versi lama
     "confirm_live": True,            # konfirmasi (10 Des 2026): SELL dilewati bila top trader L/S BTC < 1,15; risiko tetap sama (bisa dimatikan di website)
-    "gross_r_max": 12.0,             # maks posisi P12S + P12B terbuka bersamaan (default 12, bisa diatur 1..12 di website)
+    "gross_r_max": 12.0,             # maks posisi P12S + P12B + L8 terbuka bersamaan (default 12, bisa diatur 1..12 di website)
     "stop_balance_usdt": 0,          # rem: tidak buka posisi baru bila saldo Futures di bawah angka ini (0 = mati)
     "max_loss_streak": 25,           # rem kalah beruntun (backtest PAIR A: maks 22 di M30, 15 di 5m); lanjut: python snr_bot.py --reset
     "leverage": 5,                   # leverage tetap per koin (dipakai hanya bila leverage_auto = false)
@@ -106,6 +117,13 @@ X1S_RT_CNT_MAX, X1S_RT_EXP = 6, 8
 X1B_TRIG, X1B_CD_H, X1B_TOPK = 0.018, 4, 8
 X1B_SLK, X1B_RR, X1B_SL_MIN, X1B_SL_MAX = 2.0, 2.0, 0.004, 0.12
 X1B_H1_LIMIT, X1B_COIN_H1 = 300, 100
+# L8 (BUY: BTC-led alt catch-up on M5 + BTC smart-money vs retail divergence, SL 2.0*ATR H1 clip 1.5%..6%, Pure TP 1:2)
+L8_COINS = ('1000PEPEUSDT', '1000SHIBUSDT', 'AAVEUSDT', 'ADAUSDT', 'APTUSDT', 'ARBUSDT', 'ATOMUSDT', 'AVAXUSDT', 'BCHUSDT', 'BNBUSDT', 'CRVUSDT',
+            'DOGEUSDT', 'DOTUSDT', 'ETCUSDT', 'ETHUSDT', 'FILUSDT', 'HBARUSDT', 'INJUSDT', 'LDOUSDT', 'LINKUSDT', 'LTCUSDT', 'NEARUSDT', 'OPUSDT',
+            'SOLUSDT', 'SUIUSDT', 'TIAUSDT', 'TRXUSDT', 'UNIUSDT', 'WLDUSDT', 'XLMUSDT', 'XRPUSDT')   # the 31 altcoins of the research
+L8_BTC_R2, L8_LAG, L8_FLOOR, L8_TBR, L8_VOLX, L8_DIV = 0.010, 0.004, -0.005, 0.56, 1.5, 0.55
+L8_SLK, L8_SL_MIN, L8_SL_MAX, L8_RR = 2.0, 0.015, 0.06, 2.0
+M5 = 300
 # Legacy constants kept for older open positions
 A2_HOURS, IV_HOURS, SQ_HOURS, BH_HOURS = 504, 240, 96, 12
 NOT_COINS = ('USDCUSDT', 'BTCDOMUSDT', 'FDUSDUSDT', 'USDPUSDT', 'TUSDUSDT', 'DEFIUSDT')
@@ -122,9 +140,9 @@ SIGN_N = int('C518208B959FD4677B0991B3A151348389871E728F659C39CBAB6E0DE1855905E4
 PUB = 'https://fapi.binance.com'   # market data for the confirmations always comes from the real market (also on testnet)
 
 # names of every part ever used (older positions still close under their own name in the journal)
-STRAT_NAME = {'xs': 'P12S', 'xb': 'P12B', 'iv': 'IFVG', 'sq': 'SQZ', 'bh': 'BIGB', 'a2': 'ALTS', 'snr': 'ALT', 'btc': 'BIG', 'mb': 'MACD', 'lst': 'LISTING', 'z7': 'Z7', 'bz': 'BZ', 'v2s': 'V2B SELL', 'v2b': 'V2B BUY'}
+STRAT_NAME = {'xs': 'P12S', 'xb': 'P12B', 'iv': 'IFVG', 'sq': 'SQZ', 'bh': 'BIGB', 'a2': 'ALTS', 'snr': 'ALT', 'btc': 'BIG', 'mb': 'MACD', 'lst': 'LISTING', 'z7': 'Z7', 'bz': 'BZ', 'v2s': 'V2B SELL', 'v2b': 'V2B BUY', 'l8': 'L8'}
 EXPIRE_HOURS = {'iv': IV_HOURS, 'sq': SQ_HOURS, 'bh': BH_HOURS, 'a2': A2_HOURS}   # P12S & P12B: ZERO auto-close (not in EXPIRE_HOURS)
-PARTS = ('xs', 'xb')
+PARTS = ('xs', 'xb', 'l8')
 
 log = logging.getLogger('snr')
 
@@ -282,6 +300,50 @@ def x1b_btc_trigger(h1, d1):
     if not (d1c[-1] > ema_last(d1c, 50) and c[-1] > ema_last(c, 200)): return None
     r24 = c[-1] / c[-25] - 1 if len(c) >= 26 else 0.0
     return r2, r24
+
+
+def k5_rows(api, sym, limit, now_s):
+    """closed 5m candles, oldest first: [open_s, open, high, low, close, base volume, taker buy base volume]"""
+    rows = api.get('/fapi/v1/klines', {'symbol': sym, 'interval': '5m', 'limit': limit})
+    return [[int(r[0]) // 1000, float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5]), float(r[9])] for r in rows if int(r[6]) // 1000 < now_s]
+
+
+def l8_btc_gate(b5, m15):
+    """L8 BTC trigger on the last closed 5m candle: 2h return (24 candles) >= 1.0% and close > EMA20 of the closed M15 closes.
+    b5 = BTC closed 5m candles (k5_rows), m15 = BTC closed 15m candles (closed_klines). Returns the 2h return or None."""
+    if len(b5) < 25 or len(m15) < 100 or b5[-25][0] != b5[-1][0] - 24 * M5: return None
+    c = b5[-1][4]; r2 = c / b5[-25][4] - 1
+    if r2 < L8_BTC_R2: return None
+    return r2 if c > ema_last([r[4] for r in m15], 20) else None
+
+
+def l8_coin_signal(k, br2):
+    """L8 coin rule on the last closed 5m candle (k = k5_rows, needs 49 contiguous candles): lagging BTC (2h return <= BTC - 0.4%
+    and >= -0.5%), green candle closing above the prior 48-candle high, taker buy >= 56% of its volume, volume >= 1.5 x the prior
+    24-candle average. Returns the taker-buy share or None."""
+    if len(k) < 49 or k[-49][0] != k[-1][0] - 48 * M5: return None
+    _, o, _, _, c, v, tb = k[-1]
+    c24 = k[-25][4]
+    if not (c24 > 0 and L8_FLOOR <= c / c24 - 1 <= br2 - L8_LAG and c > o): return None
+    tbr = tb / v if v > 0 else 0.5
+    if tbr < L8_TBR or v < L8_VOLX * sum(r[5] for r in k[-25:-1]) / 24: return None
+    return tbr if c > max(r[2] for r in k[-49:-1]) else None
+
+
+def btc_div(at_ms):
+    """BTC smart-money vs retail: ln(top-trader POSITION L/S) - ln(ALL-ACCOUNT L/S) from the 5m rows stamped <= at_ms - 5 min
+    (= Binance metrics sum_toptrader_long_short_ratio / count_long_short_ratio, same lag as the research). None if unreadable."""
+    def last(path):
+        end = at_ms - 300_000
+        rows = requests.get(PUB + path, params={'symbol': 'BTCUSDT', 'period': '5m', 'limit': 3, 'endTime': end}, timeout=8).json()
+        rows = [x for x in rows if int(x['timestamp']) <= end]
+        if not rows or end - int(rows[-1]['timestamp']) > 3_600_000: return None
+        return float(rows[-1]['longShortRatio'])
+    try:
+        top, acc = last('/futures/data/topLongShortPositionRatio'), last('/futures/data/globalLongShortAccountRatio')
+    except (requests.RequestException, ValueError, KeyError, TypeError) as e:
+        log.warning('Div BTC tidak terbaca: %s', e); return None
+    return math.log(top) - math.log(acc) if top and acc and top > 0 and acc > 0 else None
 
 
 def strat_of(p):
@@ -750,6 +812,40 @@ class Bot:
                 sigs.append((sym, 'BUY', cl - sd, cl, round(rs24 * 100, 2), 'xb', {'rr': X1B_RR}))
         return sigs
 
+    def scan_l8(self, now_s, t5):
+        """L8 BUY at every closed 5m candle (t5 = its close time): BTC +1.0%/2h above EMA20(M15) -> BTC smart-money div >= 0.55 ->
+        lagging research altcoins breaking their 4h high with aggressive buying. Market BUY, SL 2.0*ATR14(H1) clip 1.5%..6%, Pure TP 2.0R."""
+        if not self.cfg.get('l8_enabled') or int(self.cfg.get('max_l8_positions') or 0) <= 0: return []
+        try:
+            b5 = k5_rows(self.api, 'BTCUSDT', 30, now_s)
+            if not b5 or b5[-1][0] + M5 != t5: return []
+            br2 = l8_btc_gate(b5, closed_klines(self.api, 'BTCUSDT', '15m', 200, now_s))
+        except Exception as e:
+            log.warning('L8 BTC: %s', e); return []
+        if br2 is None: return []
+        div = btc_div(t5 * 1000)
+        if div is None or div < L8_DIV:
+            log.info('L8: BTC +%.2f%% dalam 2 jam, tapi div smart money %s < %.2f: tidak ada entry', br2 * 100, '–' if div is None else f'{div:.2f}', L8_DIV); return []
+        log.info('L8: BTC +%.2f%% dalam 2 jam · div smart money %.2f: cek %d altcoin', br2 * 100, div, len(L8_COINS))
+        coins = set(getattr(self, 'all_coins', []))
+        sigs = []
+        for sym in L8_COINS:
+            if sym not in coins or sym in self.st['positions']: continue
+            try:
+                k = k5_rows(self.api, sym, 60, now_s)
+                if not k or k[-1][0] + M5 != t5: continue
+                tbr = l8_coin_signal(k, br2)
+                if tbr is None: continue
+                cl = k[-1][4]
+                atr = wilder(closed_klines(self.api, sym, '1h', 200, now_s), 14)[-1]
+                sl_pct = min(L8_SL_MAX, max(L8_SL_MIN, L8_SLK * atr / cl))
+                sigs.append((sym, 'BUY', cl * (1 - sl_pct), cl, div, 'l8', {'rr': L8_RR, 'br2': br2}))
+                log.info('L8 sinyal %s: harga %s, taker buy %.0f%%, SL %.2f%%', sym, cl, tbr * 100, sl_pct * 100)
+            except Exception as e:
+                log.warning('L8 %s: %s', sym, e)
+            time.sleep(0.03)
+        return sigs
+
     def open_signals(self, sigs, hb=None):
         """open the signals of one check within the per-part caps, the total cap and the brakes"""
         sigs = [x for p in PARTS for x in sigs if x[5] == p]       # priority: P12S -> P12B
@@ -784,6 +880,7 @@ class Bot:
             cf = confirm_snapshot(sym, side, at_ms)
             cw = confirm_weight(side, cf) if self.cfg.get('confirm_live', True) else 1.0
             cf['w'] = cw
+            if strat == 'l8': cf['text'] = cf['text'].replace('Konf:', f'Konf: Div BTC {level:.2f}✓', 1)
             log.info('%s %s %s %s -> %s', nm, side, sym, cf['text'], 'DILEWATI (top trader BTC < 1,15)' if cw == 0 else 'lolos')
             if cw == 0:
                 shadow_write(at_ms, sym, side, strat, 'lewat_konfirmasi', cf); continue
@@ -795,7 +892,7 @@ class Bot:
             if not self.cfg['dry_run'] and gross_max > 0 and gross + w > gross_max + 1e-9:
                 shadow_write(at_ms, sym, side, strat, 'lewat_maks', cf)
                 log.info('Sinyal %s %s %s dilewati: sudah %.0f posisi terbuka (maks %.0f)', nm, side, sym, gross, gross_max); continue
-            why = f'H1 retest jebol low {level}' if strat == 'xs' else f'BTC +1,8% · Top-8 RS24 ({level:+.1f}%)'
+            why = f'H1 retest jebol low {level}' if strat == 'xs' else f'BTC +1,8% · Top-8 RS24 ({level:+.1f}%)' if strat == 'xb' else f"BTC +{meta.get('br2', 0) * 100:.2f}%/2j · div {level:.2f}"
             log.info('Sinyal %s %s %s: harga %s, %s', nm, side, sym, close, why)
             try:
                 ok = self.open_pos(sym, side, sl, close, strat, w, rr=meta.get('rr', RR), confirm=cf)
@@ -1025,6 +1122,7 @@ class Bot:
     REMOTE = {'risk_mode': ('mode',), 'risk_percent': ('num', 0.1, 5, 2), 'risk_usdt': ('num', 0.5, 500, 2),
               'xs_enabled': ('bool',), 'max_xs_positions': ('num', 0, 6, 0),
               'xb_enabled': ('bool',), 'max_xb_positions': ('num', 0, 6, 0),
+              'l8_enabled': ('bool',), 'max_l8_positions': ('num', 0, 6, 0),
               'gross_r_max': ('num', 1, 12, 0), 'confirm_live': ('bool',), 'auto_update': ('bool',),
               'stop_balance_usdt': ('num', 0, 100000, 0), 'max_loss_streak': ('num', 0, 30, 0),
               'leverage_auto': ('bool',), 'leverage': ('num', 1, 20, 0), 'margin_isolated': ('bool',), 'daily_summary': ('bool',),
@@ -1032,6 +1130,7 @@ class Bot:
     LABEL = {'risk_mode': 'Cara risiko', 'risk_percent': 'Risiko', 'risk_usdt': 'Risiko USD',
              'xs_enabled': 'P12S', 'max_xs_positions': 'Maks P12S',
              'xb_enabled': 'P12B', 'max_xb_positions': 'Maks P12B',
+             'l8_enabled': 'L8', 'max_l8_positions': 'Maks L8',
              'gross_r_max': 'Maks bersamaan', 'confirm_live': 'Konfirmasi', 'auto_update': 'Update otomatis',
              'stop_balance_usdt': 'Rem saldo', 'max_loss_streak': 'Rem kalah beruntun',
              'leverage_auto': 'Leverage otomatis', 'leverage': 'Leverage', 'margin_isolated': 'Margin isolated', 'daily_summary': 'Ringkasan',
@@ -1140,6 +1239,7 @@ class Bot:
         lines = [f"🟢 Bot PAIR A (Pure 1:2) aktif · {'TESTNET' if self.cfg['testnet'] else 'akun asli'}" + (' · DRY RUN' if self.cfg['dry_run'] else ''),
                  f"P12S   {'SELL ALTV2 H1-Retest · SL 1,2 ATR (≤8%) · Pure 1:2 · maks ' + str(self.cfg['max_xs_positions']) if on('xs') else 'mati'}",
                  f"P12B   {'BUY BIGB +1,8% Top-8 RS24 Market · SL 2,0 ATR · Pure 1:2 · maks ' + str(self.cfg['max_xb_positions']) if on('xb') else 'mati'}",
+                 f"L8     {'BUY altcoin tertinggal saat BTC +1%/2j & smart money bullish (M5) · SL 2,0 ATR (1,5..6%) · Pure 1:2 · maks ' + str(self.cfg['max_l8_positions']) if on('l8') else 'mati'}",
                  f"Exit   100% Market + murni SL/TP 1:2 di Binance (NO partial · NO BE · ZERO auto-close)",
                  f"Risiko {self.risk_text()} per trade · maks {int(float(self.cfg.get('gross_r_max') or 0))} posisi bersamaan",
                  f"Rem    {str(mx) + ' SL beruntun' if mx > 0 else 'beruntun mati'} · saldo {'$' + usd(stop) if stop > 0 else 'mati'}"]
@@ -1187,6 +1287,11 @@ class Bot:
             now_s = int(time.time() + self.api.offset / 1000)
             sigs = []
             hb = now_s // H1 * H1
+            t5 = now_s // M5 * M5
+            if t5 > self.st.get('last_l8', 0) and 20 <= now_s - t5 < 240:   # 20 s after every M5 close (before the slower H1 scans): L8
+                self.st['last_l8'] = t5
+                s_l8 = self.scan_l8(now_s, t5)
+                if s_l8: self.open_signals(s_l8, t5)
             if hb > self.st.get('last_x1', 0) and now_s - hb >= 20:            # 20 s after every H1 close: P12S (H4 rolling + H1 RTx) & P12B (BIGB 1.8% RS8)
                 self.st['last_x1'] = hb; save_state(self.st)
                 log.info('H1 %s UTC tutup: cek P12S & P12B', datetime.fromtimestamp(hb, timezone.utc).strftime('%Y-%m-%d %H:%M'))
@@ -1211,7 +1316,7 @@ class Bot:
                 try: self.api.sync_time(); self.load_symbols()
                 except RuntimeError as e: log.warning('%s', e)
                 last_sync = time.time()
-            time.sleep(30)
+            time.sleep(max(1, min(30, (int(time.time()) // M5 + 1) * M5 + 20 - time.time())))   # wake 20 s after each M5 close for L8
 
 
 def schtasks(*args):

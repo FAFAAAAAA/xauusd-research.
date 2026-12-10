@@ -12,7 +12,7 @@ const ADAPTER: Record<string, Market> = { metode_crypto_donchian: 'crypto', meto
 /** strategy label of a backtest session ("metode <version>") → market */
 const VERSION: Record<string, Market> = { 'metode crypto-donchian-v1': 'crypto', 'metode alt-volbreak-v1': 'crypto', 'metode alt-breakdown-v1': 'crypto', 'metode snr-sell-v1': 'crypto', 'metode bz-v1': 'crypto', 'metode ifvg-v1': 'crypto', 'metode sqz-v1': 'crypto', 'metode alts-v1': 'crypto', 'metode bigb-v1': 'crypto' };
 /** journal / risk-calculator keys per market (in display order) */
-export const JOURNAL_KEYS: Record<Market, string[]> = { forex: ['v2', 'v1', 'nas', 'ibs', 'n2', 'n1'], crypto: ['xs', 'xb', 'iv', 'sq', 'bh', 'a2', 'v2s', 'v2b', 'snr', 'btc', 'mb', 'lst', 'z7', 'bz'] };
+export const JOURNAL_KEYS: Record<Market, string[]> = { forex: ['v2', 'v1', 'nas', 'ibs', 'n2', 'n1'], crypto: ['xs', 'xb', 'l8', 'iv', 'sq', 'bh', 'a2', 'v2s', 'v2b', 'snr', 'btc', 'mb', 'lst', 'z7', 'bz'] };
 /** strategies the bot no longer runs (owner, 29 Nov 2026: the Trade page shows only what is in use; old trades stay in the journal) */
 // + EA v1.08 Nasdaq methods: the owner stays on EA v1.07 for now (29 Nov 2026), so their cards show only once they have trades
 // 8 Dec 2026: the Binance bot runs PAIR A FINAL (P12S + P12B, Pure 1:2 TP/SL, NO partial, NO BE, zero auto-close); older crypto parts are retired
@@ -28,7 +28,7 @@ export const marketOfAdapter = (k: string): Market => ADAPTER[k] ?? 'forex';
 export const marketOfStrategy = (s: string): Market => VERSION[s] ?? 'forex';
 export const marketOfSymbol = (s: string): Market => (instrumentSpec(String(s))?.group === 'Kripto' ? 'crypto' : 'forex');
 /** journal key → market; 'lain' (other) shows in both */
-export const marketOfJournal = (k: string): Market | 'both' => (k === 'xs' || k === 'xb' || k === 'iv' || k === 'sq' || k === 'a2' || k === 'bh' || k === 'btc' || k === 'alt' || k === 'snr' || k === 'mb' || k === 'lst' || k === 'z7' || k === 'bz' || k === 'v2s' || k === 'v2b' ? 'crypto' : k === 'lain' ? 'both' : 'forex');
+export const marketOfJournal = (k: string): Market | 'both' => (k === 'xs' || k === 'xb' || k === 'l8' || k === 'iv' || k === 'sq' || k === 'a2' || k === 'bh' || k === 'btc' || k === 'alt' || k === 'snr' || k === 'mb' || k === 'lst' || k === 'z7' || k === 'bz' || k === 'v2s' || k === 'v2b' ? 'crypto' : k === 'lain' ? 'both' : 'forex');
 
 export interface CryptoEra {
   id: string;
@@ -46,8 +46,8 @@ export interface CryptoEra {
 export const CRYPTO_ACTIVE: CryptoEra = {
   id: 'pair-a',
   name: 'PAIR A',
-  subtitle: 'P12S + P12B · Pure 1:2',
-  keys: ['xs', 'xb'],
+  subtitle: 'P12S + P12B + L8 · Pure 1:2',
+  keys: ['xs', 'xb', 'l8'],
   startKey: 'crypto_pair_a',
   fallbackStart: 400.27,
   since: Date.UTC(2026, 11, 8, 0, 0),
