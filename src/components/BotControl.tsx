@@ -197,7 +197,7 @@ export function BotControlCard() {
             <Toggle k="l8_enabled" label="L8 · BUY altcoin tertinggal (M5)" sub="BTC +1%/2j & smart money BTC bullish → altcoin tertinggal tembus high 4j · SL 2,0 ATR (1,5–6%) · Pure 1:2 (bot 2026.12.10.5+)" dflt />
             {v<boolean>('l8_enabled', true) ? <Step k="max_l8_positions" label="Maks posisi L8" by={1} lo={0} hi={6} dflt={6} /> : null}
             <Step k="gross_r_max" label="Maks posisi bersamaan" by={1} lo={1} hi={12} dflt={12} />
-            <Toggle k="confirm_live" label="Konfirmasi top trader · delta · OI" sub="SELL dilewati bila L/S top trader BTC < 1,15 · risiko tetap sama (bot 2026.12.10.2+)" dflt />
+            <Toggle k="confirm_live" label="Konfirmasi top trader · delta · OI" sub="SELL dilewati bila L/S top trader BTC < 1,15 · P12B dilewati bila L/S ritel BTC di atas rata-rata 30 hari (bot 2026.12.10.6+) · risiko tetap sama" dflt />
             <Toggle k="auto_update" label="Update otomatis bot" sub="cek tiap jam · hanya file bertanda tangan pemilik · error → kembali ke versi lama (bot 2026.12.10.4+)" dflt />
             <p className="bc-sub">PAIR A FINAL (Pure 1:2 · 100% Market · NO partial · NO BE · ZERO auto-close). Risiko 0,50% ≈ DD 16% (MC P95 31%); 0,75% ≈ DD 24%.</p>
           </> : null}

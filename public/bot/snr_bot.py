@@ -23,6 +23,9 @@ P12B (BUY, journal key 'xb'), dicek tiap tutup H1:
   Default  = maks 6 posisi (bisa diatur 0..6 di website).
 
 Konfirmasi (confirm_live, 10 Des 2026, bisa dimatikan di website): SELL dilewati bila rasio L/S top trader BTC < 1,15; risiko tidak diubah.
+  P12B (sejak 2026.12.10.6): pemicu BUY dilewati bila rasio L/S SEMUA akun BTC (ritel) di atas rata-rata 30 harinya
+  (= z30d > 0, ritel sedang ramai long). Lab A 10 Des, diuji sebelum melihat hasil: M30-155 PF 1,32 -> 1,46, DD 39 -> 26R;
+  5m-32 PF 1,46 -> 1,71; 74-78% trade tetap; null acak p 0,006 / 0,014.
   Backtest 5m-32 2023-26: 19,9 -> 17,6 trade/bln, PF 1,56 -> 1,71, DD 27,2R -> 18,3R, Calmar 2,87 -> 4,53
   (aturan dipilih setelah melihat data: perkirakan live 20-30% lebih lemah). Delta BTC 2j & OI 24j hanya dicatat (confirm_shadow.csv).
 L8 (BUY, journal key 'l8', 10 Des 2026, Lab B scalp_confirm_gemini, diaudit ulang Lab A), dicek tiap tutup candle M5 di 31 altcoin riset:
@@ -73,7 +76,7 @@ STOP_FILE = os.path.join(HERE, 'stop.flag')
 RESET_FILE = os.path.join(HERE, 'reset.flag')
 BAT_FILE = os.path.join(HERE, 'start_bot.bat')
 TASK = 'SNR Bot'
-BOT_VERSION = '2026.12.10.5'
+BOT_VERSION = '2026.12.10.6'
 LOCK_PORT = 47219
 
 DEFAULT_CONFIG = {
@@ -344,6 +347,24 @@ def btc_div(at_ms):
     except (requests.RequestException, ValueError, KeyError, TypeError) as e:
         log.warning('Div BTC tidak terbaca: %s', e); return None
     return math.log(top) - math.log(acc) if top and acc and top > 0 and acc > 0 else None
+
+
+def btc_retail_crowded(at_ms):
+    """P12B retail filter (B3): True when the BTC ALL-ACCOUNT long/short ratio (latest 5m row stamped <= at_ms - 5 min) is ABOVE
+    its 30-day mean (hourly rows stamped in [at_ms - 30 d, at_ms - 5 min]) = research btc_acct_ls_z30d > 0.
+    Returns (crowded, now, mean); crowded is False when the data cannot be read (never blocks on an error)."""
+    url = PUB + '/futures/data/globalLongShortAccountRatio'
+    end = at_ms - 300_000
+    try:
+        now = [x for x in requests.get(url, params={'symbol': 'BTCUSDT', 'period': '5m', 'limit': 3, 'endTime': end}, timeout=8).json() if int(x['timestamp']) <= end]
+        h = requests.get(url, params={'symbol': 'BTCUSDT', 'period': '1h', 'limit': 500, 'endTime': end}, timeout=8).json()
+        if h: h = requests.get(url, params={'symbol': 'BTCUSDT', 'period': '1h', 'limit': 500, 'endTime': int(h[0]['timestamp']) - 1}, timeout=8).json() + h
+        vals = {int(x['timestamp']): float(x['longShortRatio']) for x in h if at_ms - 30 * 86_400_000 <= int(x['timestamp']) <= end}
+        if not now or end - int(now[-1]['timestamp']) > 3_600_000 or len(vals) < 100: return False, None, None
+        v, mean = float(now[-1]['longShortRatio']), sum(vals.values()) / len(vals)
+        return v > mean, v, mean
+    except (requests.RequestException, ValueError, KeyError, TypeError) as e:
+        log.warning('L/S ritel BTC tidak terbaca: %s', e); return False, None, None
 
 
 def strat_of(p):
@@ -788,6 +809,11 @@ class Bot:
         if trig is None: return []
         r2, btc_r24 = trig
         self.st['xb_btc_cd'] = h1_close_ts; save_state(self.st)
+        if self.cfg.get('confirm_live', True):
+            crowded, v, mean = btc_retail_crowded(h1_close_ts * 1000)
+            if crowded:
+                log.info('P12B pemicu BTC +%.2f%% DILEWATI: L/S ritel BTC %.3f di atas rata-rata 30 hari %.3f (ritel ramai long)', r2 * 100, v, mean); return []
+            if v is not None: log.info('P12B: L/S ritel BTC %.3f <= rata-rata 30 hari %.3f, lanjut', v, mean)
         log.info('P12B pemicu BTC: +%.2f%% dalam 2 jam (BTC 24j %+.2f%%), peringkat Top-%d RS24 seluruh altcoin likuid', r2 * 100, btc_r24 * 100, X1B_TOPK)
         ranked = []
         for sym in self.liquid_coins(now_s):
