@@ -1340,6 +1340,11 @@ input.bx-slider { background: linear-gradient(90deg, var(--up) 0%, var(--up) 25%
 /* owner's choice (10 Dec 2026): a radar coin whose confirmation passed is shown green, no text; held coins keep the red dot */
 .hcard.opencard.rd-ok { background: var(--up-tint); border-color: color-mix(in srgb, var(--up) 55%, transparent); }
 .hcard.opencard.rd-ok:hover { background: color-mix(in srgb, var(--up) 16%, var(--surface)); }
+/* inside the radar list (rows split by hairlines): the green row becomes an inset rounded band, content stays aligned with the other rows */
+.group .hcards .hcard.opencard.rd-ok { background: var(--up-tint); border-radius: 12px; padding: 14px 12px; margin: 3px -10px; width: calc(100% + 20px); }
+.group .hcards .hcard.opencard.rd-ok:first-child { padding-top: 14px; }
+.group .hcards .hcard.opencard.rd-ok:last-child { padding-bottom: 14px; }
+.group .hcard.rd-ok + .hcard, .group .hcard + .hcard.rd-ok { border-top-color: transparent; }
 .rd-line { display: block; width: 46px; height: 6px; border-radius: 9px; background: color-mix(in srgb, var(--ink) 13%, transparent); overflow: hidden; }
 .rd-line i { display: block; width: 100%; height: 100%; border-radius: 9px; transform-origin: left; }
 .rd-line.far i { background: var(--down); }
