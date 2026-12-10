@@ -22,10 +22,9 @@ P12B (BUY, journal key 'xb'), dicek tiap tutup H1:
   Exit     = SL = entry − 2,0 × ATR14(H1) (jarak 0,4%..12%) · TP = 2,0 × risiko (Pure 1:2).
   Default  = maks 6 posisi (bisa diatur 0..6 di website).
 
-Konfirmasi (confirm_live, 10 Des 2026, bisa dimatikan di website): SELL dilewati bila rasio L/S top trader BTC < 1,15;
-  risiko SELL x1,0 (delta BTC 2j <= -8% DAN OI koin 24j <= -6%), x0,75 (salah satu), x0,4 (tidak ada);
-  risiko BUY x1,0 bila delta BTC 2j >= +10%, selain itu x0,4. Backtest 5m-32 2023-26: PF 1,56 -> 1,97, DD 27,2R -> 10,5R, Calmar 2,87 -> 6,43
-  (aturan dipilih setelah melihat data: perkirakan live 20-30% lebih lemah). Semua nilai tercatat di confirm_shadow.csv.
+Konfirmasi (confirm_live, 10 Des 2026, bisa dimatikan di website): SELL dilewati bila rasio L/S top trader BTC < 1,15; risiko tidak diubah.
+  Backtest 5m-32 2023-26: 19,9 -> 17,6 trade/bln, PF 1,56 -> 1,71, DD 27,2R -> 18,3R, Calmar 2,87 -> 4,53
+  (aturan dipilih setelah melihat data: perkirakan live 20-30% lebih lemah). Delta BTC 2j & OI 24j hanya dicatat (confirm_shadow.csv).
 Semua: risiko per trade sama (risk_percent / risk_usdt dari website, default 0,50% saldo = $2 di $400), maks 6 posisi per sisi
 (maks gross_r_max = 12 bersamaan), maks 1 posisi per koin (One-Way Mode), 100% murni SL/TP tanpa auto-close.
 Backtest PAIR A FINAL Jan 2021 – Okt 2026 (biaya + slippage + funding nyata, 6×0,5R per sisi, 0 mismatch, 0 look-ahead):
@@ -66,7 +65,7 @@ STOP_FILE = os.path.join(HERE, 'stop.flag')
 RESET_FILE = os.path.join(HERE, 'reset.flag')
 BAT_FILE = os.path.join(HERE, 'start_bot.bat')
 TASK = 'SNR Bot'
-BOT_VERSION = '2026.12.10.2'
+BOT_VERSION = '2026.12.10.3'
 LOCK_PORT = 47219
 
 DEFAULT_CONFIG = {
@@ -83,7 +82,7 @@ DEFAULT_CONFIG = {
     "xb_enabled": True,              # P12B: BUY Top-8 RS24 Market saat BTC +1,8%/2j · SL 2,0 ATR(H1) · Pure TP 1:2
     "max_xb_positions": 6,           # maks posisi P12B (default 6, bisa diatur 0..6 di website)
     "xb_risk_mult": 1.0,             # risiko P12B = 1,0 x risiko per trade
-    "confirm_live": True,            # konfirmasi (10 Des 2026): SELL dilewati bila top trader L/S BTC < 1,15; risiko x1,0/0,75/0,4 menurut skor (bisa dimatikan di website)
+    "confirm_live": True,            # konfirmasi (10 Des 2026): SELL dilewati bila top trader L/S BTC < 1,15; risiko tetap sama (bisa dimatikan di website)
     "gross_r_max": 12.0,             # maks posisi P12S + P12B terbuka bersamaan (default 12, bisa diatur 1..12 di website)
     "stop_balance_usdt": 0,          # rem: tidak buka posisi baru bila saldo Futures di bawah angka ini (0 = mati)
     "max_loss_streak": 25,           # rem kalah beruntun (backtest PAIR A: maks 22 di M30, 15 di 5m); lanjut: python snr_bot.py --reset
@@ -412,14 +411,12 @@ def confirm_snapshot(sym, side, at_ms):
 
 
 def confirm_weight(side, c):
-    """LIVE confirmation rule = research 'A+B' (backtest 5m-32 2023-26: PF 1.56 -> 1.97, DD 27.2R -> 10.5R, Calmar 2.87 -> 6.43).
-    SELL: skip when BTC top-trader L/S < 1.15; risk x1.0 with 2 confirmations, x0.75 with 1, x0.4 with 0.
-    BUY : risk x1.0 when BTC delta 2h >= +10%, else x0.4.
-    Missing data never skips a trade: a missing top-trader value does not filter, a missing delta/OI counts as not confirmed."""
-    if side == 'SELL':
-        if c.get('top') is not None and not c.get('top_ok'): return 0.0
-        return {2: 1.0, 1: 0.75}.get(c.get('score', 0), 0.4)
-    return 1.0 if c.get('d2_ok') else 0.4
+    """LIVE confirmation rule (owner's choice 10 Dec 2026: same risk on every trade, filter only).
+    SELL: skip when BTC top-trader L/S < 1.15 (backtest 5m-32 2023-26: PF 1.56 -> 1.71, DD 27.2R -> 18.3R, Calmar 2.87 -> 4.53).
+    BUY : unchanged. Risk is never scaled. A missing top-trader value never skips a trade.
+    BTC delta 2h and coin OI 24h are still logged (score) for a later review."""
+    if side == 'SELL' and c.get('top') is not None and not c.get('top_ok'): return 0.0
+    return 1.0
 
 
 def shadow_write(at_ms, sym, side, strat, status, c):
@@ -708,7 +705,7 @@ class Bot:
             cf = confirm_snapshot(sym, side, at_ms)
             cw = confirm_weight(side, cf) if self.cfg.get('confirm_live', True) else 1.0
             cf['w'] = cw
-            log.info('%s %s %s %s -> %s', nm, side, sym, cf['text'], 'DILEWATI (top trader BTC < 1,15)' if cw == 0 else f'risiko x{cw:g}')
+            log.info('%s %s %s %s -> %s', nm, side, sym, cf['text'], 'DILEWATI (top trader BTC < 1,15)' if cw == 0 else 'lolos')
             if cw == 0:
                 shadow_write(at_ms, sym, side, strat, 'lewat_konfirmasi', cf); continue
             if not self.cfg['dry_run'] and len(n_side[strat]) >= cap[strat]:
@@ -811,7 +808,7 @@ class Bot:
         save_state(self.st)
         log.info('%s %s %s qty %s @ %s | SL %s | TP %s (tanpa auto-close)', STRAT_NAME[strat], side, sym, filled, entry, fmt(sl_r, f['tick']), fmt(tp_r, f['tick']))
         report(self.cfg, {'event': 'open', 'strategy': strat, 'ticket': ticket, 'symbol': sym, 'side': side, 'price': entry, 'sl': sl_r, 'tp': tp_r, 'lot': filled, 'time': t,
-                          **({'confirm': confirm['text'] + (f" · risiko x{confirm['w']:g}" if self.cfg.get('confirm_live', True) and 'w' in confirm else '')} if confirm else {})})
+                          **({'confirm': confirm['text']} if confirm else {})})
         return True
 
     def close_now(self, sym, qty, side='SELL'):

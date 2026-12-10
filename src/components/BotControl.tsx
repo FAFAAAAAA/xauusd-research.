@@ -194,7 +194,7 @@ export function BotControlCard() {
             <Toggle k="xb_enabled" label="P12B · BUY BIGB-RS8 Market" sub="BTC +1,8%/2j → Top-8 RS24 seluruh koin likuid · Market · SL 2,0 ATR · Pure 1:2" dflt />
             {v<boolean>('xb_enabled', true) ? <Step k="max_xb_positions" label="Maks posisi P12B" by={1} lo={0} hi={6} dflt={6} /> : null}
             <Step k="gross_r_max" label="Maks posisi bersamaan" by={1} lo={1} hi={12} dflt={12} />
-            <Toggle k="confirm_live" label="Konfirmasi top trader · delta · OI" sub="SELL dilewati bila L/S top trader BTC < 1,15 · risiko x1 / 0,75 / 0,4 menurut skor (bot 2026.12.10.2+)" dflt />
+            <Toggle k="confirm_live" label="Konfirmasi top trader · delta · OI" sub="SELL dilewati bila L/S top trader BTC < 1,15 · risiko tetap sama (bot 2026.12.10.2+)" dflt />
             <p className="bc-sub">PAIR A FINAL (Pure 1:2 · 100% Market · NO partial · NO BE · ZERO auto-close). Risiko 0,50% ≈ DD 16% (MC P95 31%); 0,75% ≈ DD 24%.</p>
           </> : null}
           {open === 'brake' ? <>
