@@ -416,3 +416,15 @@ test('radar live distance: same formula as /api/radar for each strategy and stag
   assert.equal(radarDist({ strat: 'l8', level: 1, trigger: 1, atr: 0 }, 1), null);
   assert.equal(radarDist({ strat: 'l8', level: 1, trigger: 1, atr: 1 }, null), null);
 });
+
+test('radar strategy lines: a D1 EMA appears on H1 candles only from the hour its day closed', async () => {
+  const { strategyStudies } = await import('../src/lib/core/strategy-lines');
+  const D = 86_400_000, H = 3_600_000, t0 = Date.UTC(2026, 0, 1);
+  const d1 = Array.from({ length: 160 }, (_, i) => ({ time: t0 + i * D, open: 100 + i, high: 101 + i, low: 99 + i, close: 100 + i, volume: 0 }));
+  const h1 = Array.from({ length: 48 }, (_, i) => ({ time: t0 + 150 * D + i * H, open: 1, high: 1, low: 1, close: 1, volume: 0 }));
+  const [st] = strategyStudies('xs', h1, H, { d1 });
+  const v = st.lines[0].values;
+  assert.equal(st.key, 'd1e50');
+  assert.notEqual(v[22], v[23]);          // 23:00 candle closes at 00:00 = the day close -> new value
+  assert.equal(v[0], v[22]);              // unchanged inside the day
+});

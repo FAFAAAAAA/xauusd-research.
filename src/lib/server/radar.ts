@@ -17,6 +17,7 @@
  *                  held while the BTC all-account L/S is above its 30-day mean (retail crowded long).
  */
 import { radarDist } from '../core/radar-gauge';
+import { supertrendPlusSeries } from '../core/strategy-lines';
 const FAPI = 'https://fapi.binance.com/fapi/v1';
 const SPOT = 'https://data-api.binance.vision/api/v3';
 const H1 = 3_600_000, H4 = 4 * H1;
@@ -285,22 +286,9 @@ async function k5(sym: string, limit: number, now: number): Promise<K5[]> {
 
 /** SuperTrend+ trend of the last closed candle (same as snr_bot.py supertrend_plus: ATR = mean TR over 120, x3, 2 closes to flip) */
 export function supertrendPlus(k: K[], per = 120, mult = 3, need = 2): number {
-  const n = k.length;
-  if (n < per + 30) return 0;
-  const tr = k.map((r, i) => (i ? Math.max(r[2] - r[3], Math.abs(r[2] - k[i - 1][4]), Math.abs(r[3] - k[i - 1][4])) : r[2] - r[3]));
-  let up = NaN, dn = NaN, trend = 1, cnt = 0, s = 0;
-  for (let i = 0; i < per; i++) s += tr[i];
-  for (let i = per - 1; i < n; i++) {
-    if (i >= per) s += tr[i] - tr[i - per];
-    const atr = s / per, src = (k[i][2] + k[i][3]) / 2, u = src - mult * atr, d = src + mult * atr;
-    if (Number.isNaN(up)) { up = u; dn = d; continue; }
-    const u1 = up, d1 = dn;
-    up = k[i - 1][4] > u1 ? Math.max(u, u1) : u;
-    dn = k[i - 1][4] < d1 ? Math.min(d, d1) : d;
-    const c = k[i][4];
-    if ((trend === 1 && c < u1) || (trend === -1 && c > d1)) { cnt++; if (cnt >= need) { trend = -trend; cnt = 0; } } else cnt = 0;
-  }
-  return trend;
+  if (k.length < per + 30) return 0;
+  const t = supertrendPlusSeries(k.map((r) => r[2]), k.map((r) => r[3]), k.map((r) => r[4]), per, mult, need).trend;
+  return t[t.length - 1];
 }
 
 /** L8 live (kept 60 s): the BTC trigger, and while BTC is at least half way (+0.5% / 2h) the lagging coins with

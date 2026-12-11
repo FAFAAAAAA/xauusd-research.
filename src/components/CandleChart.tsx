@@ -8,6 +8,7 @@ import { TradePositionOverlay, type TradePosition } from '@/components/TradePosi
 import { DrawingsPrimitive, EMPTY, FIB, fibPrice, loadDraw, saveDraw, type Drawings, type Kind, type T4 } from '@/components/ChartDrawings';
 import type { Candle } from '@/lib/core/types';
 import { tzOffsetMinutes } from '@/lib/core/time';
+import type { StratStudy } from '@/lib/core/strategy-lines';
 
 export interface ChartZone { id: string; low: number; high: number; kind: string }
 export interface ChartMarker { time: number; text: string; position: 'above' | 'below'; shape: 'circle' | 'square' | 'arrowUp' | 'arrowDown' }
@@ -43,8 +44,8 @@ const NO_ZONES: ChartZone[] = [], NO_MARKERS: ChartMarker[] = [];   // stable de
 export interface ChartLevel { price: number; title: string; color: string; dashed?: boolean; width?: 1 | 2 | 3 }
 export interface ChartTf { options: ReadonlyArray<readonly [string, string]>; value: string; onChange: (v: any) => void }
 
-export default function CandleChart({ candles, zones = NO_ZONES, markers = NO_MARKERS, timezone = 'UTC', fitKey, position, drawKey, initialBars, tf, levels }:
-  { candles: Candle[]; zones?: ChartZone[]; markers?: ChartMarker[]; timezone?: string; fitKey?: string; position?: TradePosition; drawKey?: string; initialBars?: number; tf?: ChartTf; levels?: ChartLevel[] }) {
+export default function CandleChart({ candles, zones = NO_ZONES, markers = NO_MARKERS, timezone = 'UTC', fitKey, position, drawKey, initialBars, tf, levels, studies }:
+  { candles: Candle[]; zones?: ChartZone[]; markers?: ChartMarker[]; timezone?: string; fitKey?: string; position?: TradePosition; drawKey?: string; initialBars?: number; tf?: ChartTf; levels?: ChartLevel[]; studies?: StratStudy[] }) {
   const box = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi | null>(null);
   const series = useRef<ISeriesApi<'Candlestick'> | null>(null);
@@ -158,6 +159,8 @@ export default function CandleChart({ candles, zones = NO_ZONES, markers = NO_MA
   const [ind, setInd] = useState<Ind>(() => (typeof window !== 'undefined' ? loadInd() : IND0));
   const [menu, setMenu] = useState(false);
   const indSeries = useRef<ISeriesApi<any>[]>([]);
+  // strategy lines (radar): replace EMA 20 / 50 / 200 in the menu, all on until switched off
+  const [stOff, setStOff] = useState<Record<string, boolean>>({});
   const toggleInd = (k: keyof Ind) => setInd((cur) => { const n = { ...cur, [k]: !cur[k] }; try { localStorage.setItem('chart-ind', JSON.stringify(n)); } catch { /* storage off */ } return n; });
   useEffect(() => {
     const c = chart.current, s = series.current; if (!c || !s) return;
@@ -175,8 +178,18 @@ export default function CandleChart({ candles, zones = NO_ZONES, markers = NO_MA
       v.setData(candles.map((k, i) => ({ time: T[i], value: k.volume ?? 0, color: k.close >= k.open ? 'rgba(41, 98, 255, .28)' : 'rgba(242, 54, 69, .28)' })));
       indSeries.current.push(v);
     }
+    for (const st of studies ?? []) {
+      if (stOff[st.key]) continue;
+      for (const ln of st.lines) {
+        const color = ln.color === 'up' ? CANDLE_UP : ln.color === 'down' ? CANDLE_DOWN : ln.color === 'mute' ? mute : ink;
+        // in the price scale (like TradingView): a far line squeezes the candles, the ƒx menu switches it off
+        const l = c.addLineSeries({ color, lineWidth: ln.width, lineStyle: ln.dashed ? LineStyle.Dashed : LineStyle.Solid, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false });
+        l.setData(T.map((time, i) => { const value = ln.values[i]; return value == null ? { time } : { time, value }; }));   // gaps = whitespace
+        indSeries.current.push(l);
+      }
+    }
     for (const [key, n, color, width, style] of [['e20', 20, ink, 1, LineStyle.Solid], ['e50', 50, mute, 1, LineStyle.Dashed], ['e200', 200, ink, 2, LineStyle.Solid]] as const) {
-      if (!ind[key]) continue;
+      if (!ind[key] || studies) continue;
       const e = emaOf(cl, n);
       const l = c.addLineSeries({ color, lineWidth: width, lineStyle: style, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, autoscaleInfoProvider: () => null });
       // an EMA needs warm-up: drawn only after 2.5 x its length when the history allows it (EMA 200: from candle 500), so the visible part is settled
@@ -194,7 +207,7 @@ export default function CandleChart({ candles, zones = NO_ZONES, markers = NO_MA
       indSeries.current.push(l);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ind, candles, timezone, tools]);
+  }, [ind, candles, timezone, tools, studies, stOff]);
 
   // touch: no crosshair left behind after a tap or a swipe (TradingView's app shows it only while a finger holds the chart)
   useEffect(() => {
@@ -479,7 +492,8 @@ export default function CandleChart({ candles, zones = NO_ZONES, markers = NO_MA
     </div> : null}
     {tools ? <div className="cv-tools" role="toolbar" aria-label="Tampilan chart">
       {menu ? <div className="cv-menu" role="group" aria-label="Indikator">
-        {([['vol', 'Volume'], ['e20', 'EMA 20'], ['e50', 'EMA 50 · putus-putus'], ['e200', 'EMA 200 · tebal'], ['rsi', 'RSI 14']] as const).map(([k, label]) =>
+        {(studies ?? []).map((st) => <button key={st.key} type="button" role="switch" aria-checked={!stOff[st.key]} onClick={() => setStOff((o) => ({ ...o, [st.key]: !o[st.key] }))}><span className="cv-box" aria-hidden>{!stOff[st.key] ? icon('M5 12l5 5 9-10') : null}</span>{st.label}</button>)}
+        {([['vol', 'Volume'], ['e20', 'EMA 20'], ['e50', 'EMA 50 · putus-putus'], ['e200', 'EMA 200 · tebal'], ['rsi', 'RSI 14']] as const).filter(([k]) => !studies || !k.startsWith('e')).map(([k, label]) =>
           <button key={k} type="button" role="switch" aria-checked={ind[k]} onClick={() => toggleInd(k)}><span className="cv-box" aria-hidden>{ind[k] ? icon('M5 12l5 5 9-10') : null}</span>{label}</button>)}
       </div> : null}
       <div className="cv-row">
