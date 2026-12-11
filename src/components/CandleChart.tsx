@@ -77,7 +77,7 @@ export default function CandleChart({ candles, zones = NO_ZONES, markers = NO_MA
       upColor: up, borderUpColor: up, wickUpColor: up,
       downColor: dn, borderDownColor: dn, wickDownColor: dn,
       priceFormat: { type: 'price', precision: 2, minMove: 0.01 },
-      priceLineVisible: !position, lastValueVisible: true,
+      priceLineVisible: !position, lastValueVisible: true, priceLineStyle: LineStyle.Solid,   // solid live-price line (owner, 12 Dec 2026)
     });
     chart.current = c;
     return () => { c.remove(); chart.current = null; series.current = null; lines.current = []; };
@@ -431,9 +431,37 @@ export default function CandleChart({ candles, zones = NO_ZONES, markers = NO_MA
     ['erase', 'Hapus satu gambar', 'M16 4l4 4-10 10H6l-2-2L16 4zM6 18h14'],
   ];
 
+  // candle countdown under the last price on the right axis, like TradingView (owner, 12 Dec 2026): written straight to the
+  // DOM four times a second, so the chart never re-renders for it
+  const cdRef = useRef<HTMLDivElement>(null);
+  const cdMs = (() => { const m = /^(\d+)([mhd])$/.exec(tf?.value ?? ''); return m ? Number(m[1]) * ({ m: 60_000, h: 3_600_000, d: 86_400_000 } as const)[m[2] as 'm' | 'h' | 'd'] : 0; })();
+  useEffect(() => {
+    const el = cdRef.current;
+    if (!el || !cdMs) return;
+    const tick = () => {
+      const c = chart.current, s = series.current, last = candlesRef.current[candlesRef.current.length - 1];
+      const y = c && s && last ? s.priceToCoordinate(last.close) : null;
+      const h = box.current?.clientHeight ?? 0;
+      if (y == null || y < 12 || y > h - 50) { el.style.display = 'none'; return; }
+      const now = Date.now(), end = Math.ceil((now + 1) / cdMs) * cdMs;   // Binance bars are aligned to UTC
+      let r = Math.max(0, Math.floor((end - now) / 1000));
+      const hh = Math.floor(r / 3600); r -= hh * 3600; const mm = Math.floor(r / 60), ss = r - mm * 60;
+      const p2 = (n: number) => String(n).padStart(2, '0');
+      el.textContent = hh ? `${p2(hh)}:${p2(mm)}:${p2(ss)}` : `${p2(mm)}:${p2(ss)}`;
+      el.style.display = 'block';
+      el.style.top = `${Math.round(y + 10)}px`;
+      el.style.width = `${c!.priceScale('right').width()}px`;
+      el.style.background = last.close >= last.open ? CANDLE_UP : CANDLE_DOWN;
+    };
+    tick();
+    const id = window.setInterval(tick, 250);
+    return () => window.clearInterval(id);
+  }, [cdMs]);
+
   return <>
     {/* touch-action none: the browser never takes a drag on the chart for page / sheet scrolling (that cancelled drags on iPhone) */}
     <div ref={box} style={{ position: 'absolute', inset: 0, touchAction: tools ? 'none' : undefined }} />
+    {cdMs ? <div ref={cdRef} className="cv-countdown" style={{ display: 'none' }} aria-hidden /> : null}
     {full && tf ? <div className="cv-tf" role="group" aria-label="Timeframe">{tf.options.map(([v, label]) => <button key={v} type="button" className={tf.value === v ? 'on' : ''} aria-pressed={tf.value === v} onClick={() => tf.onChange(v)}>{label}</button>)}</div> : null}
     {store ? <div className="draw-tools" role="toolbar" aria-label="Alat gambar">
       <button type="button" className={open ? 'on' : ''} aria-label={open ? 'Tutup alat gambar' : 'Buka alat gambar'} aria-expanded={open} title="Alat gambar" onClick={() => { setOpen((o) => !o); setAnchor(null); setMode(''); }}>

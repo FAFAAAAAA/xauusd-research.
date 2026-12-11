@@ -62,13 +62,13 @@ function RadarChart({ it, tz }: { it: Item; tz: string }) {
     const L: ChartLevel[] = [];
     if (it.strat === 'xs') {
       if (it.stage === 'rtx' && it.trigger !== it.level) {
-        L.push({ price: it.level, title: '', color: '#87909c', dashed: true, width: 1 });
+        L.push({ price: it.level, title: '', color: '#87909c', width: 1 });
         L.push({ price: it.trigger, title: '', color: '#5f6873', width: 1 });
       } else {
         L.push({ price: it.level, title: '', color: '#5f6873', width: 1 });
       }
     }
-    if (it.strat === 'xb') { L.push({ price: it.level, title: '', color: '#87909c', dashed: true, width: 1 }); L.push({ price: it.trigger, title: '', color: '#5f6873', width: 1 }); }
+    if (it.strat === 'xb') { L.push({ price: it.level, title: '', color: '#87909c', width: 1 }); L.push({ price: it.trigger, title: '', color: '#5f6873', width: 1 }); }
     if (it.strat === 'l8') L.push({ price: it.trigger, title: '', color: '#5f6873', width: 1 });
     L.push({ price: it.sl, title: '', color: '#cf6674', width: 1 }, { price: it.tp, title: '', color: '#389b78', width: 1 });
     return L;

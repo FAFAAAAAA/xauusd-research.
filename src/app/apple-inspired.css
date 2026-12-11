@@ -1436,3 +1436,5 @@ input.bx-slider { background: linear-gradient(90deg, var(--up) 0%, var(--up) 25%
 .rd-stat-st.hold { color: var(--warn); }
 .rd-stat-note { margin: 0; font-size: 12px; line-height: 1.45; color: var(--mute); }
 /* coin sheet: steps toward the entry (12 Dec 2026). Monochrome; amber only for 'Ditahan' */
+/* candle countdown under the last-price label (TradingView-like) */
+.cv-countdown { position: absolute; right: 0; z-index: 3; pointer-events: none; padding: 1px 0 2px; text-align: center; font-size: 11px; line-height: 14px; font-variant-numeric: tabular-nums; color: #fff; border-radius: 0 0 2px 2px; }
