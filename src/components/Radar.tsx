@@ -128,6 +128,11 @@ export default function Radar({ tz }: { tz: string }) {
   return <section className="group">
     <SecHead title={<span className="rd-eye" role="img" aria-label="Radar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3.2" /><circle cx="13.2" cy="10.8" r="0.9" fill="currentColor" stroke="none" /></svg></span>}>
       <span className="rd-head-right">
+        {v?.btcDrop != null ? (() => {
+          const held = v.btcDrop < -0.03, txt = `${v.btcDrop >= 0 ? '+' : '−'}${Math.abs(v.btcDrop * 100).toFixed(1).replace('.', ',')}%`;
+          const why = `BTC 24 jam ${txt}${held ? ': P12S ditahan (batas −3%)' : ' (P12S ditahan bila di bawah −3%)'}`;
+          return <span className={`rd-btc${held ? ' held' : ''}`} role="img" aria-label={why} title={why}>{txt}</span>;
+        })() : null}
         {checkedAt ? <span className="meta">{checkedAt}</span> : null}
         <button
           type="button"

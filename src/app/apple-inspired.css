@@ -1360,6 +1360,9 @@ input.bx-slider { background: linear-gradient(90deg, var(--up) 0%, var(--up) 25%
 
 /* Radar header info button + illustrated guide sheet */
 .rd-head-right { display: inline-flex; align-items: center; gap: 8px; }
+/* BTC 24h return next to the radar time: the number that holds P12S below -3% (amber only while it holds) */
+.rd-btc { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 999px; background: var(--sunk); font-size: 12.5px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--ink-2); white-space: nowrap; }
+.rd-btc.held { background: var(--warn-tint); color: var(--warn); }
 .rd-info-btn { position: relative; display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 999px; background: var(--sunk); color: var(--ink-2); cursor: pointer; transition: background .16s ease, color .16s ease, border-color .16s ease, transform .14s ease; }
 .rd-info-btn::after { content: ''; position: absolute; inset: -6px; }
 .rd-info-btn:hover { background: var(--surface); color: var(--ink); border-color: var(--line-2); }
