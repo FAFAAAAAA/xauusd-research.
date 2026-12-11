@@ -84,7 +84,7 @@ class ClosedKlinesPagedTest(unittest.TestCase):
             elif 435 < h4_i < 449:
                 o, hi, lo, c = 100.5, 101.7, 100.2, 100.4
             elif h4_i == 449:
-                # Strong bearish break below pivot low 99.0: body = 4.4 >= 1.2 * ATR (~1.8), body/range >= 0.45
+                # Strong bearish close below the 10-candle low (100.2): body = 4.4 >= 1.2 * ATR (~1.8), body/range >= 0.45
                 o, hi, lo, c = 100.4, 100.5, 95.8, 96.0
             for sub in range(4):
                 open_s = start_s + (h4_i * 4 + sub) * 3600
@@ -105,7 +105,8 @@ class ClosedKlinesPagedTest(unittest.TestCase):
 
         self.assertIsNotNone(sig)
         atr4, body_atr, piv_lvl = sig
-        self.assertAlmostEqual(piv_lvl, 99.0, places=4)
+        # bot 2026.12.12.1: the level is the lowest low of the previous 10 rolling-H4 candles (bars 439..448 = 100.2), no pivot
+        self.assertAlmostEqual(piv_lvl, 100.2, places=4)
         self.assertGreaterEqual(body_atr, snr_bot.X1S_BODY)
         self.assertGreater(atr4, 0)
 
