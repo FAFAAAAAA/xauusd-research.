@@ -8,7 +8,6 @@ import type { Candle } from '@/lib/core/types';
 import type { ChartLevel } from './CandleChart';
 import { useRadar, type RadarItemView, type RadarView } from './radarStore';
 import { radarGauge } from '@/lib/core/radar-gauge';
-import { radarSteps } from '@/lib/core/radar-steps';
 import RadarGuide from './RadarGuide';
 
 const CandleChart = dynamic(() => import('./CandleChart'), { ssr: false });
@@ -31,23 +30,6 @@ const coin = (s: string) => s.replace(/USDT$/, '');
 function Gauge({ it }: { it: Item }) {
   const g = radarGauge(it);
   return <span className={`rd-line ${g.tone}`} role="img" aria-label={g.label} title={g.label}><i style={{ transform: `scaleX(${g.fill})` }} /></span>;
-}
-
-/** the coin's path to an entry: steps done / now / next, with the numbers it is waiting for (owner, 12 Dec 2026) */
-function RadarFlow({ it, tz }: { it: Item; tz: string }) {
-  const f = radarSteps(it, (n) => String(px(n)));
-  const until = f.deadline && f.deadline > Date.now() ? new Date(f.deadline).toLocaleTimeString('id-ID', { timeZone: tz, hour: '2-digit', minute: '2-digit' }) : null;
-  return <div className="rd-flow">
-    {it.held ? <div className="rd-flow-held" role="status"><strong>Ditahan</strong><span>{it.held.replace(/^Ditahan:\s*/, '')}</span></div> : null}
-    <ol className="rd-steps" aria-label="Langkah menuju entry">
-      {f.steps.map((s, i) => <li key={s.label} className={s.state} aria-current={s.state === 'now' ? 'step' : undefined}>
-        <span className="dot" aria-hidden>{s.state === 'done' ? <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg> : i + 1}</span>
-        <span className="lbl">{s.label}</span>
-      </li>)}
-    </ol>
-    <div className="rd-now"><span className="k">Sekarang</span><p>{f.now}</p>{until ? <span className="rd-until">Batas waktu {until}</span> : null}</div>
-    <div className="rd-next"><span className="k">Berikutnya</span><p>{f.next}</p></div>
-  </div>;
 }
 
 function RadarChart({ it, tz }: { it: Item; tz: string }) {
@@ -84,7 +66,6 @@ function RadarChart({ it, tz }: { it: Item; tz: string }) {
     return L;
   }, [it]);
   return <div className="stack" style={{ gap: 10 }}>
-    <RadarFlow it={it} tz={tz} />
     <Seg scroll label="Timeframe" options={TFS} value={iv} onChange={(v) => setIv(v)} />
     <div className="chartbox trade-review-chart rd-chart">
       {data && ready ? <CandleChart candles={data.candles} timezone={tz} fitKey={`radar-${it.sym}-${data.iv}`} drawKey={it.sym} initialBars={90} levels={levels} tf={{ options: TFS, value: iv, onChange: setIv }} />

@@ -13,7 +13,7 @@ const LIMIT = 35 * 60_000;
 /** bot version 2026.11.15+ also checks the website every ~60 s (Kontrol bot), so it can be watched much more tightly */
 const LIMIT_CONTROL = 10 * 60_000;
 const SRC = [
-  { key: 'binance_balance', also: 'bot_control_seen', name: 'Bot Binance (ALT + BIG)', fix: 'Cek VPS: buka Command Prompt → cd C:\\snrbot → python snr_bot.py --status' },
+  { key: 'binance_balance', also: 'bot_control_seen', name: 'Bot Binance (ALTS + BIGB)', fix: 'Cek VPS: buka Command Prompt → cd C:\\snrbot → python snr_bot.py --status' },
   { key: 'mt5_balance', also: null, name: 'EA MT5 (FundingPips)', fix: 'Cek VPS: MT5 masih terbuka, tombol Algo Trading hijau, ikon topi biru di chart XAUUSD.' },
 ] as const;
 
