@@ -16,6 +16,7 @@
  *  Confirmations (confirm_live, bot 2026.12.10.2+ / .6+): P12S is held while BTC top-trader L/S < 1.15; the P12B trigger is
  *                  held while the BTC all-account L/S is above its 30-day mean (retail crowded long).
  */
+import { radarDist } from '../core/radar-gauge';
 const FAPI = 'https://fapi.binance.com/fapi/v1';
 const SPOT = 'https://data-api.binance.vision/api/v3';
 const H1 = 3_600_000, H4 = 4 * H1;
@@ -378,25 +379,20 @@ export async function radarView(data: RadarData, now: number) {
   const out: RadarItem[] = [];
   for (const b of base) {
     const price = px[b.sym] ?? null;
-    let dist: number | null = null, status: string;
+    const dist = radarDist(b, price); let status: string;
     if (b.strat === 'xs') {
       if (b.stage === 'rtx') {
-        if (price != null) dist = (price - b.trigger) / b.atr;
         status = dist != null && dist < 0 ? 'H1 retest tembus low hijau: Market SELL jika H1 tutup di bawahnya' : 'H1 retest aktif: tunggu H1 tutup di bawah low candle hijau';
       } else if (b.stage === 'wait_green') {
-        if (price != null) dist = Math.min(0.25, Math.max(0, (price - b.level) / b.atr));
         status = 'Low 10 candle H4 sudah jebol kuat: tunggu 1 candle H1 hijau lalu jebol low-nya';
       } else {
-        if (price != null) dist = (price - b.level) / b.atr;
         status = dist != null && dist < 0 ? 'Sudah di bawah low 10 candle H4: sinyal jika candle H4 tutup merah ≥ 1,2 ATR di bawahnya → H1 RTx' : 'Turun ke low 10 candle H4 lalu tutup merah ≥ 1,2 ATR di bawahnya → H1 RTx';
       }
     } else if (b.strat === 'l8') {
-      if (price != null) dist = (b.trigger - price) / b.atr;
       status = b.stage !== 'l8_ready' ? 'Pemicu L8 belum lengkap (BTC +1% / 2 jam, smart money ≥ 0,55): koin ini kandidat'
         : dist != null && dist < 0 ? 'Sudah di atas high 4 jam: BUY jika candle M5 tutup hijau dengan taker ≥ 56% dan volume ≥ 1,5×'
           : 'Pemicu L8 siap: tunggu candle M5 tutup di atas high 4 jam (bot juga butuh ≥ 3 sinyal L8 dalam 1 jam)';
     } else {
-      if (price != null) dist = (b.trigger - price) / b.atr;
       status = dist != null && dist < 0 ? 'BTC sudah di atas pemicu +1,8%: BUY Top-8 RS24 jika H1 tutup di atasnya' : 'BTC naik ke pemicu +1,8% lalu H1 tutup di atasnya (BUY Top-8 RS24)';
     }
     if (dist != null && (dist > NEAR || dist < -1)) continue;

@@ -406,3 +406,13 @@ test('radar gauge: P12S only turns green (go) when H1 RTx breaks green low, neve
   assert.equal(radarGauge({ strat: 'l8', stage: 'l8_ready', dist: 0.2 }).fill, 0.75);
   assert.equal(radarGauge({ strat: 'l8', stage: 'l8_ready', dist: -0.01 }).tone, 'go');
 });
+
+test('radar live distance: same formula as /api/radar for each strategy and stage', async () => {
+  const { radarDist } = await import('../src/lib/core/radar-gauge');
+  assert.equal(radarDist({ strat: 'xs', stage: 'near', level: 100, trigger: 100, atr: 2 }, 99), -0.5);
+  assert.equal(radarDist({ strat: 'xs', stage: 'rtx', level: 100, trigger: 98, atr: 2 }, 99), 0.5);
+  assert.equal(radarDist({ strat: 'xs', stage: 'wait_green', level: 100, trigger: 100, atr: 2 }, 110), 0.25);
+  assert.equal(radarDist({ strat: 'xb', level: 98, trigger: 102, atr: 2 }, 101), 0.5);
+  assert.equal(radarDist({ strat: 'l8', level: 1, trigger: 1, atr: 0 }, 1), null);
+  assert.equal(radarDist({ strat: 'l8', level: 1, trigger: 1, atr: 1 }, null), null);
+});

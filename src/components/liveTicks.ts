@@ -1,0 +1,65 @@
+'use client';
+/* Live Binance USDT-M prices in the browser (12 Dec 2026): one WebSocket to the public futures stream, shared by every
+ * component. The radar list and the coin chart move each second instead of waiting for the 1-minute /api/radar poll.
+ * The streams are public market data, so no key and no server hop. If the socket drops it reconnects; the REST polls
+ * stay running as a fallback. */
+import { useEffect, useState } from 'react';
+import type { Candle } from '@/lib/core/types';
+
+// market streams moved to /market/ (the old /stream path still connects but sends nothing)
+const WS = 'wss://fstream.binance.com/market/stream?streams=';
+
+/** a self-healing combined stream; returns a stop function */
+export function binanceStream(streams: string[], onMsg: (stream: string, data: any) => void): () => void {
+  let ws: WebSocket | null = null, stopped = false, retry = 0, timer = 0;
+  const open = () => {
+    if (stopped || !streams.length) return;
+    ws = new WebSocket(WS + streams.join('/'));
+    ws.onopen = () => { retry = 0; };
+    ws.onmessage = (e) => { try { const j = JSON.parse(e.data); if (j?.stream) onMsg(j.stream, j.data); } catch { /* bad frame */ } };
+    ws.onclose = () => { if (!stopped) timer = window.setTimeout(open, Math.min(30_000, 1_000 * 2 ** retry++)); };
+    ws.onerror = () => ws?.close();
+  };
+  // a phone puts the tab to sleep: close while hidden, reopen when visible
+  const onVis = () => {
+    if (document.visibilityState === 'visible') { if (!ws || ws.readyState > 1) { window.clearTimeout(timer); open(); } }
+    else { window.clearTimeout(timer); const w = ws; ws = null; if (w) { w.onclose = null; w.close(); } }
+  };
+  document.addEventListener('visibilitychange', onVis);
+  if (document.visibilityState === 'visible') open();
+  return () => {
+    stopped = true; window.clearTimeout(timer); document.removeEventListener('visibilitychange', onVis);
+    if (ws) { ws.onclose = null; ws.close(); }
+  };
+}
+
+/** last trade price of each symbol, refreshed at most once a second */
+export function useLivePrices(syms: string[]): Record<string, number> {
+  const [px, setPx] = useState<Record<string, number>>({});
+  const key = [...new Set(syms)].sort().join(',');
+  useEffect(() => {
+    if (!key) return;
+    const buf: Record<string, number> = {};
+    let dirty = false;
+    const stop = binanceStream(key.split(',').map((s) => `${s.toLowerCase()}@miniTicker`), (_s, d) => {
+      const c = Number(d?.c); if (d?.s && Number.isFinite(c)) { buf[d.s] = c; dirty = true; }
+    });
+    const id = window.setInterval(() => { if (dirty) { dirty = false; setPx({ ...buf }); } }, 1_000);
+    return () => { stop(); window.clearInterval(id); };
+  }, [key]);
+  return px;
+}
+
+/** the forming candle of one symbol and interval, live; onBar gets each update (at most every 500 ms) */
+export function useLiveKline(sym: string, iv: string, onBar: (c: Candle) => void) {
+  useEffect(() => {
+    const pending = new Map<number, Candle>();   // keyed by open time, so a candle's final tick is not lost when the next one starts
+    const stop = binanceStream([`${sym.toLowerCase()}@kline_${iv}`], (_s, d) => {
+      const k = d?.k; if (!k) return;
+      pending.set(Number(k.t), { time: Number(k.t), open: Number(k.o), high: Number(k.h), low: Number(k.l), close: Number(k.c), volume: Number(k.v) });
+    });
+    const id = window.setInterval(() => { for (const c of pending.values()) onBar(c); pending.clear(); }, 500);
+    return () => { stop(); window.clearInterval(id); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sym, iv]);
+}

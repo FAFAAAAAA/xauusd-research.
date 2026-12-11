@@ -46,3 +46,14 @@ export function radarGauge(it: RadarGaugeInput): RadarGaugeState {
   const pct = d == null ? 0 : Math.round(Math.min(1, Math.max(0, 1 - d)) * 100);
   return { fill, tone: fill >= 0.5 ? 'near' : 'far', label: `${pct}% menuju level` };
 }
+
+/** distance of a price to the item's level in ATRs (same as /api/radar), so the browser can redo it on live ticks */
+export function radarDist(it: { strat: 'xs' | 'xb' | 'l8'; stage?: string; level: number; trigger: number; atr: number }, price: number | null): number | null {
+  if (price == null || !(it.atr > 0)) return null;
+  if (it.strat === 'xs') {
+    if (it.stage === 'rtx') return (price - it.trigger) / it.atr;
+    if (it.stage === 'wait_green') return Math.min(0.25, Math.max(0, (price - it.level) / it.atr));
+    return (price - it.level) / it.atr;
+  }
+  return (it.trigger - price) / it.atr;
+}

@@ -7,7 +7,8 @@ import { SecHead, Seg, Sheet, Spinner } from './Status';
 import type { Candle } from '@/lib/core/types';
 import type { ChartLevel } from './CandleChart';
 import { useRadar, type RadarItemView, type RadarView } from './radarStore';
-import { radarGauge } from '@/lib/core/radar-gauge';
+import { radarDist, radarGauge } from '@/lib/core/radar-gauge';
+import { useLiveKline, useLivePrices } from './liveTicks';
 import RadarGuide from './RadarGuide';
 
 const CandleChart = dynamic(() => import('./CandleChart'), { ssr: false });
@@ -46,9 +47,16 @@ function RadarChart({ it, tz }: { it: Item; tz: string }) {
       if (document.visibilityState !== 'visible') return;
       const fresh = await fetchK(it.sym, iv, 2); if (off || !fresh) return;
       setData((cur) => { if (!cur || cur.iv !== iv) return cur; const m = new Map(cur.candles.map((c) => [c.time, c] as const)); for (const c of fresh) m.set(c.time, c); return { iv, candles: [...m.values()].sort((a, b) => a.time - b.time) }; });
-    }, 8000);
+    }, 30_000);   // fallback only: the live stream below moves the chart each tick
     return () => { off = true; window.clearInterval(id); };
   }, [it.sym, iv]);
+  useLiveKline(it.sym, iv, (c) => setData((cur) => {
+    if (!cur || cur.iv !== iv || !cur.candles.length) return cur;
+    const L = cur.candles, last = L[L.length - 1];
+    if (c.time === last.time) return { iv, candles: [...L.slice(0, -1), c] };
+    if (c.time > last.time) return { iv, candles: [...L, c] };
+    return cur;
+  }));
   // lines only, no words: the price label on the right axis carries the colour (grey = level / entry, red = SL, green = TP)
   const levels = useMemo<ChartLevel[]>(() => {
     const L: ChartLevel[] = [];
@@ -113,6 +121,11 @@ function RadarStatus({ v, checkedAt }: { v: RadarView; checkedAt?: string }) {
 export default function Radar({ tz }: { tz: string }) {
   useEffect(() => { import('./CandleChart').catch(() => undefined); }, []);   // chart code ready before the first tap
   const { view: v, err } = useRadar();
+  // live prices (Binance stream, each second): the bars and the order move between the minute polls
+  const live = useLivePrices(v?.items.map((x) => x.sym) ?? []);
+  const items = useMemo(() => (v?.items ?? []).map((x) => {
+    const p = live[x.sym]; return p == null ? x : { ...x, price: p, dist: radarDist(x, p) };
+  }), [v, live]);
   const [open, setOpen] = useState<Item | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
   const checkedAt = v?.builtAt ? new Date(v.builtAt).toLocaleTimeString('id-ID', { timeZone: tz, hour: '2-digit', minute: '2-digit' }) : undefined;
@@ -143,7 +156,7 @@ export default function Radar({ tz }: { tz: string }) {
     {!v ? (err ? <p className="small mute">Gagal memuat radar.</p> : <div style={{ padding: 12 }}><Spinner /></div>)
       : !v.items.length ? <p className="small mute" style={{ margin: 0 }}>{v.building && !v.builtAt ? 'Memindai koin…' : 'Belum ada koin yang dekat sinyal. Bot tetap memantau tiap jam (L8 tiap 5 menit).'}</p>
       : <div className="hcards">
-        {[...v.items].sort((a, b) => radarGauge(b).fill - radarGauge(a).fill || (a.dist ?? 9) - (b.dist ?? 9) || (a.at ?? 0) - (b.at ?? 0)).map((it) => {
+        {[...items].sort((a, b) => radarGauge(b).fill - radarGauge(a).fill || (a.dist ?? 9) - (b.dist ?? 9) || (a.at ?? 0) - (b.at ?? 0)).map((it) => {
           const held = it.held;
           return (
             <button key={`${it.strat}-${it.sym}`} className={`hcard opencard${it.conf ? ' rd-ok' : ''}`} onClick={() => setOpen(it)} aria-label={`${coin(it.sym)} ${NAME[it.strat]}${it.conf ? ', konfirmasi lolos' : held ? `, ${held}` : ''}`}>
