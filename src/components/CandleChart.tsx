@@ -444,7 +444,7 @@ export default function CandleChart({ candles, zones = NO_ZONES, markers = NO_MA
     ['erase', 'Hapus satu gambar', 'M16 4l4 4-10 10H6l-2-2L16 4zM6 18h14'],
   ];
 
-  // candle countdown under the last price on the right axis, like TradingView (owner, 12 Dec 2026): written straight to the
+  // candle countdown on the live-price line, like TradingView's (owner, 12 Dec 2026): written straight to the
   // DOM four times a second, so the chart never re-renders for it
   const cdRef = useRef<HTMLDivElement>(null);
   const cdMs = (() => { const m = /^(\d+)([mhd])$/.exec(tf?.value ?? ''); return m ? Number(m[1]) * ({ m: 60_000, h: 3_600_000, d: 86_400_000 } as const)[m[2] as 'm' | 'h' | 'd'] : 0; })();
@@ -462,9 +462,10 @@ export default function CandleChart({ candles, zones = NO_ZONES, markers = NO_MA
       const p2 = (n: number) => String(n).padStart(2, '0');
       el.textContent = hh ? `${p2(hh)}:${p2(mm)}:${p2(ss)}` : `${p2(mm)}:${p2(ss)}`;
       el.style.display = 'block';
-      el.style.top = `${Math.round(y + 10)}px`;
-      el.style.width = `${c!.priceScale('right').width()}px`;
-      el.style.background = last.close >= last.open ? CANDLE_UP : CANDLE_DOWN;
+      // a small tag sitting on the live-price line, just left of the price axis (owner, 12 Dec 2026)
+      el.style.top = `${Math.round(y)}px`;
+      el.style.right = `${c!.priceScale('right').width() + 6}px`;
+      el.style.color = last.close >= last.open ? CANDLE_UP : CANDLE_DOWN;
     };
     tick();
     const id = window.setInterval(tick, 250);
