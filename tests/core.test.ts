@@ -406,3 +406,18 @@ test('radar gauge: P12S only turns green (go) when H1 RTx breaks green low, neve
   assert.equal(radarGauge({ strat: 'l8', stage: 'l8_ready', dist: 0.2 }).fill, 0.75);
   assert.equal(radarGauge({ strat: 'l8', stage: 'l8_ready', dist: -0.01 }).tone, 'go');
 });
+
+test('radar coin steps: P12S / P12B / L8 say what is done, what the coin waits for now, and what comes next', async () => {
+  const { radarSteps } = await import('../src/lib/core/radar-steps');
+  const f = (n: number) => n.toFixed(2);
+  const near = radarSteps({ strat: 'xs', stage: 'near', price: 319.5, level: 321.5, trigger: 321.5, sl: 337.18, tp: 290.15 }, f);
+  assert.deepEqual(near.steps.map((s) => s.state), ['done', 'now', 'todo', 'todo']);
+  assert.match(near.now, /sudah di bawah low 10 candle 321\.50/);
+  const rtx = radarSteps({ strat: 'xs', stage: 'rtx', price: 5.7, level: 5.8, trigger: 5.64, sl: 5.85, tp: 5.22, at: 1_000 }, f);
+  assert.equal(rtx.steps[3].state, 'now');
+  assert.equal(rtx.deadline, 1_000 + 8 * 3_600_000);
+  const xb = radarSteps({ strat: 'xb', price: 100, level: 98, trigger: 101.8, sl: 99, tp: 107.4 }, f);
+  assert.match(xb.now, /perlu naik ke 101\.80/);
+  const l8 = radarSteps({ strat: 'l8', stage: 'l8_gate', price: 1, level: 1.1, trigger: 1.1, sl: 1.05, tp: 1.2 }, f);
+  assert.equal(l8.steps[0].state, 'now');
+});

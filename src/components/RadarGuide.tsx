@@ -1,91 +1,42 @@
 'use client';
 import type { RadarGaugeTone } from '@/lib/core/radar-gauge';
 
-interface StageRow {
-  fill: number;
-  tone: RadarGaugeTone;
-  pct: string;
-  title: string;
-  desc: string;
-}
+/* Info radar (12 Dec 2026 rewrite, owner: less stacked text, more informative). Per strategy: one-line idea, the illustration,
+ * the entry rules as a short numbered list, and what each radar line colour means (one line each). Numbers = bot 2026.12.12.x. */
+interface Stage { fill: number; tone: RadarGaugeTone; title: string; desc: string }
 
-const P12S_ROWS: StageRow[] = [
-  {
-    fill: 0.25,
-    tone: 'far',
-    pct: '25%',
-    title: 'Menuju low 10 candle H4',
-    desc: 'Harga masih di atas low terendah 10 candle H4 terakhir. Baru pantauan awal.',
-  },
-  {
-    fill: 0.5,
-    tone: 'near',
-    pct: '50%',
-    title: 'Dekat atau lewat low 10 candle',
-    desc: 'Belum valid entry: masih butuh candle H4 merah ≥ 1,2 ATR yang tutup di bawahnya, lalu H1 Retest. Tidak pernah hijau di tahap ini.',
-  },
-  {
-    fill: 0.65,
-    tone: 'near',
-    pct: '65%',
-    title: 'H4 breakdown valid',
-    desc: 'Candle H4 merah kuat (body ≥ 1,2 ATR) tutup di bawah low 10 candle. Bot menunggu 1 candle H1 hijau (maks 6 jam).',
-  },
-  {
-    fill: 0.75,
-    tone: 'near',
-    pct: '75%',
-    title: 'H1 Retest aktif (RTx)',
-    desc: 'Candle H1 hijau sudah terbentuk, harga masih di atas low candle hijau tersebut.',
-  },
-  {
-    fill: 1,
-    tone: 'go',
-    pct: '100%',
-    title: 'Siap entry SELL',
-    desc: 'Harga live sudah menembus di bawah low candle H1 hijau. Tinggal tunggu H1 tutup untuk Market SELL.',
-  },
+const P12S_RULES: Array<[string, string]> = [
+  ['Tren turun', 'harga harian koin di bawah EMA50.'],
+  ['Jebol kuat', 'candle H4 merah (body ≥ 1,2 ATR) tutup di bawah low 10 candle terakhir.'],
+  ['Pantulan', 'tunggu 1 candle H1 hijau, maksimal 6 jam.'],
+  ['SELL', 'saat candle H1 tutup di bawah low candle hijau itu, maksimal 8 jam.'],
 ];
-
-const P12B_ROWS: StageRow[] = [
-  {
-    fill: 0.5,
-    tone: 'near',
-    pct: '25–75%',
-    title: 'Menuju pemicu BTC +1,8%',
-    desc: 'Mengukur jarak harga live BTC menuju kenaikan 2 jam +1,8% (merah jauh, kuning mendekati).',
-  },
-  {
-    fill: 1,
-    tone: 'go',
-    pct: '100%',
-    title: 'Siap entry BUY',
-    desc: 'BTC sudah melewati pemicu +1,8%. Begitu H1 tutup di atasnya, bot langsung Market BUY Top-8 RS24.',
-  },
+const P12S_STAGES: Stage[] = [
+  { fill: 0.25, tone: 'far', title: 'Menuju low 10 candle', desc: 'Harga masih di atasnya.' },
+  { fill: 0.5, tone: 'near', title: 'Di sekitar low 10 candle', desc: 'Menunggu candle H4 merah kuat tutup di bawahnya.' },
+  { fill: 0.65, tone: 'near', title: 'Jebol kuat', desc: 'Menunggu 1 candle H1 hijau.' },
+  { fill: 0.75, tone: 'near', title: 'Pantulan H1 ada', desc: 'Menunggu H1 tutup di bawah low hijau.' },
+  { fill: 1, tone: 'go', title: 'Siap SELL', desc: 'Harga sudah di bawah low hijau, tinggal H1 tutup.' },
 ];
-
-const L8_ROWS: StageRow[] = [
-  {
-    fill: 0.25,
-    tone: 'far',
-    pct: '25%',
-    title: 'Kandidat, pemicu belum lengkap',
-    desc: 'BTC sudah naik ≥ +0,5% dalam 2 jam dan koin ini tertinggal dari BTC, tapi syarat L8 di kotak "Pemicu L8" belum semua terpenuhi.',
-  },
-  {
-    fill: 0.6,
-    tone: 'near',
-    pct: '50–75%',
-    title: 'Pemicu siap, menuju high 4 jam',
-    desc: 'BTC +1% dalam 2 jam dan smart money ≥ 0,55. Koin (SuperTrend+ H4 naik) tinggal menembus high 4 jam; bot juga menunggu ≥ 3 sinyal dalam 1 jam.',
-  },
-  {
-    fill: 1,
-    tone: 'go',
-    pct: '100%',
-    title: 'Siap entry BUY',
-    desc: 'Harga live di atas high 4 jam. Bot BUY bila candle M5 tutup hijau di atasnya dengan taker buy ≥ 56% dan volume ≥ 1,5× rata-rata.',
-  },
+const P12B_RULES: Array<[string, string]> = [
+  ['Tren BTC naik', 'BTC harian di atas EMA50 dan H1 di atas EMA200.'],
+  ['BTC melesat', 'naik ≥ 1,8% dalam 2 jam (jeda 4 jam setelahnya).'],
+  ['BUY', '8 altcoin terkuat 24 jam terakhir dibanding BTC.'],
+];
+const P12B_STAGES: Stage[] = [
+  { fill: 0.5, tone: 'near', title: 'Menuju pemicu +1,8%', desc: 'Merah jauh, kuning mendekati.' },
+  { fill: 1, tone: 'go', title: 'Siap BUY', desc: 'BTC di atas pemicu, tinggal H1 tutup.' },
+];
+const L8_RULES: Array<[string, string]> = [
+  ['BTC memimpin', 'naik ≥ 1% dalam 2 jam dan smart money BTC ≥ 0,55.'],
+  ['Koin tertinggal', 'naiknya kalah dari BTC dan SuperTrend+ H4-nya naik.'],
+  ['Tembus', 'candle 5 menit hijau tutup di atas high 4 jam, pembeli agresif.'],
+  ['Ramai', 'minimal 3 sinyal L8 dalam 60 menit, lalu BUY.'],
+];
+const L8_STAGES: Stage[] = [
+  { fill: 0.25, tone: 'far', title: 'Kandidat', desc: 'Pemicu BTC belum lengkap.' },
+  { fill: 0.6, tone: 'near', title: 'Pemicu siap', desc: 'Koin menuju high 4 jam.' },
+  { fill: 1, tone: 'go', title: 'Siap BUY', desc: 'Di atas high 4 jam, tinggal candle 5 menit tutup.' },
 ];
 
 function MiniCandle({ x, o, cl, hi, lo, bull }: { x: number; o: number; cl: number; hi: number; lo: number; bull: boolean }) {
@@ -98,156 +49,149 @@ function MiniCandle({ x, o, cl, hi, lo, bull }: { x: number; o: number; cl: numb
   );
 }
 
-function StageList({ rows }: { rows: StageRow[] }) {
+function Rules({ items }: { items: Array<[string, string]> }) {
   return (
-    <ul className="rd-g-list">
+    <ol className="rd-g-rules">
+      {items.map(([k, v]) => <li key={k}><strong>{k}:</strong> {v}</li>)}
+    </ol>
+  );
+}
+
+function Stages({ rows }: { rows: Stage[] }) {
+  return (
+    <ul className="rd-g-stages">
       {rows.map((r) => (
-        <li key={r.title} className="rd-g-row">
-          <span className="rd-g-meter">
-            <span className={`rd-line ${r.tone}`} aria-hidden="true"><i style={{ width: `${r.fill * 100}%` }} /></span>
-            <span className={`rd-g-pct ${r.tone}`}>{r.pct}</span>
-          </span>
-          <span className="rd-g-copy">
-            <strong>{r.title}</strong>
-            <span>{r.desc}</span>
-          </span>
+        <li key={r.title}>
+          <span className={`rd-line ${r.tone}`} aria-hidden="true"><i style={{ width: `${r.fill * 100}%` }} /></span>
+          <span className="t">{r.title}</span>
+          <span className="d">{r.desc}</span>
         </li>
       ))}
     </ul>
   );
 }
 
+function Head({ side, name, lead, chip }: { side: 'S' | 'B'; name: string; lead: string; chip: string }) {
+  return (
+    <div className="rd-g-head">
+      <div className="rd-g-title">
+        <span className={`hc-side op-badge ${side === 'S' ? 's' : 'b'}`} aria-hidden="true">{side}</span>
+        <div>
+          <h3>{name}</h3>
+          <p>{lead}</p>
+        </div>
+      </div>
+      <span className="si-chip">{chip}</span>
+    </div>
+  );
+}
+
 export default function RadarGuide() {
   return (
     <div className="stack rd-guide">
-      <section className="si-card">
-        <div className="rd-g-head">
-          <div className="rd-g-title">
-            <span className="hc-side op-badge s" aria-hidden="true">S</span>
-            <div>
-              <h3>P12S Sell</h3>
-              <p>2 tahap: breakdown H4 lalu H1 Retest (RTx)</p>
-            </div>
-          </div>
-          <span className="si-chip">H4 → H1</span>
-        </div>
-
-        <div className="si-viz">
-          <div className="si-viz-head">
-            <span>Alur menuju entry</span>
-            <span className="si-viz-tf">Hijau di tahap 4</span>
-          </div>
-          <svg viewBox="0 0 320 144" className="si-svg" role="img" aria-label="Ilustrasi 4 tahap sinyal P12S Sell dari 25% hingga 100% hijau">
-            {/* Subtle phase dividers */}
-            <line x1="84" y1="10" x2="84" y2="112" stroke="var(--line)" strokeWidth="1" strokeDasharray="2 3" />
-            <line x1="164" y1="10" x2="164" y2="112" stroke="var(--line)" strokeWidth="1" strokeDasharray="2 3" />
-            <line x1="238" y1="10" x2="238" y2="112" stroke="var(--line)" strokeWidth="1" strokeDasharray="2 3" />
-
-            {/* Phase labels at top */}
-            <text x="42" y="15" textAnchor="middle" className="si-lbl m">1. Dekat</text>
-            <text x="124" y="15" textAnchor="middle" className="si-lbl m">2. Jebol H4</text>
-            <text x="201" y="15" textAnchor="middle" className="si-lbl m">3. H1 hijau</text>
-            <text x="279" y="15" textAnchor="middle" className="si-lbl u">4. Entry</text>
-
-            {/* Support H4 reference line */}
-            <line x1="10" y1="62" x2="158" y2="62" stroke="var(--ink)" strokeWidth="1.1" strokeDasharray="3 2" opacity="0.55" />
-            <text x="12" y="75" className="si-lbl m">Low 10 candle H4</text>
-
-            {/* Phase 1 candles: approaching / touching support */}
-            <MiniCandle x={32} o={32} cl={44} hi={28} lo={48} bull={false} />
-            <MiniCandle x={58} o={44} cl={59} hi={42} lo={64} bull={false} />
-
-            {/* Phase 2 candle: strong H4 red breakdown >= 1.2 ATR */}
-            <MiniCandle x={120} o={42} cl={82} hi={39} lo={86} bull={false} />
-            <text x="132" y="54" className="si-lbl d">≥1,2</text>
-            <text x="132" y="65" className="si-lbl d">ATR</text>
-
-            {/* Phase 3 candle: green H1 pullback defining greenLow */}
-            <MiniCandle x={201} o={82} cl={67} hi={63} lo={86} bull={true} />
-            <line x1="184" y1="86" x2="310" y2="86" stroke="var(--ink)" strokeWidth="1.1" strokeDasharray="3 2" opacity="0.65" />
-            <text x="184" y="98" className="si-lbl m">Low hijau</text>
-
-            {/* Phase 4 candle: red H1 close below greenLow -> SELL */}
-            <MiniCandle x={268} o={70} cl={102} hi={68} lo={106} bull={false} />
-            <circle cx="268" cy="102" r="4" fill="var(--up)" />
-            <text x="278" y="105" className="si-lbl u">SELL</text>
-
-            {/* Stage progress pills matching real gauge colors */}
-            <rect x="14" y="120" width="56" height="18" rx="9" fill="var(--warn-tint)" />
-            <text x="42" y="132.5" textAnchor="middle" className="rd-svg-pill near">25–50%</text>
-
-            <rect x="96" y="120" width="56" height="18" rx="9" fill="var(--warn-tint)" />
-            <text x="124" y="132.5" textAnchor="middle" className="rd-svg-pill near">65%</text>
-
-            <rect x="173" y="120" width="56" height="18" rx="9" fill="var(--warn-tint)" />
-            <text x="201" y="132.5" textAnchor="middle" className="rd-svg-pill near">75%</text>
-
-            <rect x="251" y="120" width="56" height="18" rx="9" fill="var(--up-tint)" />
-            <text x="279" y="132.5" textAnchor="middle" className="rd-svg-pill go">100%</text>
-          </svg>
-        </div>
-
-        <StageList rows={P12S_ROWS} />
+      <section className="rd-g-legend" aria-label="Arti warna radar">
+        <span><i className="rd-line far" aria-hidden="true"><b style={{ width: '30%' }} /></i>Jauh</span>
+        <span><i className="rd-line near" aria-hidden="true"><b style={{ width: '65%' }} /></i>Menunggu</span>
+        <span><i className="rd-line go" aria-hidden="true"><b style={{ width: '100%' }} /></i>Siap entry</span>
+        <span><i className="rd-held-dot" aria-hidden="true" />Ditahan</span>
+        <span><i className="rd-g-ok" aria-hidden="true" />Baris hijau: filter lolos</span>
       </section>
 
       <section className="si-card">
-        <div className="rd-g-head">
-          <div className="rd-g-title">
-            <span className="hc-side op-badge b" aria-hidden="true">B</span>
-            <div>
-              <h3>P12B Buy</h3>
-              <p>Langsung Market BUY di close H1 saat BTC +1,8%</p>
-            </div>
-          </div>
-          <span className="si-chip">H1</span>
-        </div>
-
+        <Head side="S" name="P12S Sell" lead="Jebol low 10 candle H4, masuk saat pantulan H1 gagal" chip="H4 → H1" />
         <div className="si-viz">
-          <div className="si-viz-head">
-            <span>Pemicu BTC 2 jam</span>
-            <span className="si-viz-tf">Top-8 RS24</span>
-          </div>
+          <svg viewBox="0 0 320 144" className="si-svg" role="img" aria-label="Ilustrasi P12S Sell: candle H4 merah kuat jebol low 10 candle, pantulan H1 hijau, lalu SELL saat tutup di bawah low hijau">
+          {/* Subtle phase dividers */}
+          <line x1="84" y1="10" x2="84" y2="112" stroke="var(--line)" strokeWidth="1" strokeDasharray="2 3" />
+          <line x1="164" y1="10" x2="164" y2="112" stroke="var(--line)" strokeWidth="1" strokeDasharray="2 3" />
+          <line x1="238" y1="10" x2="238" y2="112" stroke="var(--line)" strokeWidth="1" strokeDasharray="2 3" />
+          
+          {/* Phase labels at top */}
+          <text x="42" y="15" textAnchor="middle" className="si-lbl m">1. Dekat</text>
+          <text x="124" y="15" textAnchor="middle" className="si-lbl m">2. Jebol H4</text>
+          <text x="201" y="15" textAnchor="middle" className="si-lbl m">3. H1 hijau</text>
+          <text x="279" y="15" textAnchor="middle" className="si-lbl u">4. Entry</text>
+          
+          {/* Support H4 reference line */}
+          <line x1="10" y1="62" x2="158" y2="62" stroke="var(--ink)" strokeWidth="1.1" strokeDasharray="3 2" opacity="0.55" />
+          <text x="12" y="78" className="si-lbl m">Low 10 candle</text>
+          
+          {/* Phase 1 candles: approaching / touching support */}
+          <MiniCandle x={32} o={32} cl={44} hi={28} lo={48} bull={false} />
+          <MiniCandle x={58} o={44} cl={59} hi={42} lo={64} bull={false} />
+          
+          {/* Phase 2 candle: strong H4 red breakdown >= 1.2 ATR */}
+          <MiniCandle x={120} o={42} cl={82} hi={39} lo={86} bull={false} />
+          <text x="134" y="52" className="si-lbl d">≥1,2</text>
+          <text x="134" y="63" className="si-lbl d">ATR</text>
+          
+          {/* Phase 3 candle: green H1 pullback defining greenLow */}
+          <MiniCandle x={201} o={82} cl={67} hi={63} lo={86} bull={true} />
+          <line x1="184" y1="86" x2="310" y2="86" stroke="var(--ink)" strokeWidth="1.1" strokeDasharray="3 2" opacity="0.65" />
+          <text x="184" y="98" className="si-lbl m">Low hijau</text>
+          
+          {/* Phase 4 candle: red H1 close below greenLow -> SELL */}
+          <MiniCandle x={268} o={70} cl={102} hi={68} lo={106} bull={false} />
+          <circle cx="268" cy="102" r="4" fill="var(--up)" />
+          <text x="278" y="105" className="si-lbl u">SELL</text>
+          
+          {/* Stage progress pills matching real gauge colors */}
+          <rect x="14" y="120" width="56" height="18" rx="9" fill="var(--warn-tint)" />
+          <text x="42" y="132.5" textAnchor="middle" className="rd-svg-pill near">25–50%</text>
+          
+          <rect x="96" y="120" width="56" height="18" rx="9" fill="var(--warn-tint)" />
+          <text x="124" y="132.5" textAnchor="middle" className="rd-svg-pill near">65%</text>
+          
+          <rect x="173" y="120" width="56" height="18" rx="9" fill="var(--warn-tint)" />
+          <text x="201" y="132.5" textAnchor="middle" className="rd-svg-pill near">75%</text>
+          
+          <rect x="251" y="120" width="56" height="18" rx="9" fill="var(--up-tint)" />
+          <text x="279" y="132.5" textAnchor="middle" className="rd-svg-pill go">100%</text>
+          </svg>
+        </div>
+        <p className="rd-g-sec">Syarat entry</p>
+        <Rules items={P12S_RULES} />
+        <p className="rd-g-sec">Arti garis di radar</p>
+        <Stages rows={P12S_STAGES} />
+        <p className="rd-g-foot2">SL 1,2 × ATR H4 (maks 5%) · TP 2× SL · dicek tiap jam</p>
+      </section>
+
+      <section className="si-card">
+        <Head side="B" name="P12B Buy" lead="BTC melesat, langsung beli 8 altcoin terkuat" chip="H1" />
+        <div className="si-viz">
           <svg viewBox="0 0 320 104" className="si-svg" role="img" aria-label="Ilustrasi pemicu P12B Buy saat BTC menembus kenaikan 1,8% dalam 2 jam">
-            <line x1="12" y1="38" x2="308" y2="38" stroke="var(--ink)" strokeWidth="1.1" strokeDasharray="3 2" opacity="0.6" />
-            <text x="14" y="32" className="si-lbl m">Pemicu BTC +1,8% / 2 jam</text>
-
-            <MiniCandle x={54} o={66} cl={58} hi={55} lo={70} bull={true} />
-            <MiniCandle x={96} o={58} cl={50} hi={47} lo={62} bull={true} />
-            <MiniCandle x={142} o={50} cl={42} hi={39} lo={54} bull={true} />
-            <MiniCandle x={214} o={44} cl={18} hi={14} lo={47} bull={true} />
-
-            <circle cx="214" cy="18" r="4" fill="var(--up)" />
-            <text x="224" y="21" className="si-lbl u">BUY Top-8</text>
-
-            <rect x="44" y="80" width="110" height="18" rx="9" fill="var(--warn-tint)" />
-            <text x="99" y="92.5" textAnchor="middle" className="rd-svg-pill near">25–75% menuju</text>
-
-            <rect x="184" y="80" width="106" height="18" rx="9" fill="var(--up-tint)" />
-            <text x="237" y="92.5" textAnchor="middle" className="rd-svg-pill go">100% lolos</text>
+          <line x1="12" y1="38" x2="308" y2="38" stroke="var(--ink)" strokeWidth="1.1" strokeDasharray="3 2" opacity="0.6" />
+          <text x="14" y="32" className="si-lbl m">Pemicu BTC +1,8% / 2 jam</text>
+          
+          <MiniCandle x={54} o={66} cl={58} hi={55} lo={70} bull={true} />
+          <MiniCandle x={96} o={58} cl={50} hi={47} lo={62} bull={true} />
+          <MiniCandle x={142} o={50} cl={42} hi={39} lo={54} bull={true} />
+          <MiniCandle x={214} o={44} cl={18} hi={14} lo={47} bull={true} />
+          
+          <circle cx="214" cy="18" r="4" fill="var(--up)" />
+          <text x="224" y="21" className="si-lbl u">BUY Top-8</text>
+          
+          <rect x="44" y="80" width="110" height="18" rx="9" fill="var(--warn-tint)" />
+          <text x="99" y="92.5" textAnchor="middle" className="rd-svg-pill near">25–75% menuju</text>
+          
+          <rect x="184" y="80" width="106" height="18" rx="9" fill="var(--up-tint)" />
+          <text x="237" y="92.5" textAnchor="middle" className="rd-svg-pill go">100% lolos</text>
           </svg>
         </div>
-
-        <StageList rows={P12B_ROWS} />
+        <p className="rd-g-sec">Syarat entry</p>
+        <Rules items={P12B_RULES} />
+        <p className="rd-g-sec">Arti garis di radar</p>
+        <Stages rows={P12B_STAGES} />
+        <p className="rd-g-foot2">SL 2 × ATR H1 · TP 2× SL · dicek tiap jam</p>
       </section>
 
       <section className="si-card">
-        <div className="rd-g-head">
-          <div className="rd-g-title">
-            <span className="hc-side op-badge b" aria-hidden="true">B</span>
-            <div>
-              <h3>L8 Buy</h3>
-              <p>Altcoin yang tertinggal saat BTC memimpin naik, dicek tiap 5 menit</p>
-            </div>
-          </div>
-          <span className="si-chip">M5</span>
-        </div>
-        <p className="rd-g-text">
-          L8 bekerja dua lapis. Pertama pemicu pasar di kotak <strong>Pemicu L8</strong> (Status live di atas): BTC naik minimal 1% dalam 2 jam
-          dan smart money BTC (rasio L/S posisi top trader dibanding L/S semua akun) minimal 0,55. Kedua, dari 31 koin, yang naiknya tertinggal dari BTC
-          dan SuperTrend+ H4-nya sedang naik dibeli saat menembus high 4 jam, tapi hanya bila dalam 60 menit terakhir sudah ada minimal 3 sinyal L8
-          (pasar bergerak ramai-ramai). SL 2 × ATR H1 (1,5–6%), TP 1:2. Muncul beberapa kali sebulan, bisa banyak koin sekaligus (maks 10 posisi).
-        </p>
-        <StageList rows={L8_ROWS} />
+        <Head side="B" name="L8 Buy" lead="Altcoin yang tertinggal saat BTC memimpin naik" chip="M5" />
+        <p className="rd-g-sec">Syarat entry</p>
+        <Rules items={L8_RULES} />
+        <p className="rd-g-sec">Arti garis di radar</p>
+        <Stages rows={L8_STAGES} />
+        <p className="rd-g-foot2">SL 2 × ATR H1 (1,5–6%) · TP 2× SL · maks 10 posisi · muncul beberapa kali sebulan</p>
       </section>
 
       <section className="si-card">
@@ -255,30 +199,25 @@ export default function RadarGuide() {
           <div className="rd-g-title">
             <div>
               <h3>Filter konfirmasi</h3>
-              <p>Saklar &quot;Konfirmasi&quot; di Kontrol bot. Risiko per trade tidak diubah, sinyal hanya dilewati.</p>
+              <p>Saklar &quot;Konfirmasi&quot; di Kontrol bot. Risiko tetap, sinyal hanya dilewati.</p>
             </div>
           </div>
         </div>
-        <ul className="rd-g-list">
-          <li className="rd-g-row rd-g-row-wide">
-            <span className="rd-g-copy">
-              <strong>P12S Sell: L/S top trader BTC minimal 1,15</strong>
-              <span>SELL hanya diambil bila trader besar Binance masih condong long (rasio L/S posisi top trader BTC ≥ 1,15), jadi ada &quot;bahan bakar&quot; untuk turun. Di bawah 1,15 sinyal dilewati. Backtest 2023–26: SELL yang terbuang ber-PF 0,91 (rugi); PF P12S naik 1,56 → 1,71.</span>
-            </span>
+        <ul className="rd-g-filters">
+          <li>
+            <span className="rd-g-key">≥ 1,15</span>
+            <span><strong>P12S · L/S top trader BTC</strong>SELL hanya saat trader besar masih condong long. SELL yang terbuang di backtest rugi (PF 0,91).</span>
           </li>
-          <li className="rd-g-row rd-g-row-wide">
-            <span className="rd-g-copy">
-              <strong>P12B Buy: ritel BTC tidak sedang ramai long</strong>
-              <span>Pemicu BTC +1,8% dilewati bila rasio L/S semua akun BTC (mayoritas ritel) di atas rata-rata 30 harinya. Pump saat ritel sudah ramai long lebih sering gagal. Backtest 155 koin: PF 1,32 → 1,46, drawdown 39R → 26R.</span>
-            </span>
+          <li>
+            <span className="rd-g-key">&lt; rata-rata</span>
+            <span><strong>P12B · L/S ritel BTC</strong>BUY dilewati saat ritel lebih ramai long dari rata-rata 30 harinya. Drawdown backtest 39R → 26R.</span>
+          </li>
+          <li>
+            <span className="rd-g-key">−3%</span>
+            <span><strong>P12S · BTC 24 jam</strong>SELL ditahan bila BTC turun lebih dari 3% dalam 24 jam (rawan pantulan).</span>
           </li>
         </ul>
       </section>
-
-      <div className="rd-g-foot">
-        <i className="rd-held-dot" aria-hidden="true" />
-        <span>Titik merah di samping nama koin: sinyal sedang ditahan. Penyebabnya BTC turun lebih dari 3% dalam 24 jam (P12S), L/S top trader BTC di bawah 1,15 (P12S), atau ritel BTC ramai long (P12B). Ketuk koinnya untuk melihat alasan persisnya.</span>
-      </div>
     </div>
   );
 }
