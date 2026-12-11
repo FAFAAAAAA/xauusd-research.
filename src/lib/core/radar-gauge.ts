@@ -34,12 +34,12 @@ export function radarGauge(it: RadarGaugeInput): RadarGaugeState {
       return { fill: 0.75, tone: 'near', label: 'H1 retest aktif, tunggu tembus low hijau' };
     }
     if (it.stage === 'wait_green') {
-      return { fill: 0.65, tone: 'near', label: 'Support H4 jebol, tunggu 1 candle H1 hijau' };
+      return { fill: 0.65, tone: 'near', label: 'Low 10 candle H4 jebol kuat, tunggu 1 candle H1 hijau' };
     }
     if (d != null && d <= 0.33) {
-      return { fill: 0.5, tone: 'near', label: 'Di sekitar support H4, butuh close H4 ≥ 1,2 ATR lalu H1 RTx' };
+      return { fill: 0.5, tone: 'near', label: 'Di sekitar low 10 candle H4, butuh close H4 merah ≥ 1,2 ATR di bawahnya lalu H1 RTx' };
     }
-    return { fill: 0.25, tone: 'far', label: 'Menuju support H4 (tahap awal)' };
+    return { fill: 0.25, tone: 'far', label: 'Menuju low 10 candle H4 (tahap awal)' };
   }
   if (d != null && d <= 0) return { fill: 1, tone: 'go', label: 'sudah lolos level, tunggu candle tutup' };
   const fill = d == null ? 0.25 : d <= 0.33 ? 0.75 : d <= 0.66 ? 0.5 : 0.25;

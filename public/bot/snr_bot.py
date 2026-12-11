@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
 """
-Bot Binance USDⓈ-M Futures: PAIR A FINAL — Pure 1:2 TP/SL (research 8 Dec 2026 — 1 Pure SELL + 1 Pure BUY, ZERO Auto-Close).
-Version 2026.12.08.2: P12S (ALTV2-H4 rolling + H1-Retest RTx SELL, SL 1.2×ATR H4, SLmax 8%, Pure RR 1:2) +
-                      P12B (BIGB 2h≥1.8% Top-8 RS24 Market BUY, SL 2.0×ATR H1, Pure RR 1:2).
+Bot Binance USDⓈ-M Futures — Pure 1:2 TP/SL, ZERO Auto-Close. Versi 2026.12.12.1 (strategi disederhanakan 12 Des 2026):
+  P12S SELL (jebol low 10 candle H4 + retest H1, SL 1,2 ATR maks 5%) + P12B BUY (BTC +1,8% → Top-8 RS24) + L8 BUY cepat
+  (altcoin tertinggal saat BTC naik, ≥ 3 sinyal/jam, SuperTrend+ H4 naik). Backtest 155 koin 2023 – Okt 2026: ±45 trade/bln, PF 1,68, DD 28R.
 100% Market Order, NO Partial TP, NO Break-Even, ZERO Auto-Close (100% murni SL/TP di server Binance).
 Posisi lama dari versi sebelumnya (IFVG / SQZ / BIGB / ALTS / dll.) tetap dipantau sampai tertutup sendiri di SL / TP.
 
-P12S (SELL, journal key 'xs'), dicek tiap tutup H1 di semua altcoin USDT likuid (kecuali BTC):
-  Sinyal   = candle H4 bergulir (4 fase dari H1) menutup di bawah support pivot 5-bar (8 terakhir, dipakai sekali),
-             D1 close < EMA50(D1), EMA100(H4) < EMA400(H4), body merah ≥ 1,2 × ATR14(H4), body/range ≥ 0,45,
-             dan BTC 24 jam ≥ −3% (anti-flush).
-  Entry    = H1 Pullback-Retest (RTx): tunggu 1 candle H1 hijau (maks 6 jam setelah sinyal H4), lalu Market SELL saat
-             candle H1 berikutnya menutup di bawah low candle hijau itu (maks 8 jam setelah sinyal H4).
-  Exit     = SL = entry + 1,2 × ATR14(H4) (jarak 0,4%..8,0% · guard anti meme-squeeze) · TP = 2,0 × risiko (Pure 1:2).
-  Urutan   = body / ATR terbesar duluan. Default maks 6 posisi (bisa diatur 0..6 di website).
+P12S (SELL, journal key 'xs'), versi 2026.12.12.1 (lebih simpel), dicek tiap tutup H1 di semua altcoin USDT likuid (kecuali BTC):
+  Sinyal   = candle H4 bergulir (4 fase dari H1) MERAH KUAT (body ≥ 1,2 × ATR14(H4), body/range ≥ 0,45) tutup di bawah LOW TERENDAH
+             10 candle H4 sebelumnya, D1 close < EMA50(D1), BTC 24 jam ≥ −3% (anti-flush), L/S top trader BTC ≥ 1,15 (konfirmasi).
+             (Tidak lagi: pivot 5-bar, aturan 'dipakai sekali', EMA100 < EMA400.)
+  Entry    = H1 Pullback-Retest (RTx): tunggu 1 candle H1 hijau (maks 6 jam setelah sinyal H4), lalu Market SELL saat candle
+             H1 berikutnya menutup di bawah low candle hijau itu (maks 8 jam setelah sinyal H4).
+  Exit     = SL = entry + 1,2 × ATR14(H4) (jarak 0,4%..5,0%, koin terlalu liar dilewati) · TP = 2,0 × risiko (Pure 1:2).
+  Backtest 2023 – Okt 2026: 155 koin 27,2 trade/bln PF 1,72 (2023-24 1,60 / 2025-26 1,81) DD 30R; 32 koin 5m PF 1,67.
+  Parity: x1s_h4_signal = riset strat_repair_claude/simple_sell_retest.py (3.847 / 3.847 sinyal sama).
 
 P12B (BUY, journal key 'xb'), dicek tiap tutup H1:
   Pemicu   = BTCUSDT D1 close > EMA50(D1), BTC H1 close > EMA200(H1), BTC naik ≥ 1,8% dalam 2 jam (cooldown 4 jam).
@@ -28,12 +29,14 @@ Konfirmasi (confirm_live, 10 Des 2026, bisa dimatikan di website): SELL dilewati
   5m-32 PF 1,46 -> 1,71; 74-78% trade tetap; null acak p 0,006 / 0,014.
   Backtest 5m-32 2023-26: 19,9 -> 17,6 trade/bln, PF 1,56 -> 1,71, DD 27,2R -> 18,3R, Calmar 2,87 -> 4,53
   (aturan dipilih setelah melihat data: perkirakan live 20-30% lebih lemah). Delta BTC 2j & OI 24j hanya dicatat (confirm_shadow.csv).
-L8 (BUY, journal key 'l8', 10 Des 2026, Lab B scalp_confirm_gemini, diaudit ulang Lab A), dicek tiap tutup candle M5 di 31 altcoin riset:
-  Pemicu   = BTC naik ≥ 1,0% dalam 2 jam (24 candle M5) dan harga BTC di atas EMA20(M15).
+L8 (BUY, journal key 'l8', 10 Des 2026; diperbaiki 12 Des 2026), dicek tiap tutup candle M5 di 31 altcoin riset:
+  Pemicu   = BTC naik ≥ 1,0% dalam 2 jam (24 candle M5). (Syarat EMA20 M15 dibuang: tidak berpengaruh.)
   Konfirm  = smart money BTC lebih bullish dari ritel: ln(L/S posisi top trader) − ln(L/S semua akun) ≥ 0,55 (data 5 menit sebelumnya).
   Koin     = tertinggal dari BTC (naik 2 jam ≤ BTC − 0,4% dan ≥ −0,5%), candle M5 hijau menembus high 4 jam (48 candle),
              taker buy ≥ 56% volume candle, volume ≥ 1,5 × rata-rata 24 candle sebelumnya.
+  Baru     = hanya bila ≥ 3 sinyal L8 (koin mana pun) dalam 60 menit terakhir, dan SuperTrend+ H4 koin (ATR120 × 3, 2 close) naik.
   Exit     = Market BUY, SL = 2,0 × ATR14(H1) (jarak 1,5%..6%) · TP = 2,0 × risiko (Pure 1:2), tanpa auto-close.
+  Backtest baru (31 koin 5m, 2023 – Okt 2026): 6,2 trade/bln · WR 54% · PF 2,05 (2,13 / 1,95) · DD 10R.
   Backtest 32 koin 2023-26: 11,4 trade/bln · PF 1,58 (2023-24 1,60 / 2025-26 1,56) · Harsh 1,38 · DD 21R. Filter tren H4/D1 diuji: tidak membantu.
   Bersama PAIR A (5m-32): 27,3 trade/bln · PF 1,66 · Calmar 4,82. Banyak aturan dicoba (DSR rendah): perkirakan live lebih lemah.
 Semua: risiko per trade sama (risk_percent / risk_usdt dari website, default 0,50% saldo = $2 di $400), maks 6 posisi per sisi
@@ -76,7 +79,7 @@ STOP_FILE = os.path.join(HERE, 'stop.flag')
 RESET_FILE = os.path.join(HERE, 'reset.flag')
 BAT_FILE = os.path.join(HERE, 'start_bot.bat')
 TASK = 'SNR Bot'
-BOT_VERSION = '2026.12.10.7'
+BOT_VERSION = '2026.12.12.1'
 LOCK_PORT = 47219
 
 DEFAULT_CONFIG = {
@@ -116,8 +119,9 @@ DEFAULT_CONFIG = {
 PV, KEEP, RR, H4_LIMIT, D1_LIMIT = 5, 10, 2.0, 600, 120
 # P12S (SELL: ALTV2 H4 rolling 4-phase + H1 Pullback-Retest RTx, SL 1.2*ATR H4, SLmax 8.0%, Pure TP 1:2, ZERO auto-close)
 X1S_KEEP, X1S_BODY, X1S_BR, X1S_SLK, X1S_RR = 8, 1.2, 0.45, 1.2, 2.0
-X1S_BTC_DROP, X1S_SL_MIN, X1S_SL_MAX, X1S_H1_LONG = 0.03, 0.004, 0.08, 4500
+X1S_BTC_DROP, X1S_SL_MIN, X1S_SL_MAX, X1S_H1_LONG = 0.03, 0.004, 0.05, 4500   # 12 Dec 2026: SL cap 8% -> 5%
 X1S_RT_CNT_MAX, X1S_RT_EXP = 6, 8
+X1S_DON, X1S_H1_NEED = 10, 700     # 12 Dec 2026: breakdown = close below the lowest low of the previous 10 rolling-H4 candles
 # P12B (BUY: BIGB 2h>=1.8% Top-8 RS24 across full liquid market, Market BUY, SL 2.0*ATR H1, Pure TP 1:2, ZERO auto-close)
 X1B_TRIG, X1B_CD_H, X1B_TOPK = 0.018, 4, 8
 X1B_SLK, X1B_RR, X1B_SL_MIN, X1B_SL_MAX = 2.0, 2.0, 0.004, 0.12
@@ -128,6 +132,7 @@ L8_COINS = ('1000PEPEUSDT', '1000SHIBUSDT', 'AAVEUSDT', 'ADAUSDT', 'APTUSDT', 'A
             'SOLUSDT', 'SUIUSDT', 'TIAUSDT', 'TRXUSDT', 'UNIUSDT', 'WLDUSDT', 'XLMUSDT', 'XRPUSDT')   # the 31 altcoins of the research
 L8_BTC_R2, L8_LAG, L8_FLOOR, L8_TBR, L8_VOLX, L8_DIV = 0.010, 0.004, -0.005, 0.56, 1.5, 0.55
 L8_SLK, L8_SL_MIN, L8_SL_MAX, L8_RR = 2.0, 0.015, 0.06, 2.0
+L8_BURST, L8_ST_PER, L8_ST_MULT, L8_ST_CONF = 3, 120, 3.0, 2   # 12 Dec 2026: >= 3 triggers in 60 min, coin SuperTrend+ H4 up
 M5 = 300
 # Legacy constants kept for older open positions
 A2_HOURS, IV_HOURS, SQ_HOURS, BH_HOURS = 504, 240, 96, 12
@@ -252,46 +257,34 @@ def roll_h4_from_h1(h1):
 
 
 def x1s_quick_ok(h1_short):
-    """Fast 1-call pre-filter on last ~120 H1 bars (~30 rolling H4 bars) before fetching full 2200-bar H1 history."""
+    """Fast pre-filter on the last ~120 H1 bars (~30 rolling H4 bars): red, body/range >= 0.45, close below the previous 10-candle low
+    and a body near 1.2 ATR (ATR exactness needs the longer history fetched afterwards)."""
     h4 = roll_h4_from_h1(h1_short)
-    if len(h4) < 20: return False
+    if len(h4) < X1S_DON + 15: return False
     k = len(h4) - 1
     o, h, l, c = h4[k][1], h4[k][2], h4[k][3], h4[k][4]
     rng = h - l
     if not (c > 0 and rng > 0 and o > c and (o - c) / rng >= X1S_BR): return False
+    if not c < min(r[3] for r in h4[k - X1S_DON:k]): return False
     a4 = wilder(h4, 14)[k]
-    return a4 > 0 and (o - c) >= 0.90 * X1S_BODY * a4
+    return a4 > 0 and (o - c) >= 0.85 * X1S_BODY * a4
 
 
 def x1s_h4_signal(h4):
-    """X1S (ALTV2 rolling-H4) signal on the LAST closed rolling-H4 bar (exact parity with pivot_first_breaks PV=5, KEEP=8).
-    Requires EMA100(H4) < EMA400(H4), bearish body >= 1.2 * ATR14(H4), body/range >= 0.45.
-    Returns (atr4, body_atr, pivot_low) or None."""
+    """SELL signal on the LAST closed rolling-H4 candle (12 Dec 2026, replaces the pivot / 'used once' / EMA100<EMA400 rule):
+    red candle, body/range >= 0.45, body >= 1.2 * ATR14(H4), close below the lowest low of the previous 10 rolling-H4 candles.
+    Research parity: strat_repair_claude/simple_sell_retest.py (Donchian 10 + the unchanged H1 retest). Returns (atr4, body_atr, level) or None."""
     n = len(h4)
-    if n < 420: return None
+    if n < 100: return None
     k = n - 1
     o, h, l, c = h4[k][1], h4[k][2], h4[k][3], h4[k][4]
     rng = h - l
     if not (c > 0 and rng > 0 and o > c and (o - c) / rng >= X1S_BR): return None
     a4 = wilder(h4, 14)[k]
     if not (a4 > 0 and (o - c) >= X1S_BODY * a4): return None
-    cl = [r[4] for r in h4]
-    if not ema_last(cl, 100) < ema_last(cl, 400): return None
-    lows = [r[3] for r in h4]
-    conf = [p + PV for p in range(PV, n - PV) if lows[p] == min(lows[p - PV:p + PV + 1])]
-    hit_lvl = None
-    for q, i0 in enumerate(conf):
-        i1 = conf[q + X1S_KEEP] if q + X1S_KEEP < len(conf) else n
-        if i1 <= k: continue
-        lv = lows[i0 - PV]
-        first_j = None
-        for j in range(i0, min(i1, n)):
-            if cl[j] < lv:
-                first_j = j; break
-        if first_j == k:
-            hit_lvl = lv; break
-    if hit_lvl is None: return None
-    return a4, (o - c) / a4, hit_lvl
+    lvl = min(r[3] for r in h4[k - X1S_DON:k])
+    if not c < lvl: return None
+    return a4, (o - c) / a4, lvl
 
 
 def x1b_btc_trigger(h1, d1):
@@ -313,13 +306,36 @@ def k5_rows(api, sym, limit, now_s):
     return [[int(r[0]) // 1000, float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5]), float(r[9])] for r in rows if int(r[6]) // 1000 < now_s]
 
 
-def l8_btc_gate(b5, m15):
-    """L8 BTC trigger on the last closed 5m candle: 2h return (24 candles) >= 1.0% and close > EMA20 of the closed M15 closes.
-    b5 = BTC closed 5m candles (k5_rows), m15 = BTC closed 15m candles (closed_klines). Returns the 2h return or None."""
-    if len(b5) < 25 or len(m15) < 100 or b5[-25][0] != b5[-1][0] - 24 * M5: return None
-    c = b5[-1][4]; r2 = c / b5[-25][4] - 1
-    if r2 < L8_BTC_R2: return None
-    return r2 if c > ema_last([r[4] for r in m15], 20) else None
+def l8_btc_gate(b5):
+    """L8 BTC trigger on the last closed 5m candle: 2h return (24 candles) >= 1.0% (12 Dec 2026: the EMA20(M15) condition was dropped;
+    it changed nothing in the backtest). Returns the 2h return or None."""
+    if len(b5) < 25 or b5[-25][0] != b5[-1][0] - 24 * M5: return None
+    r2 = b5[-1][4] / b5[-25][4] - 1
+    return r2 if r2 >= L8_BTC_R2 else None
+
+
+def supertrend_plus(k, per=L8_ST_PER, mult=L8_ST_MULT, need=L8_ST_CONF):
+    """SuperTrend+ (Electrified style, offline approximation used in the research): ATR = simple mean of the true range over `per`
+    candles, bands hl2 -/+ mult*ATR that ratchet like the classic SuperTrend, and a reversal only after `need` CONSECUTIVE closes beyond
+    the band. k = closed candles oldest first. Returns the trend of the last candle (+1 up / -1 down) or 0 if too short."""
+    n = len(k)
+    if n < per + 30: return 0
+    tr = [k[0][2] - k[0][3]] + [max(k[i][2] - k[i][3], abs(k[i][2] - k[i - 1][4]), abs(k[i][3] - k[i - 1][4])) for i in range(1, n)]
+    up = dn = None; trend = 1; cnt = 0; s = sum(tr[:per])
+    for i in range(per - 1, n):
+        if i >= per: s += tr[i] - tr[i - per]
+        atr = s / per; src = (k[i][2] + k[i][3]) / 2; u = src - mult * atr; d = src + mult * atr
+        if up is None: up, dn = u, d; continue
+        u1, d1 = up, dn
+        up = max(u, u1) if k[i - 1][4] > u1 else u
+        dn = min(d, d1) if k[i - 1][4] < d1 else d
+        c = k[i][4]
+        if (trend == 1 and c < u1) or (trend == -1 and c > d1):
+            cnt += 1
+            if cnt >= need: trend = -trend; cnt = 0
+        else:
+            cnt = 0
+    return trend
 
 
 def l8_coin_signal(k, br2):
@@ -780,13 +796,13 @@ class Bot:
                     h1s = closed_klines(self.api, sym, '1h', 120, now_s)
                     if not h1s or h1s[-1][0] + H1 != h1_close_ts: continue
                     if not x1s_quick_ok(h1s): continue
-                    h1_full = closed_klines_paged(self.api, sym, '1h', X1S_H1_LONG, now_s)
+                    h1_full = closed_klines(self.api, sym, '1h', X1S_H1_NEED, now_s)
                     if not h1_full or h1_full[-1][0] + H1 != h1_close_ts: continue
                     sig = x1s_h4_signal(roll_h4_from_h1(h1_full))
                     if sig:
                         atr4, body_atr, piv_lvl = sig
                         watch[sym] = {'sig_ts': h1_close_ts, 'atr4': atr4, 'body': body_atr, 'level': piv_lvl, 'green_low': None, 'green_ts': 0}
-                        log.info('P12S sinyal H4 baru %s (pivot %s, body %.2f ATR): mulai pantau H1 retest', sym, piv_lvl, body_atr)
+                        log.info('P12S sinyal H4 baru %s (jebol low 10 candle %s, body %.2f ATR): mulai pantau H1 retest', sym, piv_lvl, body_atr)
                 except Exception as e:
                     log.warning('P12S scan %s: %s', sym, e)
                 time.sleep(0.04)
@@ -841,13 +857,14 @@ class Bot:
         return sigs
 
     def scan_l8(self, now_s, t5):
-        """L8 BUY at every closed 5m candle (t5 = its close time): BTC +1.0%/2h above EMA20(M15) -> BTC smart-money div >= 0.55 ->
-        lagging research altcoins breaking their 4h high with aggressive buying. Market BUY, SL 2.0*ATR14(H1) clip 1.5%..6%, Pure TP 2.0R."""
+        """L8 BUY at every closed 5m candle (t5 = its close time), bot 2026.12.12.1: BTC +1.0%/2h -> BTC smart-money div >= 0.55 ->
+        lagging research altcoins breaking their 4h high with aggressive buying. Only when >= 3 such triggers (any of the 31 coins, also coins
+        already held) fired in the last 60 min, and only on coins whose SuperTrend+ H4 trend is UP. Market BUY, SL 2.0*ATR14(H1) 1.5%..6%, TP 2R."""
         if not self.cfg.get('l8_enabled') or int(self.cfg.get('max_l8_positions') or 0) <= 0: return []
         try:
             b5 = k5_rows(self.api, 'BTCUSDT', 30, now_s)
             if not b5 or b5[-1][0] + M5 != t5: return []
-            br2 = l8_btc_gate(b5, closed_klines(self.api, 'BTCUSDT', '15m', 200, now_s))
+            br2 = l8_btc_gate(b5)
         except Exception as e:
             log.warning('L8 BTC: %s', e); return []
         if br2 is None: return []
@@ -856,19 +873,32 @@ class Bot:
             log.info('L8: BTC +%.2f%% dalam 2 jam, tapi div smart money %s < %.2f: tidak ada entry', br2 * 100, '–' if div is None else f'{div:.2f}', L8_DIV); return []
         log.info('L8: BTC +%.2f%% dalam 2 jam · div smart money %.2f: cek %d altcoin', br2 * 100, div, len(L8_COINS))
         coins = set(getattr(self, 'all_coins', []))
-        sigs = []
-        for sym in L8_COINS:
-            if sym not in coins or sym in self.st['positions']: continue
+        hits = []
+        for sym in L8_COINS:                                   # every coin is checked (also held ones): all triggers count for the burst rule
+            if sym not in coins: continue
             try:
                 k = k5_rows(self.api, sym, 60, now_s)
                 if not k or k[-1][0] + M5 != t5: continue
                 tbr = l8_coin_signal(k, br2)
-                if tbr is None: continue
-                cl = k[-1][4]
+                if tbr is not None: hits.append((sym, k[-1][4], tbr))
+            except Exception as e:
+                log.warning('L8 %s: %s', sym, e)
+            time.sleep(0.03)
+        recent = [x for x in self.st.get('l8_trig', []) if x[0] > t5 - 12 * M5 and x[0] != t5] + [[t5, s] for s, _, _ in hits]
+        self.st['l8_trig'] = recent; save_state(self.st)
+        burst = sum(1 for x in recent if x[0] > t5 - 12 * M5)
+        if hits and burst < L8_BURST:
+            log.info('L8: %d sinyal di candle ini, %d dalam 60 menit (butuh %d): belum entry', len(hits), burst, L8_BURST); return []
+        sigs = []
+        for sym, cl, tbr in hits:
+            if sym in self.st['positions']: continue
+            try:
+                if supertrend_plus(closed_klines(self.api, sym, '4h', 700, now_s)) != 1:
+                    log.info('L8 %s dilewati: SuperTrend+ H4 tidak naik', sym); continue
                 atr = wilder(closed_klines(self.api, sym, '1h', 200, now_s), 14)[-1]
                 sl_pct = min(L8_SL_MAX, max(L8_SL_MIN, L8_SLK * atr / cl))
                 sigs.append((sym, 'BUY', cl * (1 - sl_pct), cl, div, 'l8', {'rr': L8_RR, 'br2': br2}))
-                log.info('L8 sinyal %s: harga %s, taker buy %.0f%%, SL %.2f%%', sym, cl, tbr * 100, sl_pct * 100)
+                log.info('L8 sinyal %s: harga %s, taker buy %.0f%%, SL %.2f%%, %d sinyal dalam 60 menit', sym, cl, tbr * 100, sl_pct * 100, burst)
             except Exception as e:
                 log.warning('L8 %s: %s', sym, e)
             time.sleep(0.03)

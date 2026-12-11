@@ -300,57 +300,45 @@ test('bot control: values are clamped, missing means "use the VPS config"', asyn
   assert.deepEqual(cleanBotControl({ riskPercent: '0.754', maxSell: null, paused: true }, 7), { set: { risk_mode: "percent", risk_percent: 0.75, ...off }, paused: true, resetAt: 0, closeAllAt: 0, updatedAt: 7 });
 });
 
-test('radar PAIR A FINAL helpers: radarBar on H1 close, xsCandidate (near, SLmax 8%, H1 RTx)', async () => {
-  const { radarBar, altSupports, xsCandidate, RADAR_VERSION } = await import('../src/lib/server/radar');
+test('radar P12S helpers (bot 2026.12.12.1): radarBar on H1 close, xsCandidate (10-candle low, SLmax 5%, H1 RTx)', async () => {
+  const { radarBar, donLevel, xsCandidate, xsRecentBreakdown, supertrendPlus, RADAR_VERSION } = await import('../src/lib/server/radar');
   type K = [number, number, number, number, number, number];
   const H = 3_600_000, H4 = 4 * H;
-  assert.equal(RADAR_VERSION, 7);
+  assert.equal(RADAR_VERSION, 8);
   assert.equal(radarBar(Date.UTC(2026, 11, 8, 4, 5)), Date.UTC(2026, 11, 8, 4, 0));
   assert.equal(radarBar(Date.UTC(2026, 11, 8, 5, 59)), Date.UTC(2026, 11, 8, 5, 0));
-  // Build a downtrending 450-bar H4 series (EMA100 < EMA400) with a clean 5-bar pivot low at bar 435
-  const mkDown = (rng: number, breakLast: boolean): K[] => {
+  // 150 H4 candles drifting sideways around 100 (range ~1.0), lowest low of the last 10 candles = 99.0 at bar 145
+  const mk = (rng: number, breakLast: boolean): K[] => {
     const out: K[] = [];
-    for (let i = 0; i < 450; i++) {
-      const base = i < 200 ? 200 - i * 0.25 : 150 - (i - 200) * 0.2;
-      const o = base, c = base - 0.1;
-      let hi = Math.max(o, c) + rng * 0.5, lo = Math.min(o, c) - rng * 0.5;
-      if (i === 435) lo = 99.0;   // crisp 5-bar pivot low below neighbors (~101..103)
-      if (i > 435 && i < 449) { lo = 100.2; hi = 100.2 + rng; out.push([i * H4, 100.5, hi, lo, 100.4, 10]); continue; }
-      if (i === 449) {
-        if (breakLast) {
-          // Strong bearish break below 99.0 with body >= 1.2 * ATR and body/range >= 0.45
-          out.push([i * H4, 100.4, 100.5, 95.8, 96.0, 10]);
-        } else {
-          out.push([i * H4, 100.0, 100.4, 99.4, 99.8, 10]);
-        }
-        continue;
-      }
-      out.push([i * H4, o, hi, lo, c, 10]);
+    for (let i = 0; i < 150; i++) {
+      const base = 100 + (i % 2 ? 0.1 : -0.1);
+      let lo = base - rng * 0.5, hi = base + rng * 0.5;
+      if (i === 145) lo = 99.0;
+      if (i === 149 && breakLast) { out.push([i * H4, 100.0, 100.1, 97.5, 97.6, 10]); continue; }   // strong red close below 99.0
+      out.push([i * H4, base + 0.05, hi, lo, base - 0.05, 10]);
     }
     return out;
   };
-  // 1) Approaching unused H4 support (SL <= 8% -> valid Pure 1:2 candidate)
-  const h4Near = mkDown(1.5, false);
-  const sups = altSupports(h4Near);
-  assert.ok(sups.includes(99.0), 'altSupports preserves fresh pivot low 99.0');
-  const near = xsCandidate(h4Near);
-  assert.ok(near && near.stage === 'near' && near.level === 99.0, 'xsCandidate detects near H4 support');
+  const h4 = mk(1.0, false);
+  assert.equal(donLevel(h4, h4.length), 99.0, 'level = lowest low of the previous 10 candles');
+  const near = xsCandidate(h4);
+  assert.ok(near && near.stage === 'near' && near.level === 99.0, 'near the 10-candle low');
   assert.ok(Math.abs((near!.level - near!.tp) - 2 * (near!.sl - near!.level)) < 1e-6, 'Pure 1:2 TP/SL');
-  // 2) SLmax 8% guard rejects extreme volatility (>8% SL distance)
-  const h4Wide = mkDown(12.0, false);
-  assert.equal(xsCandidate(h4Wide), null, 'xsCandidate rejects SL > 8%');
-  // 3) Active H1 RTx watch after H4 breakdown: green H1 candle sets trigger = greenLow
-  const h4Brk = mkDown(1.5, true);
-  const brkCloseMs = 449 * H4 + H4;
-  const h1WaitGreen: K[] = [[brkCloseMs, 96.0, 96.2, 95.5, 95.7, 10]];
-  const wg = xsCandidate(h4Brk, h1WaitGreen, brkCloseMs + H);
-  assert.ok(wg && wg.stage === 'wait_green', 'wait_green stage before first green H1');
-  const h1Rtx: K[] = [[brkCloseMs, 96.0, 96.2, 95.5, 95.7, 10], [brkCloseMs + H, 95.7, 96.8, 95.6, 96.5, 10]];
+  assert.equal(xsCandidate(mk(10.0, false)), null, 'SL > 5% is rejected');
+  const h4Brk = mk(1.0, true);
+  const brk = xsRecentBreakdown(h4Brk);
+  assert.ok(brk && brk.level === 99.0, 'strong red candle closing below the 10-candle low is a signal');
+  const brkCloseMs = 149 * H4 + H4;
+  const wg = xsCandidate(h4Brk, [[brkCloseMs, 97.6, 97.8, 97.2, 97.3, 10]], brkCloseMs + H);
+  assert.ok(wg && wg.stage === 'wait_green', 'wait_green before the first green H1');
+  const h1Rtx: K[] = [[brkCloseMs, 97.6, 97.8, 97.2, 97.3, 10], [brkCloseMs + H, 97.3, 98.0, 97.25, 97.9, 10]];
   const rtx = xsCandidate(h4Brk, h1Rtx, brkCloseMs + 2 * H);
-  assert.ok(rtx && rtx.stage === 'rtx' && rtx.trigger === 95.6, 'rtx stage sets trigger to green H1 low');
-  // 4) Once an H1 bar closes below greenLow, RTx already fired -> suppressed from radar
-  const h1Fired: K[] = [...h1Rtx, [brkCloseMs + 2 * H, 96.5, 96.5, 95.0, 95.2, 10]];
-  assert.equal(xsCandidate(h4Brk, h1Fired, brkCloseMs + 3 * H), null, 'already-fired RTx is suppressed');
+  assert.ok(rtx && rtx.stage === 'rtx' && rtx.trigger === 97.25, 'rtx trigger = green H1 low');
+  assert.equal(xsCandidate(h4Brk, [...h1Rtx, [brkCloseMs + 2 * H, 97.9, 97.9, 97.0, 97.1, 10]], brkCloseMs + 3 * H), null, 'fired RTx is suppressed');
+  // SuperTrend+: steady rise -> up, steady fall -> down
+  const trend = (dir: number): K[] => Array.from({ length: 300 }, (_, i) => { const c = 100 + dir * i * 0.5; return [i * H4, c - dir * 0.2, c + 0.6, c - 0.6, c, 1] as K; });
+  assert.equal(supertrendPlus(trend(1)), 1);
+  assert.equal(supertrendPlus(trend(-1)), -1);
 });
 
 test('crypto strategy eras: active PAIR A is isolated from archived Alt Sell era', async () => {

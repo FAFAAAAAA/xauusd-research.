@@ -2,17 +2,17 @@
  * Radar: coins that are CLOSE to a bot signal, read from Binance public market data with the bot's own rules
  * (public/bot/snr_bot.py 2026.12.08.1: PAIR A FINAL — P12S + P12B, Pure 1:2 TP/SL). Nothing is traded here.
  *
- *  P12S SELL (xs): liquid USDT altcoins (30 d avg >= $20 jt, non-BTC), D1 < EMA50(D1), EMA100(H4) < EMA400(H4),
- *                  unused 5-bar H4 pivot support (last 8, used once). Breaks with bearish body >= 1.2 ATR14(H4)
- *                  and body/range >= 0.45, then enters on H1 Pullback-Retest (RTx: first green H1 <= 6h,
- *                  then H1 close < green_low <= 8h). SL = 1.2 ATR14(H4) (0.4%..8.0%), Pure TP 1:2.
+ *  P12S SELL (xs, bot 2026.12.12.1+): liquid USDT altcoins (30 d avg >= $20 jt, non-BTC), D1 < EMA50(D1). A strong red H4 candle
+ *                  (body >= 1.2 ATR14(H4), body/range >= 0.45) closes below the lowest low of the previous 10 H4 candles, then
+ *                  H1 Pullback-Retest (RTx: first green H1 <= 6h, then H1 close < green_low <= 8h). SL = 1.2 ATR14(H4) (0.4%..5%), TP 1:2.
  *                  Anti-flush: held when BTC 24h return < -3%.
  *  P12B BUY  (xb): BTC trigger, computed live every minute: BTC D1 > EMA50(D1), H1 > EMA200(H1), next H1 close
  *                  >= (close 2 bars back) x 1.018 -> Market BUY Top-8 altcoins by RS24 vs BTC, SL 2.0 ATR(H1), Pure TP 1:2.
- *  L8 BUY    (l8, bot 2026.12.10.5+): live every minute on 5m data. Trigger: BTC 2h (24 x 5m) >= +1.0% and BTC > EMA20(M15)
+ *  L8 BUY    (l8, bot 2026.12.12.1+): live every minute on 5m data. Trigger: BTC 2h (24 x 5m) >= +1.0%
  *                  and BTC smart-money div = ln(top-trader position L/S) - ln(all-account L/S) >= 0.55. Coins (31): lagging BTC
  *                  (2h <= BTC 2h - 0.4% and >= -0.5%), entry when a green 5m candle closes above the prior 48-candle high with
- *                  taker buy >= 56% and volume >= 1.5x. SL clip(2 ATR14 H1, 1.5%..6%), Pure TP 1:2.
+ *                  taker buy >= 56% and volume >= 1.5x, only on coins whose SuperTrend+ H4 (ATR120 x3, 2 closes) is up and only when
+ *                  >= 3 L8 triggers fired in the last 60 min (the radar cannot see that count). SL clip(2 ATR14 H1, 1.5%..6%), Pure TP 1:2.
  *  Confirmations (confirm_live, bot 2026.12.10.2+ / .6+): P12S is held while BTC top-trader L/S < 1.15; the P12B trigger is
  *                  held while the BTC all-account L/S is above its 30-day mean (retail crowded long).
  */
@@ -21,10 +21,10 @@ const SPOT = 'https://data-api.binance.vision/api/v3';
 const H1 = 3_600_000, H4 = 4 * H1;
 const NOT_COINS = new Set(['USDCUSDT', 'BTCDOMUSDT', 'FDUSDUSDT', 'USDPUSDT', 'TUSDUSDT', 'DEFIUSDT']);
 const PV = 5, XS_KEEP = 8, MIN_VOL = 20_000_000, NEAR = 1.0;
-const XS_SLK = 1.2, XS_BODY = 1.2, XS_BR = 0.45, XS_SL_MIN = 0.004, XS_SL_MAX = 0.08, XS_BTC_DROP = -0.03;
+const XS_SLK = 1.2, XS_BODY = 1.2, XS_BR = 0.45, XS_SL_MIN = 0.004, XS_SL_MAX = 0.05, XS_BTC_DROP = -0.03, XS_DON = 10;
 const XS_RTX_GREEN_H = 6, XS_RTX_TRIG_H = 8;
 const XB_TRIG = 0.018, XB_SLK = 2.0, XB_TOP = 8;
-export const RADAR_VERSION = 7;
+export const RADAR_VERSION = 8;
 const FD = 'https://fapi.binance.com/futures/data';
 const L8_COINS = ['1000PEPEUSDT', '1000SHIBUSDT', 'AAVEUSDT', 'ADAUSDT', 'APTUSDT', 'ARBUSDT', 'ATOMUSDT', 'AVAXUSDT', 'BCHUSDT', 'BNBUSDT', 'CRVUSDT',
   'DOGEUSDT', 'DOTUSDT', 'ETCUSDT', 'ETHUSDT', 'FILUSDT', 'HBARUSDT', 'INJUSDT', 'LDOUSDT', 'LINKUSDT', 'LTCUSDT', 'NEARUSDT', 'OPUSDT',
@@ -52,7 +52,7 @@ export interface RadarBase {
 export interface RadarItem extends RadarBase { price: number | null; dist: number | null; status: string; held?: string; conf?: boolean }
 /** live state of the confirmations and the L8 trigger (shown above the coin list) */
 export interface RadarConfirm { on: boolean; top: number | null; retail: number | null; retailMean: number | null }
-export interface RadarL8 { on: boolean; br2: number | null; above: boolean | null; div: number | null; ready: boolean }
+export interface RadarL8 { on: boolean; br2: number | null; div: number | null; ready: boolean }
 export interface RadarData {
   v?: number;
   bar: number;
@@ -110,48 +110,25 @@ const vol30 = (d1: K[]) => d1.slice(-30).reduce((s, r) => s + r[5], 0) / Math.mi
 /** PAIR A FINAL evaluates both P12S (rolling H4 + H1 RTx) and P12B (BTC H1) on every H1 close. */
 export const radarBar = (now: number) => Math.floor(now / H1) * H1;
 
-/** unused H4 pivot supports (exact parity with snr_bot.py PV=5, X1S_KEEP=8) */
-export function altSupports(h4: K[]): number[] {
-  const n = h4.length, sup: Array<[number, boolean]> = [];
-  for (let k = 2 * PV; k < n; k++) {
-    const q = k - PV; let low = true;
-    for (let j = q - PV; j <= q + PV; j++) if (h4[j][3] < h4[q][3]) { low = false; break; }
-    if (low) { sup.push([h4[q][3], false]); if (sup.length > XS_KEEP) sup.shift(); }
-    const c = h4[k][4];
-    for (const lv of sup) if (!lv[1] && c < lv[0]) lv[1] = true;
-  }
-  return sup.filter((x) => !x[1]).map((x) => x[0]);
+/** the level the next H4 candle must close below: lowest low of the 10 candles before index k (snr_bot.py X1S_DON) */
+export function donLevel(h4: K[], k: number): number {
+  let m = Infinity;
+  for (let j = Math.max(0, k - XS_DON); j < k; j++) m = Math.min(m, h4[j][3]);
+  return m;
 }
 
-/** Detect if bar n-1 or n-2 of h4 just had a fresh P12S breakdown (same rule as snr_bot.py x1s_signal). */
+/** Did bar n-1 or n-2 just give a P12S signal? (same rule as snr_bot.py x1s_h4_signal: strong red candle closing below the 10-candle low) */
 export function xsRecentBreakdown(h4: K[]): { k: number; breakCloseMs: number; level: number; atr: number; lastClose: number } | null {
   const n = h4.length;
-  if (n < 420) return null;
-  const cl = h4.map((r) => r[4]);
-  const e100 = emaSeries(cl, 100), e400 = emaSeries(cl, 400);
+  if (n < 100) return null;
   const a4 = wilderSeries(h4, 14);
-  const conf: number[] = [];
-  for (let p = PV; p < n - PV; p++) {
-    let low = true;
-    for (let j = p - PV; j <= p + PV; j++) if (h4[j][3] < h4[p][3]) { low = false; break; }
-    if (low) conf.push(p + PV);
-  }
-  for (let k = n - 1; k >= Math.max(400, n - 2); k--) {
+  for (let k = n - 1; k >= n - 2; k--) {
     const [, o, h, l, c] = h4[k];
     const rng = h - l;
     if (!(c > 0 && rng > 0 && o > c && (o - c) / rng >= XS_BR)) continue;
     if (!(a4[k] > 0 && o - c >= XS_BODY * a4[k])) continue;
-    if (!(e100[k] < e400[k])) continue;
-    for (let q = 0; q < conf.length; q++) {
-      const i0 = conf[q], i1 = q + XS_KEEP < conf.length ? conf[q + XS_KEEP] : n;
-      if (i1 <= k || i0 > k) continue;
-      const lv = h4[i0 - PV][3];
-      let firstJ = -1;
-      for (let j = i0; j < Math.min(i1, n); j++) {
-        if (cl[j] < lv) { firstJ = j; break; }
-      }
-      if (firstJ === k) return { k, breakCloseMs: h4[k][0] + H4, level: lv, atr: a4[k], lastClose: cl[n - 1] };
-    }
+    const lv = donLevel(h4, k);
+    if (c < lv) return { k, breakCloseMs: h4[k][0] + H4, level: lv, atr: a4[k], lastClose: h4[n - 1][4] };
   }
   return null;
 }
@@ -159,7 +136,7 @@ export function xsRecentBreakdown(h4: K[]): { k: number; breakCloseMs: number; l
 /** P12S candidate: either an active post-breakdown H1 RTx watch, or approaching an unused H4 support (SLmax 8%). */
 export function xsCandidate(h4: K[], h1?: K[], now?: number): { stage: RadarStage; level: number; trigger: number; sl: number; tp: number; atr: number; at?: number } | null {
   const n = h4.length;
-  if (n < 420) return null;
+  if (n < 100) return null;
   const brk = xsRecentBreakdown(h4);
   if (brk && h1 && h1.length) {
     const after = h1.filter((b) => b[0] >= brk.breakCloseMs).slice(0, XS_RTX_TRIG_H);
@@ -195,13 +172,9 @@ export function xsCandidate(h4: K[], h1?: K[], now?: number): { stage: RadarStag
       }
     }
   }
-  const cl = h4.map((r) => r[4]);
-  if (!(emaLast(cl, 100) < emaLast(cl, 400))) return null;
-  const atr = wilderSeries(h4, 14)[n - 1], close = cl[n - 1];
+  const atr = wilderSeries(h4, 14)[n - 1], close = h4[n - 1][4];
   if (!(atr > 0) || !(close > 0)) return null;
-  const below = altSupports(h4).filter((lv) => lv <= close);
-  if (!below.length) return null;
-  const lv = Math.max(...below);
+  const lv = donLevel(h4, n);                       // the next candle must close below this
   if ((close - lv) / atr > 3) return null;
   const sd = XS_SLK * atr, slPct = sd / lv;
   if (slPct < XS_SL_MIN || slPct > XS_SL_MAX) return null;
@@ -240,7 +213,7 @@ export async function buildRadar(now: number, enabled: { xs: boolean; xb: boolea
       if (d1.length < 60 || vol30(d1) < MIN_VOL) return;
       if (!(d1[d1.length - 1][4] < emaLast(d1.map((r) => r[4]), 50))) return;
       const h4 = await klines(sym, '4h', 1500, now);
-      if (h4.length < 420) return;
+      if (h4.length < 100) return;
       const brk = xsRecentBreakdown(h4);
       const h1 = brk ? await klines(sym, '1h', 16, now).catch(() => [] as K[]) : undefined;
       const c = xsCandidate(h4, h1, now);
@@ -248,8 +221,8 @@ export async function buildRadar(now: number, enabled: { xs: boolean; xb: boolea
       const note = c.stage === 'rtx'
         ? 'H1 retest aktif (RTx) · SL 1,2 ATR · Pure 1:2'
         : c.stage === 'wait_green'
-          ? 'support H4 jebol · tunggu 1 candle H1 hijau (RTx)'
-          : `support H4, body ≥ ${String(XS_BODY).replace('.', ',')} ATR → H1 RTx`;
+          ? 'low 10 candle H4 jebol kuat · tunggu 1 candle H1 hijau (RTx)'
+          : `low 10 candle H4, body ≥ ${String(XS_BODY).replace('.', ',')} ATR → H1 RTx`;
       items.push({ sym, strat: 'xs', side: 'SELL', level: c.level, trigger: c.trigger, sl: c.sl, tp: c.tp, atr: c.atr, note, stage: c.stage, at: c.at });
     });
   }
@@ -309,28 +282,47 @@ async function k5(sym: string, limit: number, now: number): Promise<K5[]> {
   return rows.filter((r) => Number(r[6]) < now).map((r) => [Number(r[0]), Number(r[1]), Number(r[2]), Number(r[3]), Number(r[4]), Number(r[5]), Number(r[9])] as K5);
 }
 
-/** L8 live (kept 60 s): the BTC trigger, and while BTC is at least half way (+0.5% / 2h above EMA20 M15) the lagging coins with
+/** SuperTrend+ trend of the last closed candle (same as snr_bot.py supertrend_plus: ATR = mean TR over 120, x3, 2 closes to flip) */
+export function supertrendPlus(k: K[], per = 120, mult = 3, need = 2): number {
+  const n = k.length;
+  if (n < per + 30) return 0;
+  const tr = k.map((r, i) => (i ? Math.max(r[2] - r[3], Math.abs(r[2] - k[i - 1][4]), Math.abs(r[3] - k[i - 1][4])) : r[2] - r[3]));
+  let up = NaN, dn = NaN, trend = 1, cnt = 0, s = 0;
+  for (let i = 0; i < per; i++) s += tr[i];
+  for (let i = per - 1; i < n; i++) {
+    if (i >= per) s += tr[i] - tr[i - per];
+    const atr = s / per, src = (k[i][2] + k[i][3]) / 2, u = src - mult * atr, d = src + mult * atr;
+    if (Number.isNaN(up)) { up = u; dn = d; continue; }
+    const u1 = up, d1 = dn;
+    up = k[i - 1][4] > u1 ? Math.max(u, u1) : u;
+    dn = k[i - 1][4] < d1 ? Math.min(d, d1) : d;
+    const c = k[i][4];
+    if ((trend === 1 && c < u1) || (trend === -1 && c > d1)) { cnt++; if (cnt >= need) { trend = -trend; cnt = 0; } } else cnt = 0;
+  }
+  return trend;
+}
+
+/** L8 live (kept 60 s): the BTC trigger, and while BTC is at least half way (+0.5% / 2h) the lagging coins with
  *  the level their next 5m candle must close above (prior 48-candle high). Same rules as snr_bot.py l8_btc_gate / l8_coin_signal. */
-let L8S: { at: number; st: Omit<RadarL8, 'on'>; items: RadarBase[] } = { at: 0, st: { br2: null, above: null, div: null, ready: false }, items: [] };
+let L8S: { at: number; st: Omit<RadarL8, 'on'>; items: RadarBase[] } = { at: 0, st: { br2: null, div: null, ready: false }, items: [] };
 async function l8Live(now: number): Promise<{ st: Omit<RadarL8, 'on'>; items: RadarBase[] }> {
   if (L8S.at && now - L8S.at < 60_000) return L8S;
-  const st: Omit<RadarL8, 'on'> = { br2: null, above: null, div: null, ready: false };
+  const st: Omit<RadarL8, 'on'> = { br2: null, div: null, ready: false };
   let items: RadarBase[] = [];
   try {
-    const [b5, m15] = await Promise.all([k5('BTCUSDT', 30, now), klines('BTCUSDT', '15m', 200, now)]);
+    const b5 = await k5('BTCUSDT', 30, now);
     const n = b5.length;
-    if (n >= 25 && b5[n - 25][0] === b5[n - 1][0] - 24 * M5 && m15.length >= 100) {
+    if (n >= 25 && b5[n - 25][0] === b5[n - 1][0] - 24 * M5) {
       const c = b5[n - 1][4], t5 = b5[n - 1][0] + M5;
       st.br2 = c / b5[n - 25][4] - 1;
-      st.above = c > emaLast(m15.map((r) => r[4]), 20);
       try {
         const end = t5 - M5;
         const [top, acc] = await Promise.all([ratios('topLongShortPositionRatio', '5m', 3, end), ratios('globalLongShortAccountRatio', '5m', 3, end)]);
         const tp = top.filter((r) => r[0] <= end).pop(), ac = acc.filter((r) => r[0] <= end).pop();
         if (tp && ac && end - tp[0] <= H1 && end - ac[0] <= H1) st.div = Math.log(tp[1]) - Math.log(ac[1]);
       } catch { /* div unknown */ }
-      st.ready = st.br2 >= L8_R2 && st.above && st.div != null && st.div >= L8_DIV;
-      if (st.br2 >= L8_R2 / 2 && st.above) {
+      st.ready = st.br2 >= L8_R2 && st.div != null && st.div >= L8_DIV;
+      if (st.br2 >= L8_R2 / 2) {
         const found: Array<{ sym: string; hi: number; close: number }> = [];
         await pool(L8_COINS, 8, async (sym) => {
           const k = await k5(sym, 60, now), m = k.length;
@@ -342,6 +334,7 @@ async function l8Live(now: number): Promise<{ st: Omit<RadarL8, 'on'>; items: Ra
         });
         found.sort((a, b) => (a.hi - a.close) / a.close - (b.hi - b.close) / b.close);
         await pool(found.slice(0, 8), 4, async (f) => {
+          if (supertrendPlus(await klines(f.sym, '4h', 700, now)) !== 1) return;     // bot: coin SuperTrend+ H4 must be up
           const h1 = await klines(f.sym, '1h', 200, now);
           const atr = wilderSeries(h1, 14)[h1.length - 1];
           if (!(atr > 0)) return;
@@ -392,16 +385,16 @@ export async function radarView(data: RadarData, now: number) {
         status = dist != null && dist < 0 ? 'H1 retest tembus low hijau: Market SELL jika H1 tutup di bawahnya' : 'H1 retest aktif: tunggu H1 tutup di bawah low candle hijau';
       } else if (b.stage === 'wait_green') {
         if (price != null) dist = Math.min(0.25, Math.max(0, (price - b.level) / b.atr));
-        status = 'Support H4 sudah jebol: tunggu 1 candle H1 hijau lalu jebol low-nya';
+        status = 'Low 10 candle H4 sudah jebol kuat: tunggu 1 candle H1 hijau lalu jebol low-nya';
       } else {
         if (price != null) dist = (price - b.level) / b.atr;
-        status = dist != null && dist < 0 ? 'Sudah di bawah support H4: sinyal jika tutup merah ≥ 1,2 ATR → H1 RTx' : 'Turun ke support H4 lalu tutup merah ≥ 1,2 ATR → H1 RTx';
+        status = dist != null && dist < 0 ? 'Sudah di bawah low 10 candle H4: sinyal jika candle H4 tutup merah ≥ 1,2 ATR di bawahnya → H1 RTx' : 'Turun ke low 10 candle H4 lalu tutup merah ≥ 1,2 ATR di bawahnya → H1 RTx';
       }
     } else if (b.strat === 'l8') {
       if (price != null) dist = (b.trigger - price) / b.atr;
-      status = b.stage !== 'l8_ready' ? 'Pemicu L8 belum lengkap (BTC +1%, EMA20 M15, smart money ≥ 0,55): koin ini kandidat'
+      status = b.stage !== 'l8_ready' ? 'Pemicu L8 belum lengkap (BTC +1% / 2 jam, smart money ≥ 0,55): koin ini kandidat'
         : dist != null && dist < 0 ? 'Sudah di atas high 4 jam: BUY jika candle M5 tutup hijau dengan taker ≥ 56% dan volume ≥ 1,5×'
-          : 'Pemicu L8 siap: tunggu candle M5 tutup di atas high 4 jam';
+          : 'Pemicu L8 siap: tunggu candle M5 tutup di atas high 4 jam (bot juga butuh ≥ 3 sinyal L8 dalam 1 jam)';
     } else {
       if (price != null) dist = (b.trigger - price) / b.atr;
       status = dist != null && dist < 0 ? 'BTC sudah di atas pemicu +1,8%: BUY Top-8 RS24 jika H1 tutup di atasnya' : 'BTC naik ke pemicu +1,8% lalu H1 tutup di atasnya (BUY Top-8 RS24)';
@@ -419,6 +412,6 @@ export async function radarView(data: RadarData, now: number) {
   }
   out.sort((a, b) => Math.abs(a.dist ?? 5) - Math.abs(b.dist ?? 5));
   const confirm: RadarConfirm = { on: cfOn, ...cf };
-  const l8s: RadarL8 = { on: l8On, ...(l8?.st ?? { br2: null, above: null, div: null, ready: false }) };
+  const l8s: RadarL8 = { on: l8On, ...(l8?.st ?? { br2: null, div: null, ready: false }) };
   return { bar: data.bar, builtAt: data.builtAt, items: out, btcUp: data.btcUp, btcDrop, confirm, l8: l8s, building: false };
 }

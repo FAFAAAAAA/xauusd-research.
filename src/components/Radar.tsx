@@ -65,7 +65,7 @@ function RadarChart({ it, tz }: { it: Item; tz: string }) {
     L.push({ price: it.sl, title: '', color: '#cf6674', width: 1 }, { price: it.tp, title: '', color: '#389b78', width: 1 });
     return L;
   }, [it]);
-  const entryLabel = it.strat === 'l8' ? 'High 4 jam' : it.strat === 'xb' ? 'Pemicu' : it.stage === 'rtx' ? 'RTx Low' : 'Support';
+  const entryLabel = it.strat === 'l8' ? 'High 4 jam' : it.strat === 'xb' ? 'Pemicu' : it.stage === 'rtx' ? 'RTx Low' : 'Low 10 candle';
   const entryVal = it.strat === 'xb' || it.strat === 'l8' || it.stage === 'rtx' ? it.trigger : it.level;
   return <div className="stack" style={{ gap: 10 }}>
     {it.held ? <span className="rd-pill">{it.held}</span> : it.stage === 'rtx' ? <span className="rd-pill rtx">H1 Retest aktif</span> : it.stage === 'l8_ready' ? <span className="rd-pill rtx">Pemicu L8 siap</span> : null}
@@ -104,9 +104,9 @@ function RadarStatus({ v, checkedAt }: { v: RadarView; checkedAt?: string }) {
       <div className="rd-stat-head"><strong>Pemicu L8</strong><span className={l8.on ? (l8.ready ? 'rd-stat-tag go' : 'rd-stat-tag') : 'rd-stat-tag'}>{!l8.on ? 'Mati di Kontrol bot' : l8.ready ? 'Siap' : 'Belum siap'}</span></div>
       {l8.on ? <ul className="rd-stat-list">
         <li><span className="k">BTC naik 2 jam</span><Meter fill={(l8.br2 ?? 0) / 0.01} label={`BTC 2 jam ${l8.br2 == null ? 'tidak terbaca' : pct(l8.br2)} dari syarat +1,00%`} /><strong>{l8.br2 == null ? '—' : pct(l8.br2)}<span className="mute"> / +1,00%</span></strong></li>
-        <li><span className="k">BTC &gt; EMA20 M15</span><Meter fill={l8.above ? 1 : 0} label={l8.above ? 'BTC di atas EMA20 M15' : 'BTC di bawah EMA20 M15'} /><strong>{l8.above == null ? '—' : l8.above ? 'Ya' : 'Tidak'}</strong></li>
         <li><span className="k">Smart money BTC</span><Meter fill={(l8.div ?? 0) / 0.55} label={`Smart money ${l8.div == null ? 'tidak terbaca' : dec(l8.div)} dari syarat 0,55`} /><strong>{l8.div == null ? '—' : dec(l8.div)}<span className="mute"> / 0,55</span></strong></li>
       </ul> : null}
+      {l8.on ? <p className="rd-stat-note">Bot juga butuh ≥ 3 sinyal L8 dalam 1 jam dan SuperTrend+ H4 koin naik. Koin di radar sudah lolos SuperTrend+.</p> : null}
     </div> : null}
     {cf ? <div className="rd-stat-block">
       <div className="rd-stat-head"><strong>Filter konfirmasi</strong><span className="rd-stat-tag">{cf.on ? 'Nyala' : 'Mati di Kontrol bot'}</span></div>

@@ -88,8 +88,8 @@ export function liveSignalFrom(extra: Record<string, unknown> | null | undefined
 // 8 Dec 2026: active PAIR A FINAL portfolio (P12S + P12B, Pure 1:2 TP/SL, M30 155 coins Jan 2021 - Oct 2026,
 // 20-trade rolling / bootstrap 5th pct & median R)
 export const DRIFT_LIMIT: Record<string, { limit: number; median: number }> = {
-  xs: { limit: -9.5, median: 4.0 }, xb: { limit: -10.0, median: 2.8 },
-  l8: { limit: -9.6, median: 7.7 },   // L8 (10 Dec 2026): Lab B 5m-32 2023 – Oct 2026, div >= 0.55, SL_MED
+  xs: { limit: -9.4, median: 6.1 }, xb: { limit: -10.0, median: 2.8 },   // xs: bot 2026.12.12.1 SELL (M30-155 2023 - Oct 2026)
+  l8: { limit: -3.5, median: 11.3 },   // L8 bot 2026.12.12.1 (burst >= 3, SuperTrend+ H4), 5m-31 2023 – Oct 2026
 };
 export interface DriftRow { strategy: string; n: number; sumR: number | null; limit: number; median: number; status: 'ok' | 'waspada' | 'alarm' | 'kurang' }
 export function driftReport(trades: readonly JournalTrade[]): DriftRow[] {

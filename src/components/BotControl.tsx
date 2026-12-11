@@ -190,11 +190,11 @@ export function BotControlCard() {
         <div className="bc-card bx-detail" key={open}>
           <div className="bx-dh"><b>{({ pos: 'Posisi', brake: 'Rem', lev: 'Leverage & margin', sum: 'Ringkasan Telegram', ex: 'Koin dikecualikan', log: 'Riwayat setelan' } as Record<string, string>)[open]}</b><button type="button" aria-label="Tutup" onClick={() => setOpen(null)}>✕</button></div>
           {open === 'pos' ? <>
-            <Toggle k="xs_enabled" label="P12S · SELL ALTV2 H1-Retest" sub="pivot H4 bergulir + retest H1 hijau lalu jebol low · SL 1,2 ATR (≤8%) · Pure 1:2" dflt />
+            <Toggle k="xs_enabled" label="P12S · SELL jebol low 10 candle H4 + retest H1" sub="candle H4 merah kuat (≥ 1,2 ATR) tutup di bawah low 10 candle → H1 hijau lalu jebol low-nya · SL 1,2 ATR (≤ 5%) · Pure 1:2 (bot 2026.12.12.1+)" dflt />
             {v<boolean>('xs_enabled', true) ? <Step k="max_xs_positions" label="Maks posisi P12S" by={1} lo={0} hi={6} dflt={6} /> : null}
             <Toggle k="xb_enabled" label="P12B · BUY BIGB-RS8 Market" sub="BTC +1,8%/2j → Top-8 RS24 seluruh koin likuid · Market · SL 2,0 ATR · Pure 1:2" dflt />
             {v<boolean>('xb_enabled', true) ? <Step k="max_xb_positions" label="Maks posisi P12B" by={1} lo={0} hi={6} dflt={6} /> : null}
-            <Toggle k="l8_enabled" label="L8 · BUY altcoin tertinggal (M5)" sub="BTC +1%/2j & smart money BTC bullish → altcoin tertinggal tembus high 4j · SL 2,0 ATR (1,5–6%) · Pure 1:2 (bot 2026.12.10.5+)" dflt />
+            <Toggle k="l8_enabled" label="L8 · BUY altcoin tertinggal (M5)" sub="BTC +1%/2j & smart money BTC bullish → altcoin tertinggal tembus high 4j · ≥ 3 sinyal/jam · SuperTrend+ H4 koin naik · SL 2,0 ATR (1,5–6%) · Pure 1:2 (bot 2026.12.12.1+)" dflt />
             {v<boolean>('l8_enabled', true) ? <Step k="max_l8_positions" label="Maks posisi L8 (terpisah dari maks bersamaan)" by={1} lo={0} hi={15} dflt={10} /> : null}
             <Step k="gross_r_max" label="Maks posisi bersamaan P12S + P12B" by={1} lo={1} hi={12} dflt={12} />
             <Toggle k="confirm_live" label="Konfirmasi top trader · delta · OI" sub="SELL dilewati bila L/S top trader BTC < 1,15 · P12B dilewati bila L/S ritel BTC di atas rata-rata 30 hari (bot 2026.12.10.6+) · risiko tetap sama" dflt />

@@ -14,22 +14,22 @@ const P12S_ROWS: StageRow[] = [
     fill: 0.25,
     tone: 'far',
     pct: '25%',
-    title: 'Menuju support H4',
-    desc: 'Harga masih jauh dari support pivot H4. Baru pantauan awal.',
+    title: 'Menuju low 10 candle H4',
+    desc: 'Harga masih di atas low terendah 10 candle H4 terakhir. Baru pantauan awal.',
   },
   {
     fill: 0.5,
     tone: 'near',
     pct: '50%',
-    title: 'Dekat atau lewat support H4',
-    desc: 'Belum valid entry: masih butuh close H4 merah ≥ 1,2 ATR lalu H1 Retest. Tidak pernah hijau di tahap ini.',
+    title: 'Dekat atau lewat low 10 candle',
+    desc: 'Belum valid entry: masih butuh candle H4 merah ≥ 1,2 ATR yang tutup di bawahnya, lalu H1 Retest. Tidak pernah hijau di tahap ini.',
   },
   {
     fill: 0.65,
     tone: 'near',
     pct: '65%',
     title: 'H4 breakdown valid',
-    desc: 'Support H4 sudah jebol kuat (body ≥ 1,2 ATR). Bot menunggu 1 candle H1 hijau (maks 6 jam).',
+    desc: 'Candle H4 merah kuat (body ≥ 1,2 ATR) tutup di bawah low 10 candle. Bot menunggu 1 candle H1 hijau (maks 6 jam).',
   },
   {
     fill: 0.75,
@@ -77,7 +77,7 @@ const L8_ROWS: StageRow[] = [
     tone: 'near',
     pct: '50–75%',
     title: 'Pemicu siap, menuju high 4 jam',
-    desc: 'BTC +1% dalam 2 jam, di atas EMA20 M15, smart money ≥ 0,55. Tinggal koinnya menembus high 4 jam terakhir.',
+    desc: 'BTC +1% dalam 2 jam dan smart money ≥ 0,55. Koin (SuperTrend+ H4 naik) tinggal menembus high 4 jam; bot juga menunggu ≥ 3 sinyal dalam 1 jam.',
   },
   {
     fill: 1,
@@ -151,7 +151,7 @@ export default function RadarGuide() {
 
             {/* Support H4 reference line */}
             <line x1="10" y1="62" x2="158" y2="62" stroke="var(--ink)" strokeWidth="1.1" strokeDasharray="3 2" opacity="0.55" />
-            <text x="12" y="75" className="si-lbl m">Support H4</text>
+            <text x="12" y="75" className="si-lbl m">Low 10 candle H4</text>
 
             {/* Phase 1 candles: approaching / touching support */}
             <MiniCandle x={32} o={32} cl={44} hi={28} lo={48} bull={false} />
@@ -242,10 +242,10 @@ export default function RadarGuide() {
           <span className="si-chip">M5</span>
         </div>
         <p className="rd-g-text">
-          L8 bekerja dua lapis. Pertama pemicu pasar di kotak <strong>Pemicu L8</strong> di atas daftar koin: BTC naik minimal 1% dalam 2 jam,
-          harga BTC di atas EMA20 M15, dan smart money BTC (rasio L/S posisi top trader dibanding L/S semua akun) minimal 0,55. Kedua, dari 31 koin,
-          yang naiknya tertinggal dari BTC dibeli saat menembus high 4 jam. SL 2 × ATR H1 (1,5–6%), TP 1:2. Pemicu ini hanya muncul beberapa kali
-          sebulan, tapi saat muncul bisa banyak koin sekaligus (maks 10 posisi).
+          L8 bekerja dua lapis. Pertama pemicu pasar di kotak <strong>Pemicu L8</strong> (Status live di atas): BTC naik minimal 1% dalam 2 jam
+          dan smart money BTC (rasio L/S posisi top trader dibanding L/S semua akun) minimal 0,55. Kedua, dari 31 koin, yang naiknya tertinggal dari BTC
+          dan SuperTrend+ H4-nya sedang naik dibeli saat menembus high 4 jam, tapi hanya bila dalam 60 menit terakhir sudah ada minimal 3 sinyal L8
+          (pasar bergerak ramai-ramai). SL 2 × ATR H1 (1,5–6%), TP 1:2. Muncul beberapa kali sebulan, bisa banyak koin sekaligus (maks 10 posisi).
         </p>
         <StageList rows={L8_ROWS} />
       </section>

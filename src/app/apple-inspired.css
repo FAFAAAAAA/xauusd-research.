@@ -1410,3 +1410,4 @@ input.bx-slider { background: linear-gradient(90deg, var(--up) 0%, var(--up) 25%
 .rd-stat-list strong .mute { font-weight: 500; }
 .rd-stat-st { font-weight: 600; color: var(--ink-2); white-space: nowrap; }
 .rd-stat-st.hold { color: var(--warn); }
+.rd-stat-note { margin: 0; font-size: 12px; line-height: 1.45; color: var(--mute); }
