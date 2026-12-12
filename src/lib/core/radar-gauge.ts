@@ -1,4 +1,4 @@
-export type RadarGaugeTone = 'far' | 'near' | 'go';
+export type RadarGaugeTone = 'far' | 'near' | 'lime' | 'go';
 
 export interface RadarGaugeInput {
   strat: 'xs' | 'xb' | 'l8' | 'ob';
@@ -34,17 +34,16 @@ export function radarGauge(it: RadarGaugeInput): RadarGaugeState {
     return { fill: d != null && d <= 0.33 ? 0.75 : 0.5, tone: 'near', label: 'Pemicu L8 siap, menuju high 4 jam' };
   }
   if (it.strat === 'xs') {
+    // owner 12 Dec 2026: red 25% until the H4 breakdown closes · yellow 50% broken, waiting for the green H1 ·
+    // yellow-green 75% green H1 formed · green 100% price below the green low, waiting for the H1 close
     if (it.stage === 'rtx') {
-      if (d != null && d <= 0) return { fill: 1, tone: 'go', label: 'RTx tembus low hijau, tunggu H1 tutup' };
-      return { fill: 0.75, tone: 'near', label: 'H1 retest aktif, tunggu tembus low hijau' };
+      if (d != null && d <= 0) return { fill: 1, tone: 'go', label: 'Di bawah low hijau, tunggu H1 tutup lalu SELL' };
+      return { fill: 0.75, tone: 'lime', label: 'H1 hijau sudah terbentuk, tunggu H1 tutup di bawah low hijau' };
     }
     if (it.stage === 'wait_green') {
-      return { fill: 0.65, tone: 'near', label: 'Low 10 candle H4 jebol kuat, tunggu 1 candle H1 hijau' };
+      return { fill: 0.5, tone: 'near', label: 'Low 10 candle H4 sudah jebol kuat, tunggu 1 candle H1 hijau' };
     }
-    if (d != null && d <= 0.33) {
-      return { fill: 0.5, tone: 'near', label: 'Di sekitar low 10 candle H4, butuh close H4 merah ≥ 1,2 ATR di bawahnya lalu H1 RTx' };
-    }
-    return { fill: 0.25, tone: 'far', label: 'Menuju low 10 candle H4 (tahap awal)' };
+    return { fill: 0.25, tone: 'far', label: d != null && d <= 0.33 ? 'Sangat dekat low 10 candle H4, belum jebol (butuh candle H4 merah kuat tutup di bawahnya)' : 'Menuju low 10 candle H4, belum jebol' };
   }
   if (d != null && d <= 0) return { fill: 1, tone: 'go', label: 'sudah lolos level, tunggu candle tutup' };
   const fill = d == null ? 0.25 : d <= 0.33 ? 0.75 : d <= 0.66 ? 0.5 : 0.25;

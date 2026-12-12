@@ -373,18 +373,19 @@ test('radar gauge: P12S only turns green (go) when H1 RTx breaks green low, neve
   assert.equal(nearFar.tone, 'far');
   assert.equal(nearFar.fill, 0.25);
 
+  // owner 12 Dec 2026: red 25% until the H4 breakdown has really closed, even right at / below the line
   const nearAtSup = radarGauge({ strat: 'xs', stage: 'near', dist: -0.05 });
-  assert.equal(nearAtSup.tone, 'near');
-  assert.equal(nearAtSup.fill, 0.5);
+  assert.equal(nearAtSup.tone, 'far');
+  assert.equal(nearAtSup.fill, 0.25);
 
   // wait_green: H4 breakdown happened, still waiting for 1 green H1 candle -> yellow (not green)
   const waitGreen = radarGauge({ strat: 'xs', stage: 'wait_green', dist: 0 });
   assert.equal(waitGreen.tone, 'near');
-  assert.equal(waitGreen.fill, 0.65);
+  assert.equal(waitGreen.fill, 0.5);
 
-  // rtx waiting above greenLow -> yellow 75% (higher than wait_green)
+  // rtx (green H1 formed) waiting above greenLow -> yellow-green 75%
   const rtxWait = radarGauge({ strat: 'xs', stage: 'rtx', dist: 0.2 });
-  assert.equal(rtxWait.tone, 'near');
+  assert.equal(rtxWait.tone, 'lime');
   assert.equal(rtxWait.fill, 0.75);
 
   // rtx breaking below greenLow (dist <= 0) -> green 100% (ready on next H1 close)

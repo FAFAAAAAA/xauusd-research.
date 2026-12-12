@@ -12,11 +12,10 @@ const P12S_RULES: Array<[string, string]> = [
   ['SELL', 'saat candle H1 tutup di bawah low candle hijau itu, maksimal 8 jam.'],
 ];
 const P12S_STAGES: Stage[] = [
-  { fill: 0.25, tone: 'far', title: 'Menuju low 10 candle', desc: 'Harga masih di atasnya.' },
-  { fill: 0.5, tone: 'near', title: 'Di sekitar low 10 candle', desc: 'Menunggu candle H4 merah kuat tutup di bawahnya.' },
-  { fill: 0.65, tone: 'near', title: 'Jebol kuat', desc: 'Menunggu 1 candle H1 hijau.' },
-  { fill: 0.75, tone: 'near', title: 'Pantulan H1 ada', desc: 'Menunggu H1 tutup di bawah low hijau.' },
-  { fill: 1, tone: 'go', title: 'Siap SELL', desc: 'Harga sudah di bawah low hijau, tinggal H1 tutup.' },
+  { fill: 0.25, tone: 'far', title: 'Dekat low 10 candle H4', desc: 'Belum jebol: menunggu candle H4 merah kuat tutup di bawahnya.' },
+  { fill: 0.5, tone: 'near', title: 'Sudah jebol', desc: 'Menunggu 1 candle H1 hijau.' },
+  { fill: 0.75, tone: 'lime', title: 'H1 hijau terbentuk', desc: 'Menunggu H1 tutup di bawah low hijau.' },
+  { fill: 1, tone: 'go', title: 'Tunggu close', desc: 'Harga sudah di bawah low hijau, tinggal H1 tutup lalu SELL.' },
 ];
 const P12B_RULES: Array<[string, string]> = [
   ['Tren BTC naik', 'BTC harian di atas EMA50 dan H1 di atas EMA200.'],
@@ -90,9 +89,10 @@ export default function RadarGuide() {
   return (
     <div className="stack rd-guide">
       <section className="rd-g-legend" aria-label="Arti warna radar">
-        <span><i className="rd-line far" aria-hidden="true"><b style={{ width: '30%' }} /></i>Jauh</span>
-        <span><i className="rd-line near" aria-hidden="true"><b style={{ width: '65%' }} /></i>Menunggu</span>
-        <span><i className="rd-line go" aria-hidden="true"><b style={{ width: '100%' }} /></i>Siap entry</span>
+        <span><i className="rd-line far" aria-hidden="true"><b style={{ width: '25%' }} /></i>Belum jebol</span>
+        <span><i className="rd-line near" aria-hidden="true"><b style={{ width: '50%' }} /></i>Jebol</span>
+        <span><i className="rd-line lime" aria-hidden="true"><b style={{ width: '75%' }} /></i>H1 hijau</span>
+        <span><i className="rd-line go" aria-hidden="true"><b style={{ width: '100%' }} /></i>Tunggu close</span>
         <span><i className="rd-held-dot" aria-hidden="true" />Ditahan</span>
         <span><i className="rd-g-ok" aria-hidden="true" />Baris hijau: filter lolos</span>
       </section>
@@ -136,14 +136,14 @@ export default function RadarGuide() {
           <text x="278" y="105" className="si-lbl u">SELL</text>
           
           {/* Stage progress pills matching real gauge colors */}
-          <rect x="14" y="120" width="56" height="18" rx="9" fill="var(--warn-tint)" />
-          <text x="42" y="132.5" textAnchor="middle" className="rd-svg-pill near">25–50%</text>
+          <rect x="14" y="120" width="56" height="18" rx="9" fill="var(--down-tint)" />
+          <text x="42" y="132.5" textAnchor="middle" className="rd-svg-pill far">25%</text>
           
           <rect x="96" y="120" width="56" height="18" rx="9" fill="var(--warn-tint)" />
-          <text x="124" y="132.5" textAnchor="middle" className="rd-svg-pill near">65%</text>
+          <text x="124" y="132.5" textAnchor="middle" className="rd-svg-pill near">50%</text>
           
-          <rect x="173" y="120" width="56" height="18" rx="9" fill="var(--warn-tint)" />
-          <text x="201" y="132.5" textAnchor="middle" className="rd-svg-pill near">75%</text>
+          <rect x="173" y="120" width="56" height="18" rx="9" fill="color-mix(in srgb, #9dbf1e 18%, transparent)" />
+          <text x="201" y="132.5" textAnchor="middle" className="rd-svg-pill lime">75%</text>
           
           <rect x="251" y="120" width="56" height="18" rx="9" fill="var(--up-tint)" />
           <text x="279" y="132.5" textAnchor="middle" className="rd-svg-pill go">100%</text>
