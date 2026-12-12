@@ -422,9 +422,14 @@ test('radar OB: distance to the resting limit in SL units, green only at the lim
   const { radarDist, radarGauge } = await import('../src/lib/core/radar-gauge');
   assert.equal(radarDist({ strat: 'ob', side: 'BUY', level: 100, trigger: 100, atr: 2 }, 101), 0.5);
   assert.equal(radarDist({ strat: 'ob', side: 'SELL', level: 100, trigger: 100, atr: 2 }, 99), 0.5);
-  assert.equal(radarGauge({ strat: 'ob', stage: 'ob_limit', dist: 0 }).tone, 'go');
-  assert.equal(radarGauge({ strat: 'ob', stage: 'ob_limit', dist: 0.4 }).tone, 'near');
-  assert.equal(radarGauge({ strat: 'ob', stage: 'ob_held', dist: 0 }).tone, 'far');
+  // owner 12 Dec 2026: red 25% limit resting outside the zone · yellow-lime 75% inside the zone · green 100% at the limit
+  const z = { zt: 101, zb: 99, atr: 2 };   // zone half width = 1 / 2 = 0.5 SL
+  assert.equal(radarGauge({ strat: 'ob', stage: 'ob_limit', dist: 0.8, ...z }).tone, 'far');
+  assert.equal(radarGauge({ strat: 'ob', stage: 'ob_limit', dist: 0.3, ...z }).tone, 'lime');
+  assert.equal(radarGauge({ strat: 'ob', stage: 'ob_limit', dist: 0, ...z }).tone, 'go');
+  const { radarShow } = await import('../src/lib/core/radar-gauge');
+  assert.equal(radarShow({ strat: 'ob', stage: 'ob_held', dist: 0.3 }), false);   // no order resting yet: not listed
+  assert.equal(radarShow({ strat: 'ob', stage: 'ob_limit', dist: 0.8 }), true);
 });
 
 test('radar P12S shows a coin only once the live price has broken the 10-candle low (owner 12 Dec 2026)', async () => {

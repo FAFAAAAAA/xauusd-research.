@@ -4,6 +4,10 @@ export interface RadarGaugeInput {
   strat: 'xs' | 'xb' | 'l8' | 'ob';
   stage?: 'near' | 'wait_green' | 'rtx' | 'l8_gate' | 'l8_ready' | 'ob_limit' | 'ob_held';
   dist: number | null;
+  /** OB only: zone edges and the SL distance (dist is in SL units) */
+  zt?: number;
+  zb?: number;
+  atr?: number;
 }
 
 export interface RadarGaugeState {
@@ -23,10 +27,11 @@ export interface RadarGaugeState {
  */
 export function radarGauge(it: RadarGaugeInput): RadarGaugeState {
   const d = it.dist;
-  if (it.strat === 'ob') {   // OB: a resting limit at the zone middle; green = price at the limit (it fills there), yellow = within 0,5 SL
-    if (it.stage !== 'ob_limit') return { fill: 0.25, tone: 'far', label: 'Setup OB, limit belum terpasang' };
-    if (d != null && d <= 0) return { fill: 1, tone: 'go', label: 'Harga di limit OB: terisi di sini' };
-    return { fill: d != null && d <= 0.5 ? 0.75 : 0.5, tone: 'near', label: 'Limit OB terpasang, menunggu harga turun/naik ke tengah zona' };
+  if (it.strat === 'ob') {   // owner 12 Dec 2026: red 25% limit resting outside the zone · yellow-lime 75% inside the zone · green 100% at the limit
+    if (d != null && d <= 0) return { fill: 1, tone: 'go', label: 'Harga sampai tengah zona: limit OB terisi di sini' };
+    const half = it.zt != null && it.zb != null && it.atr ? (it.zt - it.zb) / 2 / it.atr : 0;
+    if (d != null && d <= half) return { fill: 0.75, tone: 'lime', label: 'Harga sudah masuk zona order block, belum sampai limit' };
+    return { fill: 0.25, tone: 'far', label: 'Limit OB terpasang, harga masih di luar zona' };
   }
   if (it.strat === 'l8') {
     if (it.stage !== 'l8_ready') return { fill: 0.25, tone: 'far', label: 'Kandidat L8, pemicu BTC belum lengkap' };
@@ -68,5 +73,6 @@ export function radarDist(it: { strat: 'xs' | 'xb' | 'l8' | 'ob'; side?: 'BUY' |
  *  coins that are merely close stay hidden (owner 12 Dec 2026). Other parts are always listed. */
 export function radarShow(it: { strat: string; stage?: string; dist: number | null }): boolean {
   if (it.strat === 'xs' && (it.stage ?? 'near') === 'near') return it.dist != null && it.dist <= 0;
+  if (it.strat === 'ob') return it.stage === 'ob_limit';          // OB: only setups with a limit resting at Binance
   return true;
 }
