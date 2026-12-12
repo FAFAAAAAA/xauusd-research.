@@ -142,7 +142,7 @@ export default function RadarGuide() {
           <rect x="96" y="120" width="56" height="18" rx="9" fill="var(--warn-tint)" />
           <text x="124" y="132.5" textAnchor="middle" className="rd-svg-pill near">50%</text>
           
-          <rect x="173" y="120" width="56" height="18" rx="9" fill="color-mix(in srgb, #9dbf1e 18%, transparent)" />
+          <rect x="173" y="120" width="56" height="18" rx="9" fill="color-mix(in srgb, #cdd21f 18%, transparent)" />
           <text x="201" y="132.5" textAnchor="middle" className="rd-svg-pill lime">75%</text>
           
           <rect x="251" y="120" width="56" height="18" rx="9" fill="var(--up-tint)" />

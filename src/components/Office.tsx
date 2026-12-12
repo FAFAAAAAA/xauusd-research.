@@ -3679,7 +3679,7 @@ function drawRadarBoard(c: C, t: number) {
   if (!list.length) { c.font = mono(700, 4.2); c.fillStyle = '#6f93b8'; c.textAlign = 'center'; c.fillText('belum ada', w / 2, 12 + (h - 12) / 2); c.textAlign = 'left'; }
   const top = 13.5, rh = Math.min(8.4, (h - top - 1.5) / Math.max(1, list.length));
   list.forEach((x, i) => {
-    const y = top + rh * (i + 0.5), g = radarGaugeOf(x), f = g.fill, done = g.tone === 'go', col = g.tone === 'go' ? '#2ee59d' : g.tone === 'lime' ? '#b6dc3a' : g.tone === 'near' ? '#f2c230' : '#ff5a5a';
+    const y = top + rh * (i + 0.5), g = radarGaugeOf(x), f = g.fill, done = g.tone === 'go', col = g.tone === 'go' ? '#2ee59d' : g.tone === 'lime' ? '#dfe23a' : g.tone === 'near' ? '#f2c230' : '#ff5a5a';
     if (i % 2 === 0) { c.fillStyle = 'rgba(255,255,255,.04)'; c.fillRect(3, y - rh / 2, w - 6, rh); }
     const fs = Math.min(5.6, rh * 0.68);
     c.font = mono(800, fs); c.fillStyle = x.side === 'BUY' ? '#2ee59d' : '#ff6b6b'; c.fillText(x.side === 'BUY' ? 'B' : 'S', 4, y);
