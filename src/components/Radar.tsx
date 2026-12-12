@@ -75,28 +75,12 @@ function RadarChart({ it, tz }: { it: Item; tz: string }) {
     L.push({ price: it.sl, title: '', color: '#cf6674', width: 1 }, { price: it.tp, title: '', color: '#389b78', width: 1 });
     return L;
   }, [it]);
-  // OB box = the whole OB candle, wick to wick (display only: the bot trades the body zone). Found on H1: the last opposite
-  // candle before the BOS whose body is the reported zone.
-  const [obc, setObc] = useState<Candle | null>(null);
-  useEffect(() => {
-    if (it.strat !== 'ob' || !it.at || !it.zt || !it.zb) return;
-    let off = false;
-    fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=${it.sym}&interval=1h&endTime=${it.at}&limit=8`).then((r) => (r.ok ? r.json() : null)).then((rows) => {
-      if (off || !Array.isArray(rows)) return;
-      const cs: Candle[] = rows.map(toCandle).filter((k: Candle) => k.time < (it.at as number));
-      const opp = (k: Candle) => (it.side === 'BUY' ? k.close < k.open : k.close > k.open);
-      const tol = (it.zt as number) * 1e-6;
-      const hit = [...cs].reverse().find((k) => opp(k) && Math.abs(Math.max(k.open, k.close) - (it.zt as number)) <= tol && Math.abs(Math.min(k.open, k.close) - (it.zb as number)) <= tol)
-        ?? [...cs].reverse().find(opp) ?? null;
-      setObc(hit);
-    }).catch(() => undefined);
-    return () => { off = true; };
-  }, [it.strat, it.sym, it.at, it.zt, it.zb, it.side]);
+  // OB box = the whole OB candle, wick to wick (display only: the bot trades the body zone); the candle comes from useRadarItems
   const boxes = useMemo<ChartBox[]>(() => {
     if (it.strat !== 'ob' || !it.zt || !it.zb) return [];
     const color = '#e0b400';   // yellow, no outline (owner, 12 Dec 2026)
-    return [{ from: obc?.time ?? (it.at ?? 0) - 36e5, hi: obc?.high ?? it.zt, lo: obc?.low ?? it.zb, color, label: `OB ${it.side}` }];
-  }, [it, obc]);
+    return [{ from: it.zts ?? (it.at ?? 0) - 36e5, hi: it.zh ?? it.zt, lo: it.zl ?? it.zb, color, label: `OB ${it.side}` }];
+  }, [it]);
   return <div className="stack" style={{ gap: 10 }}>
     <Seg scroll label="Timeframe" options={TFS} value={iv} onChange={(v) => setIv(v)} />
     <div className="chartbox trade-review-chart rd-chart">

@@ -33,9 +33,8 @@ const OB_RULES: Array<[string, string]> = [
   ['SL / TP', 'Begitu limit terisi: SL 1,0 × ATR H1 dan TP 2× SL.'],
 ];
 const OB_STAGES: Stage[] = [
-  { fill: 0.25, tone: 'far', title: 'Limit terpasang', desc: 'Order menunggu di tengah zona, harga masih di luar zona. Setup yang limit-nya belum terpasang tidak ditampilkan.' },
-  { fill: 0.75, tone: 'lime', title: 'Masuk zona', desc: 'Harga sudah masuk zona order block, belum sampai tengah.' },
-  { fill: 1, tone: 'go', title: 'Di limit', desc: 'Harga sampai tengah zona: limit terisi di sini.' },
+  { fill: 0.5, tone: 'near', title: 'Sangat dekat zona', desc: 'Limit terpasang dan harga tinggal sedikit lagi ke kotak OB.' },
+  { fill: 1, tone: 'go', title: 'Masuk zona', desc: 'Harga sudah di dalam kotak OB (seluruh candle).' },
 ];
 
 function MiniCandle({ x, o, cl, hi, lo, bull }: { x: number; o: number; cl: number; hi: number; lo: number; bull: boolean }) {

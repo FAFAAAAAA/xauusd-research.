@@ -418,18 +418,22 @@ test('radar live distance: same formula as /api/radar for each strategy and stag
   assert.equal(radarDist({ strat: 'l8', level: 1, trigger: 1, atr: 1 }, null), null);
 });
 
-test('radar OB: distance to the resting limit in SL units, green only at the limit', async () => {
-  const { radarDist, radarGauge } = await import('../src/lib/core/radar-gauge');
-  assert.equal(radarDist({ strat: 'ob', side: 'BUY', level: 100, trigger: 100, atr: 2 }, 101), 0.5);
-  assert.equal(radarDist({ strat: 'ob', side: 'SELL', level: 100, trigger: 100, atr: 2 }, 99), 0.5);
-  // owner 12 Dec 2026: red 25% limit resting outside the zone · yellow-lime 75% inside the zone · green 100% at the limit
-  const z = { zt: 101, zb: 99, atr: 2 };   // zone half width = 1 / 2 = 0.5 SL
-  assert.equal(radarGauge({ strat: 'ob', stage: 'ob_limit', dist: 0.8, ...z }).tone, 'far');
-  assert.equal(radarGauge({ strat: 'ob', stage: 'ob_limit', dist: 0.3, ...z }).tone, 'lime');
-  assert.equal(radarGauge({ strat: 'ob', stage: 'ob_limit', dist: 0, ...z }).tone, 'go');
-  const { radarShow } = await import('../src/lib/core/radar-gauge');
-  assert.equal(radarShow({ strat: 'ob', stage: 'ob_held', dist: 0.3 }), false);   // no order resting yet: not listed
-  assert.equal(radarShow({ strat: 'ob', stage: 'ob_limit', dist: 0.8 }), true);
+test('radar OB: distance to the whole OB candle in SL units; yellow 50% very close, green 100% inside (owner 12 Dec 2026)', async () => {
+  const { radarDist, radarGauge, radarShow } = await import('../src/lib/core/radar-gauge');
+  // box = OB candle high / low (zh / zl); without it the body zone (zt / zb)
+  assert.equal(radarDist({ strat: 'ob', side: 'SELL', level: 100, trigger: 100, atr: 2, zh: 101, zl: 99 }, 98), 0.5);
+  assert.equal(radarDist({ strat: 'ob', side: 'BUY', level: 100, trigger: 100, atr: 2, zh: 101, zl: 99 }, 102), 0.5);
+  assert.equal(radarDist({ strat: 'ob', side: 'SELL', level: 100, trigger: 100, atr: 2, zt: 100.5, zb: 99.5 }, 98.5), 0.5);
+  assert.equal(radarDist({ strat: 'ob', side: 'SELL', level: 100, trigger: 100, atr: 2, zh: 101, zl: 99 }, 99.5), -0.25);
+  assert.equal(radarGauge({ strat: 'ob', stage: 'ob_limit', dist: 0.3 }).tone, 'near');
+  assert.equal(radarGauge({ strat: 'ob', stage: 'ob_limit', dist: 0.3 }).fill, 0.5);
+  assert.equal(radarGauge({ strat: 'ob', stage: 'ob_limit', dist: 0 }).tone, 'go');
+  assert.equal(radarGauge({ strat: 'ob', stage: 'ob_limit', dist: -0.2 }).fill, 1);
+  assert.equal(radarShow({ strat: 'ob', stage: 'ob_held', dist: 0.1 }), false);   // no order resting: never listed
+  assert.equal(radarShow({ strat: 'ob', stage: 'ob_limit', dist: 0.8 }), false);  // far, even with a limit: hidden
+  assert.equal(radarShow({ strat: 'ob', stage: 'ob_limit', dist: null }), false);
+  assert.equal(radarShow({ strat: 'ob', stage: 'ob_limit', dist: 0.5 }), true);
+  assert.equal(radarShow({ strat: 'ob', stage: 'ob_limit', dist: -0.3 }), true);
 });
 
 test('radar P12S shows a coin only once the live price has broken the 10-candle low (owner 12 Dec 2026)', async () => {

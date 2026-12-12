@@ -10,6 +10,9 @@ export interface RadarGaugeInput {
   atr?: number;
 }
 
+/** OB: listed (yellow 50%) once the live price is within this many SL distances of the OB candle (SL = 1.0 ATR H1) */
+export const OB_NEAR = 0.5;
+
 export interface RadarGaugeState {
   fill: number;
   tone: RadarGaugeTone;
@@ -27,11 +30,9 @@ export interface RadarGaugeState {
  */
 export function radarGauge(it: RadarGaugeInput): RadarGaugeState {
   const d = it.dist;
-  if (it.strat === 'ob') {   // owner 12 Dec 2026: red 25% limit resting outside the zone · yellow-lime 75% inside the zone · green 100% at the limit
-    if (d != null && d <= 0) return { fill: 1, tone: 'go', label: 'Harga sampai tengah zona: limit OB terisi di sini' };
-    const half = it.zt != null && it.zb != null && it.atr ? (it.zt - it.zb) / 2 / it.atr : 0;
-    if (d != null && d <= half) return { fill: 0.75, tone: 'lime', label: 'Harga sudah masuk zona order block, belum sampai limit' };
-    return { fill: 0.25, tone: 'far', label: 'Limit OB terpasang, harga masih di luar zona' };
+  if (it.strat === 'ob') {   // owner 12 Dec 2026: only two steps · yellow 50% very close to the OB candle · green 100% inside it
+    if (d != null && d <= 0) return { fill: 1, tone: 'go', label: 'Harga sudah masuk zona OB' };
+    return { fill: 0.5, tone: 'near', label: 'Harga sangat dekat zona OB' };
   }
   if (it.strat === 'l8') {
     if (it.stage !== 'l8_ready') return { fill: 0.25, tone: 'far', label: 'Kandidat L8, pemicu BTC belum lengkap' };
@@ -58,9 +59,12 @@ export function radarGauge(it: RadarGaugeInput): RadarGaugeState {
 }
 
 /** distance of a price to the item's level in ATRs (same as /api/radar), so the browser can redo it on live ticks */
-export function radarDist(it: { strat: 'xs' | 'xb' | 'l8' | 'ob'; side?: 'BUY' | 'SELL'; stage?: string; level: number; trigger: number; atr: number }, price: number | null): number | null {
+export function radarDist(it: { strat: 'xs' | 'xb' | 'l8' | 'ob'; side?: 'BUY' | 'SELL'; stage?: string; level: number; trigger: number; atr: number; zt?: number; zb?: number; zh?: number; zl?: number }, price: number | null): number | null {
   if (price == null || !(it.atr > 0)) return null;
-  if (it.strat === 'ob') return (it.side === 'SELL' ? it.trigger - price : price - it.trigger) / it.atr;   // distance to the limit, in SL units
+  if (it.strat === 'ob') {   // distance to the near edge of the OB candle (wick to wick; body zone until the candle is known), in SL units
+    const near = it.side === 'SELL' ? (it.zl ?? it.zb ?? it.trigger) : (it.zh ?? it.zt ?? it.trigger);
+    return (it.side === 'SELL' ? near - price : price - near) / it.atr;
+  }
   if (it.strat === 'xs') {
     if (it.stage === 'rtx') return (price - it.trigger) / it.atr;
     if (it.stage === 'wait_green') return Math.min(0.25, Math.max(0, (price - it.level) / it.atr));
@@ -73,6 +77,6 @@ export function radarDist(it: { strat: 'xs' | 'xb' | 'l8' | 'ob'; side?: 'BUY' |
  *  coins that are merely close stay hidden (owner 12 Dec 2026). Other parts are always listed. */
 export function radarShow(it: { strat: string; stage?: string; dist: number | null }): boolean {
   if (it.strat === 'xs' && (it.stage ?? 'near') === 'near') return it.dist != null && it.dist <= 0;
-  if (it.strat === 'ob') return it.stage === 'ob_limit';          // OB: only setups with a limit resting at Binance
+  if (it.strat === 'ob') return it.stage === 'ob_limit' && it.dist != null && it.dist <= OB_NEAR;   // OB: limit resting AND price very close
   return true;
 }
