@@ -11,7 +11,7 @@ export interface StrategyDossier {
   name: string;
   subtitle: string;
   side: 'SELL' | 'BUY' | 'BOTH';
-  pattern: 'ifvg' | 'sqz' | 'bigb' | 'alts' | 'break_buy' | 'dip_buy';
+  pattern: 'ifvg' | 'sqz' | 'bigb' | 'alts' | 'break_buy' | 'dip_buy' | 'ob';
   tf: string;
   schedule: string;
   entry: string;
@@ -145,7 +145,7 @@ export const STRATEGY_INFO: Record<string, StrategyDossier> = {
     name: 'OB',
     subtitle: 'Order Block H1 · Limit di Tengah OB · Pure 1:2',
     side: 'BOTH',
-    pattern: 'dip_buy',
+    pattern: 'ob',
     tf: 'H1',
     schedule: 'Tiap 1 jam · setiap tutup H1 (limit menunggu, dicek tiap ±15 detik)',
     entry: 'BOS + FVG → order block (body candle lawan terakhir) → limit di tengah OB, searah EMA50 D1 koin',
@@ -606,6 +606,29 @@ function PatternDiagram({ s }: { s: StrategyDossier }) {
           <path d="M184 78 Q 230 92, 276 110" fill="none" stroke="var(--down)" strokeWidth="1.6" strokeDasharray="3 3" opacity="0.75" />
           <circle cx="176" cy="78" r="4" fill="var(--ink)" />
           <text x="190" y="81" className="si-lbl k">SELL</text>
+        </> : s.pattern === 'ob' ? <>
+          <rect x="46" y="76" width="262" height="14" rx="2" fill="var(--up-tint)" />
+          <line x1="14" y1="46" x2="150" y2="46" stroke="var(--ink)" strokeWidth="1.1" strokeDasharray="3 2" opacity="0.55" />
+          <text x="16" y="40" className="si-lbl m">Swing high</text>
+          <text x="134" y="28" className="si-lbl u">BOS</text>
+          <rect x="84" y="64" width="48" height="9" rx="2" fill="var(--warn-tint)" />
+          <text x="136" y="72" className="si-lbl m">FVG</text>
+          <text x="48" y="104" className="si-lbl m">Order block</text>
+          <line x1="168" y1="83" x2="306" y2="83" stroke="var(--ink)" strokeWidth="1.2" />
+          <circle cx="208" cy="83" r="4" fill="var(--ink)" />
+          <text x="220" y="104" className="si-lbl k">LIMIT</text>
+          <line x1="168" y1="18" x2="306" y2="18" stroke="var(--up)" strokeWidth="1.2" strokeDasharray="4 3" />
+          <text x="304" y="14" textAnchor="end" className="si-lbl u">TP 2×</text>
+          <line x1="168" y1="114" x2="306" y2="114" stroke="var(--down)" strokeWidth="1.2" strokeDasharray="4 3" />
+          <text x="304" y="110" textAnchor="end" className="si-lbl d">SL</text>
+          {c(28, 66, 58, 54, 70, true)}
+          {c(54, 76, 90, 73, 94, false)}
+          {c(92, 88, 60, 57, 92, true)}
+          {c(124, 60, 34, 30, 64, true)}
+          {c(176, 36, 60, 33, 63, false)}
+          {c(208, 60, 83, 57, 86, false)}
+          {c(250, 82, 54, 50, 86, true)}
+          {c(284, 54, 30, 26, 57, true)}
         </> : s.pattern === 'dip_buy' ? <>
           <path d="M14 48 Q 160 40, 306 30" fill="none" stroke="var(--mute)" strokeWidth="1.2" strokeDasharray="3 3" opacity="0.7" />
           <text x="18" y="42" className="si-lbl m">Tren utama naik</text>

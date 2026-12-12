@@ -188,24 +188,29 @@ export default function RadarGuide() {
       <section className="si-card">
         <Head side="B" name="OB Buy / Sell" lead="Bot memasang limit di tengah order block H1, searah tren harian koin" chip="H1" />
         <div className="si-viz">
-          <svg viewBox="0 0 320 112" className="si-svg" role="img" aria-label="Ilustrasi order block BUY: dorongan menembus swing high, limit di tengah zona order block, SL di bawah, TP di atas">
-          <line x1="12" y1="34" x2="200" y2="34" stroke="var(--ink)" strokeWidth="1" strokeDasharray="3 2" opacity="0.5" />
-          <text x="14" y="28" className="si-lbl m">swing high (BOS)</text>
-          <rect x="70" y="66" width="238" height="14" rx="2" fill="var(--up-tint)" />
-          <line x1="70" y1="73" x2="308" y2="73" stroke="var(--ink)" strokeWidth="1.2" />
-          <text x="304" y="63" textAnchor="end" className="si-lbl m">limit tengah OB</text>
-          <MiniCandle x={40} o={52} cl={60} hi={48} lo={64} bull={false} />
-          <MiniCandle x={76} o={68} cl={78} hi={64} lo={82} bull={false} />
-          <MiniCandle x={110} o={76} cl={44} hi={40} lo={80} bull={true} />
-          <MiniCandle x={144} o={44} cl={24} hi={18} lo={48} bull={true} />
-          <MiniCandle x={180} o={28} cl={50} hi={24} lo={54} bull={false} />
-          <MiniCandle x={214} o={52} cl={70} hi={48} lo={76} bull={false} />
-          <MiniCandle x={250} o={70} cl={40} hi={36} lo={75} bull={true} />
-          <circle cx="214" cy="73" r="4" fill="none" stroke="var(--ink)" strokeWidth="1.6" />
-          <line x1="200" y1="100" x2="308" y2="100" stroke="var(--down)" strokeWidth="1.1" />
-          <text x="304" y="110" textAnchor="end" className="si-lbl d">SL 1,5 ATR</text>
-          <line x1="200" y1="10" x2="308" y2="10" stroke="var(--up)" strokeWidth="1.1" />
-          <text x="304" y="20" textAnchor="end" className="si-lbl u">TP 2× SL</text>
+          <svg viewBox="0 0 320 126" className="si-svg" role="img" aria-label="Ilustrasi order block BUY: dorongan menembus swing high meninggalkan FVG, limit di tengah zona order block, SL di bawah, TP 2x SL">
+          <rect x="46" y="76" width="262" height="14" rx="2" fill="var(--up-tint)" />
+          <line x1="14" y1="46" x2="150" y2="46" stroke="var(--ink)" strokeWidth="1.1" strokeDasharray="3 2" opacity="0.55" />
+          <text x="16" y="40" className="si-lbl m">Swing high</text>
+          <text x="134" y="28" className="si-lbl u">BOS</text>
+          <rect x="84" y="64" width="48" height="9" rx="2" fill="var(--warn-tint)" />
+          <text x="136" y="72" className="si-lbl m">FVG</text>
+          <text x="48" y="104" className="si-lbl m">Order block</text>
+          <line x1="168" y1="83" x2="306" y2="83" stroke="var(--ink)" strokeWidth="1.2" />
+          <circle cx="208" cy="83" r="4" fill="var(--ink)" />
+          <text x="220" y="104" className="si-lbl k">LIMIT</text>
+          <line x1="168" y1="18" x2="306" y2="18" stroke="var(--up)" strokeWidth="1.2" strokeDasharray="4 3" />
+          <text x="304" y="14" textAnchor="end" className="si-lbl u">TP 2×</text>
+          <line x1="168" y1="114" x2="306" y2="114" stroke="var(--down)" strokeWidth="1.2" strokeDasharray="4 3" />
+          <text x="304" y="110" textAnchor="end" className="si-lbl d">SL</text>
+          <MiniCandle x={28} o={66} cl={58} hi={54} lo={70} bull={true} />
+          <MiniCandle x={54} o={76} cl={90} hi={73} lo={94} bull={false} />
+          <MiniCandle x={92} o={88} cl={60} hi={57} lo={92} bull={true} />
+          <MiniCandle x={124} o={60} cl={34} hi={30} lo={64} bull={true} />
+          <MiniCandle x={176} o={36} cl={60} hi={33} lo={63} bull={false} />
+          <MiniCandle x={208} o={60} cl={83} hi={57} lo={86} bull={false} />
+          <MiniCandle x={250} o={82} cl={54} hi={50} lo={86} bull={true} />
+          <MiniCandle x={284} o={54} cl={30} hi={26} lo={57} bull={true} />
           </svg>
         </div>
         <p className="rd-g-sec">Syarat entry</p>
