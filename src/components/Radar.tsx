@@ -9,7 +9,6 @@ import type { ChartLevel } from './CandleChart';
 import { useRadar, type RadarItemView, type RadarView } from './radarStore';
 import { radarDist, radarGauge } from '@/lib/core/radar-gauge';
 import { useLiveKline, useLivePrices } from './liveTicks';
-import { strategyStudies } from '@/lib/core/strategy-lines';
 import RadarGuide from './RadarGuide';
 
 const CandleChart = dynamic(() => import('./CandleChart'), { ssr: false });
@@ -19,7 +18,6 @@ const CandleChart = dynamic(() => import('./CandleChart'), { ssr: false });
  * Above the list: the L8 trigger and the two confirmation filters, so a held or quiet radar explains itself. Read only. */
 type Item = RadarItemView;
 const NAME = { xs: 'P12S', xb: 'P12B', l8: 'L8' } as const;
-const IV_MS = { '15m': 9e5, '1h': 36e5, '4h': 144e5, '8h': 288e5, '1d': 864e5 } as const;
 const TFS = [['15m', 'M15'], ['1h', 'H1'], ['4h', 'H4'], ['8h', 'H8'], ['1d', 'D1']] as const;
 type Iv = (typeof TFS)[number][0];
 const toCandle = (k: any[]) => ({ time: Number(k[0]), open: Number(k[1]), high: Number(k[2]), low: Number(k[3]), close: Number(k[4]), volume: k[5] != null ? Number(k[5]) : null } as Candle);
@@ -59,22 +57,6 @@ function RadarChart({ it, tz }: { it: Item; tz: string }) {
     if (c.time > last.time) return { iv, candles: [...L, c] };
     return cur;
   }));
-  // the strategy's own trend lines (EMA50 D1 / EMA200 H1 / SuperTrend+ H4), higher-timeframe data refreshed every 5 minutes
-  const [htf, setHtf] = useState<{ d1?: Candle[]; h1?: Candle[]; h4?: Candle[] }>({});
-  useEffect(() => {
-    let off = false;
-    const load = async () => {
-      const [d1, h1, h4] = await Promise.all([
-        it.strat !== 'l8' ? fetchK(it.sym, '1d', 400) : null,
-        it.strat === 'xb' ? fetchK(it.sym, '1h', 1000) : null,
-        it.strat === 'l8' ? fetchK(it.sym, '4h', 1000) : null,
-      ]);
-      if (!off) setHtf({ d1: d1 ?? undefined, h1: h1 ?? undefined, h4: h4 ?? undefined });
-    };
-    load(); const id = window.setInterval(() => { if (document.visibilityState === 'visible') load(); }, 300_000);
-    return () => { off = true; window.clearInterval(id); };
-  }, [it.sym, it.strat]);
-  const studies = useMemo(() => (data ? strategyStudies(it.strat, data.candles, IV_MS[data.iv], htf) : undefined), [data, htf, it.strat]);
   // lines only, no words: the price label on the right axis carries the colour (grey = level / entry, red = SL, green = TP)
   const levels = useMemo<ChartLevel[]>(() => {
     const L: ChartLevel[] = [];
@@ -94,7 +76,7 @@ function RadarChart({ it, tz }: { it: Item; tz: string }) {
   return <div className="stack" style={{ gap: 10 }}>
     <Seg scroll label="Timeframe" options={TFS} value={iv} onChange={(v) => setIv(v)} />
     <div className="chartbox trade-review-chart rd-chart">
-      {data && ready ? <CandleChart candles={data.candles} timezone={tz} fitKey={`radar-${it.sym}-${data.iv}`} drawKey={it.sym} initialBars={90} levels={levels} studies={studies} tf={{ options: TFS, value: iv, onChange: setIv }} />
+      {data && ready ? <CandleChart candles={data.candles} timezone={tz} fitKey={`radar-${it.sym}-${data.iv}`} drawKey={it.sym} initialBars={90} levels={levels} tf={{ options: TFS, value: iv, onChange: setIv }} />
         : err ? <div className="empty">Chart tidak bisa dimuat.</div> : <div className="empty">{ready ? <Spinner /> : null}</div>}
       {data && ready && data.iv !== iv && !err ? <div className="cv-loading"><Spinner /></div> : null}
     </div>
