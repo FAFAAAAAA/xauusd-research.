@@ -203,6 +203,14 @@ ol.howto strong { color: var(--ink); font-weight: 600; }
 .empty-state .ei svg { width: 20px; height: 20px; }
 .empty-state p { color: var(--ink-2); max-width: 40ch; font-size: 14px; }
 .empty-inline { color: var(--mute); font-size: 14px; padding: 4px 0; }
+/* quiet note: empty / waiting / failed states (12 Dec 2026) */
+.quiet { display: flex; align-items: center; gap: 12px; padding: 6px 0; text-align: left; }
+.quiet.center { justify-content: center; padding: 12px; }
+.quiet .qi { flex: none; width: 34px; height: 34px; border-radius: 11px; background: var(--sunk); display: grid; place-items: center; color: var(--ink-2); }
+.quiet .qi svg { width: 18px; height: 18px; }
+.quiet .qt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.quiet .qt b { font-size: 14px; font-weight: 650; color: var(--ink); letter-spacing: -.005em; }
+.quiet .qt small { font-size: 12.5px; color: var(--ink-2); line-height: 1.4; }
 
 /* ======================================================================= controls */
 .btn { appearance: none; -webkit-appearance: none; border: 1px solid var(--line-2); background: var(--surface); color: var(--ink); padding: 10px 16px; border-radius: var(--r-s);

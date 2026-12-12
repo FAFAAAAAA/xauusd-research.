@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { sessionOf, tzOffsetMinutes } from '@/lib/core/time';
-import { SecHead, Seg, useSeen } from './Status';
+import { Quiet, SecHead, Seg, useSeen } from './Status';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export interface ClosedTrade { entry: number; exit: number; pnl: number; pnlR: number | null; side: string }
@@ -47,7 +47,7 @@ export function EquityChart({ trades, tz, start = 0, scale = 1 }: { trades: Clos
   useSeen(box, trades.length >= 2);
   // scrub: the point under the finger / pointer (or picked with the arrow keys); null = nothing picked
   const [pick, setPick] = useState<number | null>(null);
-  if (trades.length < 2) return <p className="mute small">Butuh minimal 2 trade untuk menggambar grafik.</p>;
+  if (trades.length < 2) return <Quiet icon="wait" title="Butuh 2 trade" />;
   // drawn at the real width: text stays 12px; height grows a little on wide screens but never balloons
   const W = Math.max(260, measured), H = Math.round(Math.min(280, Math.max(190, W * 0.32))), P = { l: start ? 60 : 48, r: 10, t: 12, b: 26 };
   const vs = pts.map((p) => p.v);
@@ -272,9 +272,9 @@ export function PeriodBreakdown({ trades, tz }: { trades: ClosedTrade[]; tz: str
             ))}
           </div>
           {list.length > 12 ? <button className="btn sm" onClick={() => setAll(!all)}>{all ? 'Tampilkan lebih sedikit' : `Tampilkan semua (${list.length})`}</button> : null}
-          {chrono ? <p className="mute small">Urutan terbaru di atas. Trade dihitung pada {word} saat entry.</p> : null}
+          {chrono ? <p className="small" style={{ color: 'var(--ink-2)' }}>Terbaru di atas</p> : null}
         </>
-      ) : <p className="mute">Belum ada trade yang selesai.</p>}
+      ) : <Quiet title="Belum ada trade selesai" />}
     </div>
   );
 }
@@ -407,7 +407,7 @@ export function PnlCalendar({ trades, tz, simple = false, renderSelection }: { t
   const selected = view.find((v) => v.key === sel);
   const heading = tab === 'day' ? `${MONTHS_FULL[M]} ${Y}` : String(Y);
 
-  if (!trades.length) return <p className="mute">Belum ada trade yang selesai.</p>;
+  if (!trades.length) return <Quiet title="Belum ada trade selesai" />;
   return (
     <div ref={seen} data-anim className="stack">
       {simple ? <>

@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { Seg, Spinner } from './Status';
+import { Quiet, Seg, Spinner } from './Status';
 import type { Candle } from '@/lib/core/types';
 import type { JournalTrade } from '@/lib/core/journal';
 
@@ -81,7 +81,7 @@ export default function LiveTradeChart({ symbol, t, tz }: { symbol: string; t: J
     <Seg scroll label="Timeframe" options={TFS} value={iv} onChange={(v) => setIv(v)} />
     <div className="chartbox trade-review-chart">
       {candles && data ? <CandleChart candles={candles} timezone={tz} fitKey={`${t.id}-${data.iv}`} drawKey={symbol} tf={{ options: TFS, value: iv, onChange: setIv }} position={{ side: t.side === 'BUY' ? 'long' : 'short', entry: t.openedAt, exit: t.closedAt ?? null, entryPrice: t.entry, stopLoss: t.sl, takeProfit: t.tp, exitPrice: t.exit ?? null } as any} />
-        : err ? <div className="empty">Chart tidak bisa dimuat.</div> : <div className="empty"><Spinner /></div>}
+        : err ? <div className="empty"><Quiet center icon="error" title="Chart gagal dimuat" /></div> : <div className="empty"><Spinner /></div>}
       {data && data.iv !== iv && !err ? <div className="cv-loading" aria-live="polite"><Spinner /></div> : null}
     </div>
     </div>

@@ -190,19 +190,19 @@ export function BotControlCard() {
         <div className="bc-card bx-detail" key={open}>
           <div className="bx-dh"><b>{({ pos: 'Posisi', brake: 'Rem', lev: 'Leverage & margin', sum: 'Ringkasan Telegram', ex: 'Koin dikecualikan', log: 'Riwayat setelan' } as Record<string, string>)[open]}</b><button type="button" aria-label="Tutup" onClick={() => setOpen(null)}>✕</button></div>
           {open === 'pos' ? <>
-            <Toggle k="xs_enabled" label="P12S · SELL jebol low 10 candle H4 + retest H1" sub="candle H4 merah kuat (≥ 1,2 ATR) tutup di bawah low 10 candle → H1 hijau lalu jebol low-nya · SL 1,2 ATR (≤ 5%) · Pure 1:2 (bot 2026.12.12.1+)" dflt />
+            <Toggle k="xs_enabled" label="P12S · SELL jebol low 10 candle H4 + retest H1" sub="Jebol low H4 + retest H1" dflt />
             {v<boolean>('xs_enabled', true) ? <Step k="max_xs_positions" label="Maks posisi P12S" by={1} lo={0} hi={6} dflt={6} /> : null}
-            <Toggle k="xb_enabled" label="P12B · BUY BIGB-RS8 Market" sub="BTC +1,8%/2j → Top-8 RS24 seluruh koin likuid · Market · SL 2,0 ATR · Pure 1:2" dflt />
+            <Toggle k="xb_enabled" label="P12B · BUY 8 koin terkuat" sub="BTC +1,8% → 8 koin terkuat" dflt />
             {v<boolean>('xb_enabled', true) ? <Step k="max_xb_positions" label="Maks posisi P12B" by={1} lo={0} hi={6} dflt={6} /> : null}
-            <Toggle k="ob_enabled" label="OB · order block H1 BUY + SELL" sub="semua koin likuid · searah EMA50 D1 koin · limit di tengah order block · SL 1,5 ATR (0,25–5%) · Pure 1:2 · tanpa tutup paksa (bot 2026.12.12.3+)" dflt />
+            <Toggle k="ob_enabled" label="OB · order block H1 BUY + SELL" sub="Limit di tengah order block" dflt />
             {v<boolean>('ob_enabled', true) ? <>
               <Step k="max_ob_positions" label="Maks posisi OB (terpisah dari maks bersamaan)" by={1} lo={0} hi={12} dflt={12} />
               <Step k="max_ob_side" label="Maks posisi OB searah" by={1} lo={1} hi={12} dflt={4} />
             </> : null}
             <Step k="gross_r_max" label="Maks posisi bersamaan P12S + P12B" by={1} lo={1} hi={12} dflt={12} />
-            <Toggle k="confirm_live" label="Konfirmasi top trader · delta · OI" sub="SELL dilewati bila L/S top trader BTC < 1,15 · P12B dilewati bila L/S ritel BTC di atas rata-rata 30 hari (bot 2026.12.10.6+) · risiko tetap sama" dflt />
-            <Toggle k="auto_update" label="Update otomatis bot" sub="cek tiap jam · hanya file bertanda tangan pemilik · error → kembali ke versi lama (bot 2026.12.10.4+)" dflt />
-            <p className="bc-sub">P12S + P12B Market, OB Limit (Pure 1:2 · NO partial · NO BE · ZERO auto-close). Risiko 0,50% ≈ DD 16% (MC P95 31%); 0,75% ≈ DD 24%.</p>
+            <Toggle k="confirm_live" label="Konfirmasi" sub="Top trader & ritel BTC" dflt />
+            <Toggle k="auto_update" label="Update otomatis" sub="Cek tiap jam" dflt />
+            <p className="bc-sub">Murni SL/TP 1:2, tanpa tutup paksa.</p>
           </> : null}
           {open === 'brake' ? <>
             <Step k="stop_balance_usdt" label="Rem saldo" unit="$" by={10} lo={0} hi={100000} dflt={0} />
@@ -212,9 +212,9 @@ export function BotControlCard() {
                 <button type="button" className="bc-mini" disabled={busy || !ls} onClick={() => send({ ...c, reset: true }, 'Hitungan kalah beruntun di-nol-kan')}>Nol-kan</button></span></div>
           </> : null}
           {open === 'lev' ? <>
-            <Toggle k="leverage_auto" label="Leverage otomatis" sub="0,5 / jarak SL, maks 20x" dflt />
+            <Toggle k="leverage_auto" label="Leverage otomatis" sub="Maks 20x" dflt />
             {!lev ? <Step k="leverage" label="Leverage tetap" unit="x" by={1} lo={1} hi={20} dflt={5} /> : null}
-            <Toggle k="margin_isolated" label="Margin Isolated" sub="mati = Cross" dflt />
+            <Toggle k="margin_isolated" label="Margin isolated" sub="Mati = cross" dflt />
           </> : null}
           {open === 'sum' ? <>
             <Toggle k="daily_summary" label="Ringkasan saldo & trade" dflt />
@@ -226,7 +226,7 @@ export function BotControlCard() {
           {open === 'log' ? (
             <div className="bx-log">{d.log?.length ? d.log.slice(0, 15).map((e: { at: number; items: string[] }) => (
               <div key={e.at}><small>{new Date(e.at).toLocaleString('id-ID', { timeZone: 'Asia/Seoul', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small>{e.items.map((x) => <p key={x}>{x}</p>)}</div>
-            )) : <p className="bc-sub">Perubahan dari website akan tercatat di sini.</p>}</div>
+            )) : <p className="bc-sub">Belum ada perubahan.</p>}</div>
           ) : null}
           {open === 'ex' ? (
             <div className="bc-row bc-col">

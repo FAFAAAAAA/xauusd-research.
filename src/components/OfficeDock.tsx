@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { call, usePeek } from '@/components/client';
 import Office, { type OfficeData, type ScreenLine } from '@/components/Office';
 import { useBtcDay } from '@/components/btcDay';
-import { useRadar } from '@/components/radarStore';
+import { useRadarItems } from '@/components/radarLive';
 import { isMt5Key } from '@/lib/core/markets';
 
 
@@ -47,8 +47,9 @@ export default function OfficeDock({ full = false, onSwipe }: { full?: boolean; 
   }, []);
   // Radar (coins close to a bot signal) for the office: ALT / BIG go on alert, the wall board lists them.
   // Shared with the Trade page card (radarStore): the last list shows at once, then refreshes every minute
-  const rv = useRadar().view;
-  const radar = useMemo<OfficeData['radar']>(() => (rv?.items ?? []).map((i) => ({ sym: i.sym, strat: i.strat, side: i.side, dist: i.dist, stage: i.stage, at: i.at })), [rv]);
+  // the very same live list as the Trade page radar (radarLive), so the wall board and the card never disagree
+  const { items: radarItems } = useRadarItems();
+  const radar = useMemo<OfficeData['radar']>(() => radarItems.map((i) => ({ sym: i.sym, strat: i.strat, side: i.side, dist: i.dist, stage: i.stage, at: i.at, zt: i.zt, zb: i.zb, atr: i.atr })), [radarItems]);
   // big US news coming up (CPI, FOMC, NFP…) for the countdown board in the lobby (every 30 minutes)
   const [cal, setCal] = useState<Array<{ title: string; at: number }>>([]);
   useEffect(() => {

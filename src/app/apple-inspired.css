@@ -1441,3 +1441,8 @@ input.bx-slider { background: linear-gradient(90deg, var(--up) 0%, var(--up) 25%
 /* coin sheet: steps toward the entry (12 Dec 2026). Monochrome; amber only for 'Ditahan' */
 /* candle countdown: in the empty corner under the price axis */
 .cv-countdown { position: absolute; right: 0; bottom: 0; z-index: 3; pointer-events: none; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+
+/* 12 Dec 2026 (owner: "tulisan abu-abu di mana-mana kurang modern"): descriptive SENTENCES use the darker secondary ink; the light
+   grey (--mute) stays only for short labels (Saldo, Hari ini, tile captions). Both pass 4.5:1 in both themes. */
+.apple-shell .page-head .sub, .td-sub, .cs-note, .bc-sub, .bc-l small, .si-sub, .si-rr-foot, .si-steps p, .si-h-sub,
+.rd-g-title p, .rd-g-foot2, .rd-stat-note, .rd-g-stages .d, .wg-foot i, .research-option small, .empty-inline, .empty { color: var(--ink-2); }

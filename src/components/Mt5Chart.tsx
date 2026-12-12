@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { Seg, Spinner } from './Status';
+import { Quiet, Seg, Spinner } from './Status';
 import type { Candle } from '@/lib/core/types';
 import type { JournalTrade } from '@/lib/core/journal';
 import { isNasKey } from '@/lib/core/markets';
@@ -51,9 +51,9 @@ export default function Mt5Chart({ inst, tz, t }: { inst: Inst; tz: string; t?: 
     <div className="chartbox trade-review-chart">
       {d && d.candles.length ? <CandleChart candles={d.candles} timezone={tz} fitKey={`mt5-${inst}-${t?.id ?? 'x'}-${d.tf}`} drawKey={`MT5-${inst}`} initialBars={t ? undefined : 90} tf={{ options: TFS, value: tf, onChange: setTf }}
         position={position as any} />
-        : empty || err ? <div className="empty">Belum ada data harga dari EA. Pasang EA v1.08 di MT5 (harga dikirim tiap 5 detik).</div> : <div className="empty"><Spinner /></div>}
+        : empty || err ? <div className="empty"><Quiet center icon="wait" title="Belum ada harga MT5" /></div> : <div className="empty"><Spinner /></div>}
       {d && d.tf !== tf ? <div className="cv-loading"><Spinner /></div> : null}
     </div>
-    {stale ? <p className="small mute" style={{ margin: 0 }}>Harga terakhir dari EA {Math.round((Date.now() - (d!.quoteAt as number)) / 60_000)} menit lalu (pasar tutup, atau MT5/VPS mati).</p> : null}
+    {stale ? <Quiet icon="wait" title={`Harga terakhir ${Math.round((Date.now() - (d!.quoteAt as number)) / 60_000)} menit lalu`} /> : null}
   </div>;
 }

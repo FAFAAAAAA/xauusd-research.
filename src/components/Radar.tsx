@@ -2,13 +2,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { createPortal } from 'react-dom';
-import { px } from './client';
-import { SecHead, Seg, Sheet, Spinner } from './Status';
+import { Quiet, SecHead, Seg, Sheet, Spinner } from './Status';
 import type { Candle } from '@/lib/core/types';
 import type { ChartLevel } from './CandleChart';
-import { useRadar, type RadarItemView, type RadarView } from './radarStore';
-import { radarDist, radarGauge, radarShow } from '@/lib/core/radar-gauge';
-import { useLiveKline, useLivePrices } from './liveTicks';
+import { type RadarItemView, type RadarView } from './radarStore';
+import { useRadarItems } from './radarLive';
+import { radarGauge } from '@/lib/core/radar-gauge';
+import { useLiveKline } from './liveTicks';
 import RadarGuide from './RadarGuide';
 
 const CandleChart = dynamic(() => import('./CandleChart'), { ssr: false });
@@ -81,7 +81,7 @@ function RadarChart({ it, tz }: { it: Item; tz: string }) {
     <Seg scroll label="Timeframe" options={TFS} value={iv} onChange={(v) => setIv(v)} />
     <div className="chartbox trade-review-chart rd-chart">
       {data && ready ? <CandleChart candles={data.candles} timezone={tz} fitKey={`radar-${it.sym}-${data.iv}`} drawKey={it.sym} initialBars={90} levels={levels} tf={{ options: TFS, value: iv, onChange: setIv }} />
-        : err ? <div className="empty">Chart tidak bisa dimuat.</div> : <div className="empty">{ready ? <Spinner /> : null}</div>}
+        : err ? <div className="empty"><Quiet center icon="error" title="Chart gagal dimuat" /></div> : <div className="empty">{ready ? <Spinner /> : null}</div>}
       {data && ready && data.iv !== iv && !err ? <div className="cv-loading"><Spinner /></div> : null}
     </div>
   </div>;
@@ -116,12 +116,8 @@ function RadarStatus({ v, checkedAt }: { v: RadarView; checkedAt?: string }) {
 
 export default function Radar({ tz }: { tz: string }) {
   useEffect(() => { import('./CandleChart').catch(() => undefined); }, []);   // chart code ready before the first tap
-  const { view: v, err } = useRadar();
-  // live prices (Binance stream, each second): the bars and the order move between the minute polls
-  const live = useLivePrices(v?.items.map((x) => x.sym) ?? []);
-  const items = useMemo(() => (v?.items ?? []).map((x) => {
-    const p = live[x.sym]; return p == null ? x : { ...x, price: p, dist: radarDist(x, p) };
-  }).filter(radarShow), [v, live]);   // P12S appears the moment the live price breaks the 10-candle low, and goes again above it
+  // the same live list as the office board (radarLive): live prices each second + the display rules
+  const { view: v, err, items } = useRadarItems();
   const [open, setOpen] = useState<Item | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
   const checkedAt = v?.builtAt ? new Date(v.builtAt).toLocaleTimeString('id-ID', { timeZone: tz, hour: '2-digit', minute: '2-digit' }) : undefined;
@@ -149,8 +145,8 @@ export default function Radar({ tz }: { tz: string }) {
         </button>
       </span>
     </SecHead>
-    {!v ? (err ? <p className="small mute">Gagal memuat radar.</p> : <div style={{ padding: 12 }}><Spinner /></div>)
-      : !items.length ? <p className="small mute" style={{ margin: 0 }}>{v.building && !v.builtAt ? 'Memindai koin…' : 'Belum ada koin yang menembus level. Bot tetap memantau tiap jam (limit OB menunggu di Binance).'}</p>
+    {!v ? (err ? <Quiet icon="error" title="Radar gagal dimuat" /> : <div style={{ padding: 12 }}><Spinner /></div>)
+      : !items.length ? (v.building && !v.builtAt ? <Quiet icon="scan" title="Memindai koin…" /> : <Quiet icon="scan" title="Radar sepi" />)
       : <div className="hcards">
         {[...items].sort((a, b) => radarGauge(b).fill - radarGauge(a).fill || (a.dist ?? 9) - (b.dist ?? 9) || (a.at ?? 0) - (b.at ?? 0)).map((it) => {
           const held = it.held;

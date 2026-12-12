@@ -57,6 +57,23 @@ export function EmptyState({ title, children, action }: { title: string; childre
   );
 }
 
+/** Quiet note (12 Dec 2026, owner: grey paragraphs looked old): small icon, a short dark title, at most one short line under it.
+ *  For empty / waiting / failed states inside cards and charts. */
+const QUIET_ICON = {
+  empty: <path d="M4 13h4l2 3h4l2-3h4M5.5 6.5 4 13v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5l-1.5-6.5A1 1 0 0 0 17.5 5.7h-11a1 1 0 0 0-1 .8z" />,
+  wait: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>,
+  error: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5v5.5M12 16.2v.3" /></>,
+  scan: <><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3" /></>,
+} as const;
+export function Quiet({ icon = 'empty', title, sub, center }: { icon?: keyof typeof QUIET_ICON; title: string; sub?: React.ReactNode; center?: boolean }) {
+  return (
+    <div className={`quiet${center ? ' center' : ''}`} role="status">
+      <span className="qi" aria-hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{QUIET_ICON[icon]}</svg></span>
+      <span className="qt"><b>{title}</b>{sub ? <small>{sub}</small> : null}</span>
+    </div>
+  );
+}
+
 /** Loading placeholder shaped like the content it stands in for (no layout jump when data arrives). */
 export function Loading({ what = 'data', variant = 'page' }: { what?: string; variant?: 'page' | 'dashboard' | 'list' | 'block' }) {
   return (

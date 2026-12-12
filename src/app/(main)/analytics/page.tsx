@@ -3,7 +3,7 @@ import { BROKER } from '@/lib/core/broker';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { call, fmt, peek, pct, px, usePeek } from '@/components/client';
-import { CountUp, EmptyState, ErrorBox, Loading, PageHead, SecHead, Seg, Sheet, Spinner, usePaneDir } from '@/components/Status';
+import { CountUp, EmptyState, ErrorBox, Loading, PageHead, Quiet, SecHead, Seg, Sheet, Spinner, usePaneDir } from '@/components/Status';
 import { DrawdownBreakdown, EquityChart, PnlCalendar, closedTrades, type ClosedTrade } from '@/components/ResultCharts';
 import { StatsBento, useResultStats } from '@/components/StatsBento';
 import { ReportButton } from '@/components/ReportImage';
@@ -431,7 +431,7 @@ function TradeDetailBody({ d, tz, symbol }: { d: any; tz: string; symbol: string
       <div className="chartbox trade-review-chart">
         {!candles ? <div className="empty"><Spinner /></div>
           : candles.length ? <CandleChart candles={candles} timezone={tz} fitKey={`${t.id}-${iv}`} position={{ side: t.side, entry: t.entry, exit: t.exit, entryPrice: t.entryPrice, stopLoss: t.stopLoss, takeProfit: t.takeProfit, exitPrice: t.exitPrice }} />
-          : <div className="empty">Candle untuk trade ini tidak ditemukan.</div>}
+          : <div className="empty"><Quiet center icon="error" title="Candle trade ini tidak ditemukan" /></div>}
       </div>
       </>}
       <div className="dt-grid">
