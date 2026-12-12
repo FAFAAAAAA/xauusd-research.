@@ -157,3 +157,62 @@ class OrderBlockDetectTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ObOrderApi:
+    """records calls; algoOrder fails while there is no position, like Binance (-4509)"""
+    def __init__(self, sl_fails=False):
+        self.calls = []; self.pos = False; self.sl_fails = sl_fails
+    def post(self, path, p):
+        self.calls.append(('POST', path, dict(p)))
+        if path == '/fapi/v1/algoOrder':
+            if not self.pos or (self.sl_fails and p['type'] == 'STOP_MARKET'): raise RuntimeError('Binance POST /fapi/v1/algoOrder: -4509')
+            return {'algoId': len(self.calls)}
+        return {'orderId': 77}
+    def get(self, path, p, signed=False):
+        self.calls.append(('GET', path, dict(p))); return {'executedQty': '6.7', 'status': 'FILLED', 'avgPrice': '87.58'}
+    def delete(self, path, p):
+        self.calls.append(('DELETE', path, dict(p))); return {}
+
+
+class ObOrderFlowTest(unittest.TestCase):
+    def bot(self, api):
+        b = object.__new__(snr_bot.Bot)
+        b.api = api; b.st = {'positions': {}, 'ob_setups': {}}; b.paused = False
+        b.cfg = {'dry_run': False, 'risk_mode': 'usdt', 'risk_usdt': 11.6, 'ob_risk_mult': 1.0, 'max_ob_positions': 12, 'max_ob_side': 4, 'stop_balance_usdt': 0}
+        b.filters = {'AAVEUSDT': {'tick': 0.01, 'step': 0.1, 'minQty': 0.1, 'maxQty': 9000, 'minNotional': 5}}
+        b.prep_symbol_margin_lev = lambda *a: None
+        self.closed = []; b.close_now = lambda sym, q, side='SELL': self.closed.append((sym, q, side))
+        snr_bot.save_state = lambda st: None; snr_bot.report = lambda *a, **k: None; snr_bot.notify = lambda *a, **k: None
+        return b
+
+    def setup(self):
+        return {'side': -1, 'entry': 87.58, 'sd': 1.73, 'top': 87.67, 'bot': 87.48, 'bos_ts': 0}
+
+    def test_limit_rests_without_a_stop(self):
+        api = ObOrderApi(); b = self.bot(api); s = self.setup()
+        b.ob_put('AAVEUSDT', s, 1)
+        self.assertEqual(s['order_id'], 77); self.assertFalse(s.get('fail'))
+        self.assertEqual([c[1] for c in api.calls if c[0] == 'POST'], ['/fapi/v1/order'])
+
+    def test_fill_places_sl_then_tp(self):
+        api = ObOrderApi(); b = self.bot(api); s = self.setup(); b.st['ob_setups']['AAVEUSDT'] = s
+        b.ob_put('AAVEUSDT', s, 1); api.pos = True; b.ob_place = lambda *a: None; b.ob_report = lambda *a: None
+        b.ob_filled('AAVEUSDT', s, {'avgPrice': '87.58'}, 6.7)
+        algo = [c[2]['type'] for c in api.calls if c[1] == '/fapi/v1/algoOrder']
+        self.assertEqual(algo, ['STOP_MARKET', 'TAKE_PROFIT_MARKET'])
+        self.assertTrue(b.st['positions']['AAVEUSDT']['sl_id']); self.assertEqual(self.closed, [])
+
+    def test_fill_without_sl_is_closed(self):
+        api = ObOrderApi(sl_fails=True); b = self.bot(api); s = self.setup(); b.st['ob_setups']['AAVEUSDT'] = s
+        b.ob_put('AAVEUSDT', s, 1); api.pos = True; b.ob_report = lambda *a: None
+        b.ob_filled('AAVEUSDT', s, {'avgPrice': '87.58'}, 6.7)
+        self.assertEqual(self.closed, [('AAVEUSDT', 6.7, 'SELL')]); self.assertNotIn('AAVEUSDT', b.st['positions'])
+        self.assertNotIn('AAVEUSDT', b.st['ob_setups'])
+
+    def test_old_sl_failures_get_another_try(self):
+        api = ObOrderApi(); b = self.bot(api)
+        b.st['ob_setups'] = {'AAVEUSDT': {**self.setup(), 'fail': 1}, 'OPUSDT': {**self.setup(), 'fail': 1, 'why': 'di bawah minimum Binance'}}
+        b.ob_put = lambda sym, s, now_s=0: s.update(order_id=1); b.ob_report = lambda *a: None; b.ob_counts = lambda: {1: 0, -1: 0}
+        b.ob_place(10 * 3600)
+        self.assertEqual(b.st['ob_setups']['AAVEUSDT'].get('order_id'), 1); self.assertIsNone(b.st['ob_setups']['OPUSDT'].get('order_id'))

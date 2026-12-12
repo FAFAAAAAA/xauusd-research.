@@ -79,7 +79,7 @@ STOP_FILE = os.path.join(HERE, 'stop.flag')
 RESET_FILE = os.path.join(HERE, 'reset.flag')
 BAT_FILE = os.path.join(HERE, 'start_bot.bat')
 TASK = 'SNR Bot'
-BOT_VERSION = '2026.12.12.5'
+BOT_VERSION = '2026.12.12.6'
 LOCK_PORT = 47219
 
 DEFAULT_CONFIG = {
@@ -835,14 +835,15 @@ class Bot:
         if mx > 0 and self.st.get('loss_streak', 0) >= mx: return 'rem kalah beruntun'
         stop = float(self.cfg.get('stop_balance_usdt') or 0)
         if stop > 0 and not self.cfg['dry_run']:
-            try:
-                bal = self.balance()
+            try:                                                   # cached 60 s: this runs every 3 s while limits rest
+                if time.time() - getattr(self, 'ob_bal_at', 0) > 60: self.ob_bal = self.balance(); self.ob_bal_at = time.time()
+                bal = self.ob_bal
                 if bal < stop: return f'rem saldo ({bal:.2f} < {stop:.0f})'
             except RuntimeError: return ''
         return ''
 
     def ob_cancel_order(self, sym, s, why):
-        """cancel the resting limit (and its pre-placed SL) of a setup that has NOT filled"""
+        """cancel the resting limit of a setup that has NOT filled (and an SL, if one was placed)"""
         if s.get('order_id') and not self.cfg['dry_run']:
             try: self.api.delete('/fapi/v1/order', {'symbol': sym, 'orderId': s['order_id']})
             except RuntimeError as e: log.warning('OB %s: batal order gagal (%s)', sym, e)
@@ -919,6 +920,10 @@ class Bot:
         max_ob_positions gets its orders cancelled (placed again when a slot frees)"""
         setups = self.st.get('ob_setups', {})
         if not setups: return
+        if not self.st.get('ob_fix6'):     # once: setups that failed only because <= .5 put the SL with the limit (-4509) get another try
+            for s in setups.values():
+                if s.get('fail') and (not s.get('why') or str(s.get('why')).startswith('SL gagal')): s.pop('fail', None); s.pop('why', None)
+            self.st['ob_fix6'] = 1
         hour = ((now_s // 3600) % 24) in OB_SKIP_UTC; brake = self.ob_brake()
         hold = hour or bool(brake)
         n = self.ob_counts(); tot = n[1] + n[-1]
@@ -956,14 +961,9 @@ class Bot:
             if '-2019' in str(e) or 'argin' in str(e):            # margin used up by other orders / positions: try again in an hour
                 log.info('OB %s: margin belum cukup untuk limit baru, dicoba lagi 1 jam lagi', sym); s['wait_until'] = (now_s or int(time.time())) + 3600; s['why'] = 'margin belum cukup'; return
             log.error('OB %s: limit gagal: %s', sym, e); s['fail'] = 1; s['why'] = f'limit gagal: {e}'[:90]; return
-        s.update(order_id=o.get('orderId'), px=px, sl_px=sl, qty=qty)
-        try:   # the stop rests with the limit, so a fill is never without SL (closePosition does nothing while there is no position)
-            a = self.api.post('/fapi/v1/algoOrder', {'algoType': 'CONDITIONAL', 'symbol': sym, 'side': ex, 'type': 'STOP_MARKET', 'triggerPrice': fmt(sl, f['tick']),
-                                                     'closePosition': 'true', 'workingType': 'CONTRACT_PRICE'})
-            s['sl_id'] = a.get('algoId')
-        except RuntimeError as e:
-            log.error('OB %s: SL gagal dipasang (%s), limit dibatalkan', sym, e); self.ob_cancel_order(sym, s, 'SL gagal'); s['fail'] = 1; s['why'] = f'SL gagal: {e}'[:90]; return
-        log.info('OB %s %s: limit %s qty %s, SL %s (risiko %.2f USDT)', side, sym, fmt(px, f['tick']), fmt(qty, f['step']), fmt(sl, f['tick']), risk)
+        # SL + TP go on at the fill (polled every few seconds): Binance refuses a closePosition stop while there is no position (-4509)
+        s.update(order_id=o.get('orderId'), px=px, sl_px=sl, qty=qty, sl_id=None)
+        log.info('OB %s %s: limit %s qty %s, SL %s dipasang saat terisi (risiko %.2f USDT)', side, sym, fmt(px, f['tick']), fmt(qty, f['step']), fmt(sl, f['tick']), risk)
 
     def ob_report(self, now_s=None):
         """send the live OB setups to the website radar (compact rows; filled ones are positions and are left out):
@@ -981,7 +981,7 @@ class Bot:
         report(self.cfg, {'event': 'ob_setups', 'at': now_s, 'hold': hold, 'err': str(self.st.get('ob_err') or '')[:200], 'items': rows[:150]})
 
     def ob_poll(self):
-        """while limits rest (every ~15 s): a fill gets its TP and becomes a normal position (SL already rests at Binance)"""
+        """while limits rest (every ~3 s): a fill gets its SL + TP and becomes a normal position"""
         setups = self.st.get('ob_setups', {})
         if self.cfg['dry_run']: return
         changed = False
@@ -1005,6 +1005,21 @@ class Bot:
         entry = float(q.get('avgPrice') or 0) or s['px']
         tp = s['px'] + s['side'] * OB_RR * abs(s['px'] - s['sl_px'])
         tp = (math.ceil if s['side'] > 0 else math.floor)(tp / f['tick'] + (-1e-9 if s['side'] > 0 else 1e-9)) * f['tick']
+        if not s.get('sl_id'):
+            try:
+                a = self.api.post('/fapi/v1/algoOrder', {'algoType': 'CONDITIONAL', 'symbol': sym, 'side': ex, 'type': 'STOP_MARKET', 'triggerPrice': fmt(s['sl_px'], f['tick']),
+                                                         'closePosition': 'true', 'workingType': 'CONTRACT_PRICE'})
+                s['sl_id'] = a.get('algoId')
+            except RuntimeError as e:      # e.g. price already beyond the SL: never hold an OB position without a stop
+                log.error('OB %s: SL gagal dipasang setelah terisi (%s), sisa limit dibatalkan & posisi ditutup', sym, e)
+                try: self.api.delete('/fapi/v1/order', {'symbol': sym, 'orderId': s['order_id']})
+                except RuntimeError: pass
+                time.sleep(0.5)
+                try: exq = max(exq, float(self.api.get('/fapi/v1/order', {'symbol': sym, 'orderId': s['order_id']}, signed=True).get('executedQty') or 0))
+                except RuntimeError: pass
+                self.close_now(sym, exq, side)
+                notify(self.cfg, f'⚠️ {coin(sym)}: SL OB gagal dipasang\n{e}\nPosisi langsung ditutup demi keamanan. Cek app Binance.', 'error')
+                self.st.get('ob_setups', {}).pop(sym, None); save_state(self.st); self.ob_report(); return
         tp_id = None
         try:
             b = self.api.post('/fapi/v1/algoOrder', {'algoType': 'CONDITIONAL', 'symbol': sym, 'side': ex, 'type': 'TAKE_PROFIT_MARKET', 'triggerPrice': fmt(tp, f['tick']),
@@ -1501,7 +1516,7 @@ class Bot:
                 except RuntimeError as e: log.warning('%s', e)
                 last_sync = time.time()
             resting = any(v.get('order_id') for v in self.st.get('ob_setups', {}).values())
-            time.sleep(15 if resting else max(1, min(30, (int(time.time()) // H1 + 1) * H1 + 20 - time.time())))   # 15 s while OB limits rest
+            time.sleep(3 if resting else max(1, min(30, (int(time.time()) // H1 + 1) * H1 + 20 - time.time())))   # 3 s while OB limits rest: SL goes on right after the fill
 
 
 def schtasks(*args):
