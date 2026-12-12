@@ -2,13 +2,13 @@ import { after } from 'next/server';
 import { api } from '@/lib/server/api';
 import { getDb } from '@/lib/server/db';
 import * as repo from '@/lib/server/repo';
-import { buildRadar, radarBar, radarView, RADAR_VERSION, type RadarData } from '@/lib/server/radar';
+import { buildRadar, radarBar, radarView, RADAR_VERSION, type ObRadar, type RadarData } from '@/lib/server/radar';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 const H1 = 3_600_000;
 
-/** Coins close to a bot signal (P12S + P12B + L8, public Binance data, bot rules), plus the live confirmation filters.
+/** Coins close to a bot signal (P12S + P12B, plus the bot's own OB setups, public Binance data, bot rules), plus the live confirmation filters.
  *  Levels rebuilt once per H1 candle; live prices & P12B BTC trigger on every call.
  *  The rebuild runs AFTER the response, so the page never waits on it:
  *  callers get the last levels (or an empty "being prepared" answer) and see the new ones on the next poll. */
@@ -54,6 +54,7 @@ export async function GET() {
       }
     }
     if (!data || data.v !== RADAR_VERSION) return { bar, builtAt: 0, items: [], btcUp: false, btcDrop: null, confirm: null, l8: null, building: true };
-    return { ...(await radarView(data, now)), building };
+    const ob = await repo.getAppSetting<ObRadar | null>(db, 'ob_radar', null);
+    return { ...(await radarView(data, now, ob)), building };
   });
 }

@@ -79,7 +79,7 @@ STOP_FILE = os.path.join(HERE, 'stop.flag')
 RESET_FILE = os.path.join(HERE, 'reset.flag')
 BAT_FILE = os.path.join(HERE, 'start_bot.bat')
 TASK = 'SNR Bot'
-BOT_VERSION = '2026.12.12.3'
+BOT_VERSION = '2026.12.12.4'
 LOCK_PORT = 47219
 
 DEFAULT_CONFIG = {
@@ -873,6 +873,7 @@ class Bot:
         self.ob_poll()                                           # book fills of the last seconds before ending touched setups
         if not self.ob_on():
             if setups: self.ob_cancel_all('OB dimatikan')
+            self.ob_report(now_s)
             return
         coins = self.liquid_coins(now_s); liq = set(coins); d1_dn = self.liq.get('d1_dn', {})
         busy = set(self.st['positions']) | set(self.st.get('pending_limits') or {})
@@ -909,6 +910,7 @@ class Bot:
         save_state(self.st)
         log.info('OB: %d setup baru, %d setup aktif', new, len(setups))
         self.ob_place(now_s)
+        self.ob_report(now_s)
 
     def ob_place(self, now_s):
         """put / pull the resting limits: none 04:00-08:00 UTC or while braked; a side with max_ob_side positions or the total at
@@ -955,6 +957,20 @@ class Bot:
             log.error('OB %s: SL gagal dipasang (%s), limit dibatalkan', sym, e); self.ob_cancel_order(sym, s, 'SL gagal'); s['fail'] = 1; return
         log.info('OB %s %s: limit %s qty %s, SL %s (risiko %.2f USDT)', side, sym, fmt(px, f['tick']), fmt(qty, f['step']), fmt(sl, f['tick']), risk)
 
+    def ob_report(self, now_s=None):
+        """send the live OB setups to the website radar (compact rows; filled ones are positions and are left out):
+        [symbol, side, zone top, zone bottom, limit, SL, TP, status, BOS time] with status l = limit resting, h = held (04-08 UTC / brake /
+        slot full), w = waiting for margin, x = not placeable (below Binance minimum / dry run)"""
+        now_s = now_s or int(time.time())
+        hold = ((now_s // 3600) % 24) in OB_SKIP_UTC
+        rows = []
+        for sym, s in self.st.get('ob_setups', {}).items():
+            if s.get('filled'): continue
+            px = s.get('px') or s['entry']; sl = s.get('sl_px') or (px - s['side'] * s['sd']); tp = px + s['side'] * OB_RR * abs(px - sl)
+            st = 'l' if s.get('order_id') else 'x' if s.get('fail') else 'w' if now_s < s.get('wait_until', 0) else 'h'
+            rows.append([sym, s['side'], round(s['top'], 10), round(s['bot'], 10), round(px, 10), round(sl, 10), round(tp, 10), st, int(s['bos_ts'])])
+        report(self.cfg, {'event': 'ob_setups', 'at': now_s, 'hold': hold, 'items': rows[:150]})
+
     def ob_poll(self):
         """while limits rest (every ~15 s): a fill gets its TP and becomes a normal position (SL already rests at Binance)"""
         setups = self.st.get('ob_setups', {})
@@ -997,6 +1013,7 @@ class Bot:
         report(self.cfg, {'event': 'open', 'strategy': 'ob', 'ticket': ticket, 'symbol': sym, 'side': side, 'price': entry, 'sl': s['sl_px'], 'tp': tp, 'lot': exq, 'time': t})
         self.bal_pushed = 0
         self.ob_place(int(time.time()))                       # a side may be full now: pull its other limits
+        self.ob_report()
 
     def open_signals(self, sigs, hb=None):
         """open the signals of one check within the per-part caps, the total cap and the brakes"""

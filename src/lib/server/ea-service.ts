@@ -42,10 +42,13 @@ function cleanBars(v: unknown, max: number): number[][] {
   return out.sort((a, c) => a[0] - c[0]);
 }
 
+/** one live OB setup from the bot (st: l limit resting, h held, w waiting for margin, x not placeable) */
+export interface ObSetup { sym: string; side: 1 | -1; top: number; bot: number; entry: number; sl: number; tp: number; st: 'l' | 'h' | 'w' | 'x'; bos: number }
+
 export async function handleEaReport(db: Db, raw: string, opts: { fetchImpl?: FetchLike; now?: number } = {}): Promise<EaResponse> {
   const now = opts.now ?? Date.now();
   // EA v1.08 sends candle history packets (400 candles, ~30 KB); everything else stays small
-  if (raw.length > 65_536 || (raw.length > 8192 && !raw.includes('"event":"bars"'))) return { status: 413, body: { ok: false, error: 'Payload too large' } };
+  if (raw.length > 65_536 || (raw.length > 8192 && !raw.includes('"event":"bars"') && !(raw.length <= 32_768 && raw.includes('"event":"ob_setups"')))) return { status: 413, body: { ok: false, error: 'Payload too large' } };
   let b: Record<string, unknown>;
   try { b = JSON.parse(raw); } catch { return { status: 400, body: { ok: false, error: 'Invalid JSON' } }; }
   const stored = await repo.getAppSetting<{ hash?: string } | null>(db, KEY, null);
@@ -77,6 +80,21 @@ export async function handleEaReport(db: Db, raw: string, opts: { fetchImpl?: Fe
     if (!inst || !['15m', '1h', '4h', '1d'].includes(tf)) return { status: 422, body: { ok: false, error: 'inst/tf tidak valid' } };
     await repo.setAppSetting(db, `mt5_bars:${inst}:${tf}`, { k: cleanBars(b.k, 500), at: now });
     return { status: 200, body: { ok: true } };
+  }
+  // Binance bot OB (2026.12.12.4+): the live order block setups for the radar (read only; rows cleaned, max 150)
+  if (b.event === 'ob_setups') {
+    const items: ObSetup[] = [];
+    for (const r of (Array.isArray(b.items) ? b.items : []).slice(0, 150) as unknown[]) {
+      if (!Array.isArray(r) || r.length < 9) continue;
+      const sym = String(r[0]).toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 24);
+      const side = Number(r[1]) > 0 ? 1 : -1, [top, bot, entry, sl, tp] = [r[2], r[3], r[4], r[5], r[6]].map(num);
+      const st = ['l', 'h', 'w', 'x'].includes(String(r[7])) ? (String(r[7]) as ObSetup['st']) : 'h';
+      const bos = num(r[8]);
+      if (!sym.endsWith('USDT') || ![top, bot, entry, sl, tp].every((x) => Number.isFinite(x) && x > 0) || !(top > bot)) continue;
+      items.push({ sym, side, top, bot, entry, sl, tp, st, bos: Number.isFinite(bos) ? (bos < 1e12 ? bos * 1000 : bos) : 0 });
+    }
+    await repo.setAppSetting(db, 'ob_radar', { at: now, hold: b.hold === true, items });
+    return { status: 200, body: { ok: true, n: items.length } };
   }
   // Binance bot: real Futures balance (wallet + unrealized P&L), shown on the Trade page
   if (b.event === 'balance') {

@@ -46,7 +46,7 @@ export interface CryptoEra {
 export const CRYPTO_ACTIVE: CryptoEra = {
   id: 'pair-a',
   name: 'PAIR A',
-  subtitle: 'P12S + P12B + L8 · Pure 1:2',
+  subtitle: 'P12S + P12B + OB · Pure 1:2',
   keys: ['xs', 'xb', 'ob'],
   startKey: 'crypto_pair_a',
   fallbackStart: 400.27,

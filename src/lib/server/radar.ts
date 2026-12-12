@@ -25,7 +25,7 @@ const PV = 5, XS_KEEP = 8, MIN_VOL = 20_000_000, NEAR = 1.0;
 const XS_SLK = 1.2, XS_BODY = 1.2, XS_BR = 0.45, XS_SL_MIN = 0.004, XS_SL_MAX = 0.05, XS_BTC_DROP = -0.03, XS_DON = 10;
 const XS_RTX_GREEN_H = 6, XS_RTX_TRIG_H = 8;
 const XB_TRIG = 0.018, XB_SLK = 2.0, XB_TOP = 8;
-export const RADAR_VERSION = 8;
+export const RADAR_VERSION = 9;
 const FD = 'https://fapi.binance.com/futures/data';
 const L8_COINS = ['1000PEPEUSDT', '1000SHIBUSDT', 'AAVEUSDT', 'ADAUSDT', 'APTUSDT', 'ARBUSDT', 'ATOMUSDT', 'AVAXUSDT', 'BCHUSDT', 'BNBUSDT', 'CRVUSDT',
   'DOGEUSDT', 'DOTUSDT', 'ETCUSDT', 'ETHUSDT', 'FILUSDT', 'HBARUSDT', 'INJUSDT', 'LDOUSDT', 'LINKUSDT', 'LTCUSDT', 'NEARUSDT', 'OPUSDT',
@@ -34,8 +34,8 @@ const L8_R2 = 0.010, L8_LAG = 0.004, L8_FLOOR = -0.005, L8_DIV = 0.55, L8_SLK = 
 const TOP_MIN = 1.15;
 
 export type K = [number, number, number, number, number, number];   // open ms, o, h, l, c, quote volume
-export type RadarStrat = 'xs' | 'xb' | 'l8';
-export type RadarStage = 'near' | 'wait_green' | 'rtx' | 'l8_gate' | 'l8_ready';
+export type RadarStrat = 'xs' | 'xb' | 'l8' | 'ob';
+export type RadarStage = 'near' | 'wait_green' | 'rtx' | 'l8_gate' | 'l8_ready' | 'ob_limit' | 'ob_held';
 /** per coin, fixed until the next H1 close (P12S) or the next minute (P12B) */
 export interface RadarBase {
   sym: string;
@@ -49,6 +49,9 @@ export interface RadarBase {
   note: string;
   stage?: RadarStage;
   at?: number;
+  /** OB zone (body of the order block candle) */
+  zt?: number;
+  zb?: number;
 }
 export interface RadarItem extends RadarBase { price: number | null; dist: number | null; status: string; held?: string; conf?: boolean }
 /** live state of the confirmations and the L8 trigger (shown above the coin list) */
@@ -352,7 +355,10 @@ async function l8Live(now: number): Promise<{ st: Omit<RadarL8, 'on'>; items: Ra
 
 let PX: { at: number; px: Record<string, number> } = { at: 0, px: {} };
 /** live view: distance of the live price to each signal, near ones only, nearest first */
-export async function radarView(data: RadarData, now: number) {
+export interface ObRadar { at: number; hold?: boolean; items: Array<{ sym: string; side: 1 | -1; top: number; bot: number; entry: number; sl: number; tp: number; st: 'l' | 'h' | 'w' | 'x'; bos: number }> }
+const OB_NOTE: Record<string, string> = { l: 'Limit terpasang di Binance', h: 'Ditahan (jam 04–08 UTC / rem / slot penuh)', w: 'Menunggu margin', x: 'Di bawah minimum Binance' };
+
+export async function radarView(data: RadarData, now: number, ob?: ObRadar | null) {
   let px: Record<string, number> = {};
   if (PX.at && now - PX.at < 15_000) px = PX.px;
   else {
@@ -374,6 +380,11 @@ export async function radarView(data: RadarData, now: number) {
   ]);
   if (xb) base.push(xb);
   if (l8) base.push(...l8.items);
+  // OB setups as the bot reported them (fresh for 75 min = one H1 scan + margin)
+  if (ob && now - ob.at < 75 * 60_000) for (const s of ob.items) {
+    base.push({ sym: s.sym, strat: 'ob', side: s.side > 0 ? 'BUY' : 'SELL', level: s.entry, trigger: s.entry, sl: s.sl, tp: s.tp, atr: Math.abs(s.entry - s.sl),
+      note: OB_NOTE[s.st] ?? '', stage: s.st === 'l' ? 'ob_limit' : 'ob_held', at: s.bos, zt: s.top, zb: s.bot });
+  }
   const topHeld = cfOn && cf.top != null && cf.top < TOP_MIN;
   const retailHeld = cfOn && cf.retail != null && cf.retailMean != null && cf.retail > cf.retailMean;
   const out: RadarItem[] = [];
@@ -388,6 +399,8 @@ export async function radarView(data: RadarData, now: number) {
       } else {
         status = dist != null && dist < 0 ? 'Sudah di bawah low 10 candle H4: sinyal jika candle H4 tutup merah ≥ 1,2 ATR di bawahnya → H1 RTx' : 'Turun ke low 10 candle H4 lalu tutup merah ≥ 1,2 ATR di bawahnya → H1 RTx';
       }
+    } else if (b.strat === 'ob') {
+      status = b.stage !== 'ob_limit' ? b.note : dist != null && dist <= 0 ? 'Harga di limit: posisi terisi di sini' : `Limit ${b.side} menunggu di tengah order block`;
     } else if (b.strat === 'l8') {
       status = b.stage !== 'l8_ready' ? 'Pemicu L8 belum lengkap (BTC +1% / 2 jam, smart money ≥ 0,55): koin ini kandidat'
         : dist != null && dist < 0 ? 'Sudah di atas high 4 jam: BUY jika candle M5 tutup hijau dengan taker ≥ 56% dan volume ≥ 1,5×'
@@ -395,14 +408,15 @@ export async function radarView(data: RadarData, now: number) {
     } else {
       status = dist != null && dist < 0 ? 'BTC sudah di atas pemicu +1,8%: BUY Top-8 RS24 jika H1 tutup di atasnya' : 'BTC naik ke pemicu +1,8% lalu H1 tutup di atasnya (BUY Top-8 RS24)';
     }
-    if (dist != null && (dist > NEAR || dist < -1)) continue;
+    if (b.strat !== 'ob' && dist != null && (dist > NEAR || dist < -1)) continue;   // OB: every live setup is shown (they are real orders)
     let held: string | undefined;
     if (b.strat === 'xs' && btcDrop != null && btcDrop < XS_BTC_DROP) held = 'Ditahan: BTC turun lebih dari 3% dalam 24 jam';
     else if (b.strat === 'xs' && topHeld) held = `Ditahan: L/S top trader BTC ${(cf.top as number).toFixed(2).replace('.', ',')} di bawah 1,15`;
     else if (b.strat === 'xb' && retailHeld) held = 'Ditahan: ritel BTC ramai long (di atas rata-rata 30 hari)';
+    if (b.strat === 'ob' && b.stage === 'ob_held') held = b.note;
     if (held) status = held;
     // confirmation passed (card shown green): P12S top-trader filter, P12B retail filter, L8 smart-money trigger; only with the switch on
-    const conf = !held && (b.strat === 'l8' ? b.stage === 'l8_ready'
+    const conf = !held && (b.strat === 'ob' ? b.stage === 'ob_limit' : b.strat === 'l8' ? b.stage === 'l8_ready'
       : cfOn && (b.strat === 'xs' ? cf.top != null && cf.top >= TOP_MIN : cf.retail != null && cf.retailMean != null && cf.retail <= cf.retailMean));
     out.push({ ...b, price, dist, status, held, conf });
   }

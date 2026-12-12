@@ -27,16 +27,16 @@ const P12B_STAGES: Stage[] = [
   { fill: 0.5, tone: 'near', title: 'Menuju pemicu +1,8%', desc: 'Merah jauh, kuning mendekati.' },
   { fill: 1, tone: 'go', title: 'Siap BUY', desc: 'BTC di atas pemicu, tinggal H1 tutup.' },
 ];
-const L8_RULES: Array<[string, string]> = [
-  ['BTC memimpin', 'naik ≥ 1% dalam 2 jam dan smart money BTC ≥ 0,55.'],
-  ['Koin tertinggal', 'naiknya kalah dari BTC dan SuperTrend+ H4-nya naik.'],
-  ['Tembus', 'candle 5 menit hijau tutup di atas high 4 jam, pembeli agresif.'],
-  ['Ramai', 'minimal 3 sinyal L8 dalam 60 menit, lalu BUY.'],
+const OB_RULES: Array<[string, string]> = [
+  ['BOS + FVG', 'candle H1 tutup melewati swing terakhir dan dorongannya meninggalkan celah (FVG).'],
+  ['Order block', 'body candle lawan terakhir sebelum dorongan itu. BUY bila harga harian koin di atas EMA50, SELL bila di bawah.'],
+  ['Limit', 'dipasang di tengah zona sampai candle H1 pertama yang menyentuh zona selesai (maks 72 jam). Tidak ada limit 04:00–08:00 UTC.'],
+  ['SL / TP', 'SL 1,5 × ATR H1 ikut dipasang bersama limit, TP 2× SL begitu terisi.'],
 ];
-const L8_STAGES: Stage[] = [
-  { fill: 0.25, tone: 'far', title: 'Kandidat', desc: 'Pemicu BTC belum lengkap.' },
-  { fill: 0.6, tone: 'near', title: 'Pemicu siap', desc: 'Koin menuju high 4 jam.' },
-  { fill: 1, tone: 'go', title: 'Siap BUY', desc: 'Di atas high 4 jam, tinggal candle 5 menit tutup.' },
+const OB_STAGES: Stage[] = [
+  { fill: 0.25, tone: 'far', title: 'Ditahan', desc: 'Setup ada, limit belum terpasang (jam 04–08 UTC, slot penuh, atau margin).' },
+  { fill: 0.6, tone: 'near', title: 'Limit terpasang', desc: 'Order menunggu di tengah zona.' },
+  { fill: 1, tone: 'go', title: 'Di limit', desc: 'Harga sampai di limit: posisi terisi di sini.' },
 ];
 
 function MiniCandle({ x, o, cl, hi, lo, bull }: { x: number; o: number; cl: number; hi: number; lo: number; bull: boolean }) {
@@ -186,12 +186,33 @@ export default function RadarGuide() {
       </section>
 
       <section className="si-card">
-        <Head side="B" name="L8 Buy" lead="Altcoin yang tertinggal saat BTC memimpin naik" chip="M5" />
+        <Head side="B" name="OB Buy / Sell" lead="Bot memasang limit di tengah order block H1, searah tren harian koin" chip="H1" />
+        <div className="si-viz">
+          <svg viewBox="0 0 320 112" className="si-svg" role="img" aria-label="Ilustrasi order block BUY: dorongan menembus swing high, limit di tengah zona order block, SL di bawah, TP di atas">
+          <line x1="12" y1="34" x2="200" y2="34" stroke="var(--ink)" strokeWidth="1" strokeDasharray="3 2" opacity="0.5" />
+          <text x="14" y="28" className="si-lbl m">swing high (BOS)</text>
+          <rect x="70" y="66" width="238" height="14" rx="2" fill="var(--up-tint)" />
+          <line x1="70" y1="73" x2="308" y2="73" stroke="var(--ink)" strokeWidth="1.2" />
+          <text x="304" y="63" textAnchor="end" className="si-lbl m">limit tengah OB</text>
+          <MiniCandle x={40} o={52} cl={60} hi={48} lo={64} bull={false} />
+          <MiniCandle x={76} o={68} cl={78} hi={64} lo={82} bull={false} />
+          <MiniCandle x={110} o={76} cl={44} hi={40} lo={80} bull={true} />
+          <MiniCandle x={144} o={44} cl={24} hi={18} lo={48} bull={true} />
+          <MiniCandle x={180} o={28} cl={50} hi={24} lo={54} bull={false} />
+          <MiniCandle x={214} o={52} cl={70} hi={48} lo={76} bull={false} />
+          <MiniCandle x={250} o={70} cl={40} hi={36} lo={75} bull={true} />
+          <circle cx="214" cy="73" r="4" fill="none" stroke="var(--ink)" strokeWidth="1.6" />
+          <line x1="200" y1="100" x2="308" y2="100" stroke="var(--down)" strokeWidth="1.1" />
+          <text x="304" y="110" textAnchor="end" className="si-lbl d">SL 1,5 ATR</text>
+          <line x1="200" y1="10" x2="308" y2="10" stroke="var(--up)" strokeWidth="1.1" />
+          <text x="304" y="20" textAnchor="end" className="si-lbl u">TP 2× SL</text>
+          </svg>
+        </div>
         <p className="rd-g-sec">Syarat entry</p>
-        <Rules items={L8_RULES} />
+        <Rules items={OB_RULES} />
         <p className="rd-g-sec">Arti garis di radar</p>
-        <Stages rows={L8_STAGES} />
-        <p className="rd-g-foot2">SL 2 × ATR H1 (1,5–6%) · TP 2× SL · maks 10 posisi · muncul beberapa kali sebulan</p>
+        <Stages rows={OB_STAGES} />
+        <p className="rd-g-foot2">Semua koin likuid · maks 12 posisi, 4 searah · tanpa tutup paksa · daftar dikirim bot tiap jam</p>
       </section>
 
       <section className="si-card">

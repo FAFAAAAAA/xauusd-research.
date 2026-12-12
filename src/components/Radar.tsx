@@ -13,11 +13,10 @@ import RadarGuide from './RadarGuide';
 
 const CandleChart = dynamic(() => import('./CandleChart'), { ssr: false });
 
-/* Radar (8 Dec 2026, PAIR A FINAL = P12S + P12B · Pure 1:2; 10 Dec: + L8 and the confirmation filters): coins close to a bot
- * signal, from /api/radar (bot rules on public Binance data, levels rebuilt every H1 close, live price and L8 each minute).
- * Above the list: the L8 trigger and the two confirmation filters, so a held or quiet radar explains itself. Read only. */
+/* Radar: coins close to a P12S / P12B signal (bot rules on public Binance data, levels rebuilt every H1 close, live price each minute)
+ * plus the bot's own live OB setups (2026.12.12.4+: limits resting at Binance). The confirmation filters are in Info radar. Read only. */
 type Item = RadarItemView;
-const NAME = { xs: 'P12S', xb: 'P12B', l8: 'L8' } as const;
+const NAME = { xs: 'P12S', xb: 'P12B', l8: 'L8', ob: 'OB' } as const;
 const TFS = [['15m', 'M15'], ['1h', 'H1'], ['4h', 'H4'], ['8h', 'H8'], ['1d', 'D1']] as const;
 type Iv = (typeof TFS)[number][0];
 const toCandle = (k: any[]) => ({ time: Number(k[0]), open: Number(k[1]), high: Number(k[2]), low: Number(k[3]), close: Number(k[4]), volume: k[5] != null ? Number(k[5]) : null } as Candle);
@@ -34,7 +33,7 @@ function Gauge({ it }: { it: Item }) {
 }
 
 function RadarChart({ it, tz }: { it: Item; tz: string }) {
-  const [iv, setIv] = useState<Iv>(it.strat === 'l8' ? '15m' : it.strat === 'xb' || it.stage === 'rtx' ? '1h' : '4h');
+  const [iv, setIv] = useState<Iv>(it.strat === 'l8' ? '15m' : it.strat === 'xb' || it.strat === 'ob' || it.stage === 'rtx' ? '1h' : '4h');
   const [data, setData] = useState<{ iv: Iv; candles: Candle[] } | null>(null);
   const [err, setErr] = useState(false);
   // the chart is built after the sheet has slid up (building it during the slide made the animation stutter on iPhone)
@@ -70,6 +69,11 @@ function RadarChart({ it, tz }: { it: Item; tz: string }) {
     }
     if (it.strat === 'xb') { L.push({ price: it.level, title: '', color: '#87909c', width: 1 }); L.push({ price: it.trigger, title: '', color: '#5f6873', width: 1 }); }
     if (it.strat === 'l8') L.push({ price: it.trigger, title: '', color: '#5f6873', width: 1 });
+    if (it.strat === 'ob') {   // zone edges (dashed), the limit at its middle (solid)
+      if (it.zt) L.push({ price: it.zt, title: '', color: '#87909c', dashed: true, width: 1 });
+      if (it.zb) L.push({ price: it.zb, title: '', color: '#87909c', dashed: true, width: 1 });
+      L.push({ price: it.trigger, title: '', color: '#5f6873', width: 1 });
+    }
     L.push({ price: it.sl, title: '', color: '#cf6674', width: 1 }, { price: it.tp, title: '', color: '#389b78', width: 1 });
     return L;
   }, [it]);
@@ -90,23 +94,15 @@ function Meter({ fill, label }: { fill: number; label: string }) {
   const f = Math.min(1, Math.max(0, fill)), tone = f >= 1 ? 'go' : f >= 0.5 ? 'near' : 'far';
   return <span className={`rd-line ${tone}`} role="img" aria-label={label}><i style={{ transform: `scaleX(${Math.max(0.04, f)})` }} /></span>;
 }
-/** the L8 trigger and the confirmation filters, live: explains why the radar is quiet or why a coin is held */
+/** the confirmation filters, live: explains why the radar is quiet or why a coin is held */
 function RadarStatus({ v, checkedAt }: { v: RadarView; checkedAt?: string }) {
-  const l8 = v.l8, cf = v.confirm;
-  if (!l8 && !cf) return null;
+  const cf = v.confirm;
+  if (!cf) return null;
   const topOk = cf?.top == null || cf.top >= 1.15;
   const retOk = cf?.retail == null || cf.retailMean == null || cf.retail <= cf.retailMean;
   return <section className="si-card rd-live" aria-label="Status live">
     <div className="rd-live-head"><h3>Status live</h3><span>diperbarui tiap menit{checkedAt ? ` · radar ${checkedAt}` : ''}</span></div>
     <div className="rd-stat">
-    {l8 ? <div className="rd-stat-block">
-      <div className="rd-stat-head"><strong>Pemicu L8</strong><span className={l8.on ? (l8.ready ? 'rd-stat-tag go' : 'rd-stat-tag') : 'rd-stat-tag'}>{!l8.on ? 'Mati di Kontrol bot' : l8.ready ? 'Siap' : 'Belum siap'}</span></div>
-      {l8.on ? <ul className="rd-stat-list">
-        <li><span className="k">BTC naik 2 jam</span><Meter fill={(l8.br2 ?? 0) / 0.01} label={`BTC 2 jam ${l8.br2 == null ? 'tidak terbaca' : pct(l8.br2)} dari syarat +1,00%`} /><strong>{l8.br2 == null ? '—' : pct(l8.br2)}<span className="mute"> / +1,00%</span></strong></li>
-        <li><span className="k">Smart money BTC</span><Meter fill={(l8.div ?? 0) / 0.55} label={`Smart money ${l8.div == null ? 'tidak terbaca' : dec(l8.div)} dari syarat 0,55`} /><strong>{l8.div == null ? '—' : dec(l8.div)}<span className="mute"> / 0,55</span></strong></li>
-      </ul> : null}
-      {l8.on ? <p className="rd-stat-note">Bot juga butuh ≥ 3 sinyal L8 dalam 1 jam dan SuperTrend+ H4 koin naik. Koin di radar sudah lolos SuperTrend+.</p> : null}
-    </div> : null}
     {cf ? <div className="rd-stat-block">
       <div className="rd-stat-head"><strong>Filter konfirmasi</strong><span className="rd-stat-tag">{cf.on ? 'Nyala' : 'Mati di Kontrol bot'}</span></div>
       <ul className="rd-stat-list cf">
@@ -154,7 +150,7 @@ export default function Radar({ tz }: { tz: string }) {
       </span>
     </SecHead>
     {!v ? (err ? <p className="small mute">Gagal memuat radar.</p> : <div style={{ padding: 12 }}><Spinner /></div>)
-      : !v.items.length ? <p className="small mute" style={{ margin: 0 }}>{v.building && !v.builtAt ? 'Memindai koin…' : 'Belum ada koin yang dekat sinyal. Bot tetap memantau tiap jam (L8 tiap 5 menit).'}</p>
+      : !v.items.length ? <p className="small mute" style={{ margin: 0 }}>{v.building && !v.builtAt ? 'Memindai koin…' : 'Belum ada koin yang dekat sinyal. Bot tetap memantau tiap jam (limit OB menunggu di Binance).'}</p>
       : <div className="hcards">
         {[...items].sort((a, b) => radarGauge(b).fill - radarGauge(a).fill || (a.dist ?? 9) - (b.dist ?? 9) || (a.at ?? 0) - (b.at ?? 0)).map((it) => {
           const held = it.held;

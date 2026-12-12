@@ -4,14 +4,14 @@
  * first slow call came back) and both always show the same list. */
 import { useEffect, useState } from 'react';
 
-export interface RadarItemView { sym: string; strat: 'xs' | 'xb' | 'l8'; side: 'BUY' | 'SELL'; level: number; trigger: number; sl: number; tp: number; atr: number; note: string; stage?: 'near' | 'wait_green' | 'rtx' | 'l8_gate' | 'l8_ready'; at?: number; price: number | null; dist: number | null; status: string; held?: string; conf?: boolean }
+export interface RadarItemView { sym: string; strat: 'xs' | 'xb' | 'l8' | 'ob'; side: 'BUY' | 'SELL'; level: number; trigger: number; sl: number; tp: number; atr: number; note: string; stage?: 'near' | 'wait_green' | 'rtx' | 'l8_gate' | 'l8_ready' | 'ob_limit' | 'ob_held'; at?: number; zt?: number; zb?: number; price: number | null; dist: number | null; status: string; held?: string; conf?: boolean }
 /** live confirmation filters (bot confirm_live) and the L8 trigger */
 export interface RadarConfirmView { on: boolean; top: number | null; retail: number | null; retailMean: number | null }
 export interface RadarL8View { on: boolean; br2: number | null; div: number | null; ready: boolean }
 export interface RadarView { bar: number; builtAt: number; items: RadarItemView[]; btcUp: boolean; btcDrop: number | null; confirm?: RadarConfirmView | null; l8?: RadarL8View | null; building?: boolean }
 export interface RadarState { view: RadarView | null; err: boolean }
 
-const KEY = 'radar-view-v6', MAX_AGE = 12 * 3_600_000;
+const KEY = 'radar-view-v7', MAX_AGE = 12 * 3_600_000;
 let state: RadarState = { view: null, err: false };
 if (typeof window !== 'undefined') try { const s = localStorage.getItem(KEY); const v = s ? JSON.parse(s) as RadarView & { savedAt?: number } : null; if (v && Date.now() - (v.savedAt ?? 0) < MAX_AGE) state = { view: v, err: false }; } catch { /* private mode / no storage */ }
 const subs = new Set<(s: RadarState) => void>();

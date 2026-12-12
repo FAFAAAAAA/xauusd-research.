@@ -1,8 +1,8 @@
 export type RadarGaugeTone = 'far' | 'near' | 'go';
 
 export interface RadarGaugeInput {
-  strat: 'xs' | 'xb' | 'l8';
-  stage?: 'near' | 'wait_green' | 'rtx' | 'l8_gate' | 'l8_ready';
+  strat: 'xs' | 'xb' | 'l8' | 'ob';
+  stage?: 'near' | 'wait_green' | 'rtx' | 'l8_gate' | 'l8_ready' | 'ob_limit' | 'ob_held';
   dist: number | null;
 }
 
@@ -23,6 +23,11 @@ export interface RadarGaugeState {
  */
 export function radarGauge(it: RadarGaugeInput): RadarGaugeState {
   const d = it.dist;
+  if (it.strat === 'ob') {   // OB: a resting limit at the zone middle; green = price at the limit (it fills there), yellow = within 0,5 SL
+    if (it.stage !== 'ob_limit') return { fill: 0.25, tone: 'far', label: 'Setup OB, limit belum terpasang' };
+    if (d != null && d <= 0) return { fill: 1, tone: 'go', label: 'Harga di limit OB: terisi di sini' };
+    return { fill: d != null && d <= 0.5 ? 0.75 : 0.5, tone: 'near', label: 'Limit OB terpasang, menunggu harga turun/naik ke tengah zona' };
+  }
   if (it.strat === 'l8') {
     if (it.stage !== 'l8_ready') return { fill: 0.25, tone: 'far', label: 'Kandidat L8, pemicu BTC belum lengkap' };
     if (d != null && d <= 0) return { fill: 1, tone: 'go', label: 'Di atas high 4 jam, tunggu candle M5 tutup' };
@@ -48,8 +53,9 @@ export function radarGauge(it: RadarGaugeInput): RadarGaugeState {
 }
 
 /** distance of a price to the item's level in ATRs (same as /api/radar), so the browser can redo it on live ticks */
-export function radarDist(it: { strat: 'xs' | 'xb' | 'l8'; stage?: string; level: number; trigger: number; atr: number }, price: number | null): number | null {
+export function radarDist(it: { strat: 'xs' | 'xb' | 'l8' | 'ob'; side?: 'BUY' | 'SELL'; stage?: string; level: number; trigger: number; atr: number }, price: number | null): number | null {
   if (price == null || !(it.atr > 0)) return null;
+  if (it.strat === 'ob') return (it.side === 'SELL' ? it.trigger - price : price - it.trigger) / it.atr;   // distance to the limit, in SL units
   if (it.strat === 'xs') {
     if (it.stage === 'rtx') return (price - it.trigger) / it.atr;
     if (it.stage === 'wait_green') return Math.min(0.25, Math.max(0, (price - it.level) / it.atr));

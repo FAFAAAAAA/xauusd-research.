@@ -304,7 +304,7 @@ test('radar P12S helpers (bot 2026.12.12.1): radarBar on H1 close, xsCandidate (
   const { radarBar, donLevel, xsCandidate, xsRecentBreakdown, supertrendPlus, RADAR_VERSION } = await import('../src/lib/server/radar');
   type K = [number, number, number, number, number, number];
   const H = 3_600_000, H4 = 4 * H;
-  assert.equal(RADAR_VERSION, 8);
+  assert.equal(RADAR_VERSION, 9);
   assert.equal(radarBar(Date.UTC(2026, 11, 8, 4, 5)), Date.UTC(2026, 11, 8, 4, 0));
   assert.equal(radarBar(Date.UTC(2026, 11, 8, 5, 59)), Date.UTC(2026, 11, 8, 5, 0));
   // 150 H4 candles drifting sideways around 100 (range ~1.0), lowest low of the last 10 candles = 99.0 at bar 145
@@ -415,4 +415,13 @@ test('radar live distance: same formula as /api/radar for each strategy and stag
   assert.equal(radarDist({ strat: 'xb', level: 98, trigger: 102, atr: 2 }, 101), 0.5);
   assert.equal(radarDist({ strat: 'l8', level: 1, trigger: 1, atr: 0 }, 1), null);
   assert.equal(radarDist({ strat: 'l8', level: 1, trigger: 1, atr: 1 }, null), null);
+});
+
+test('radar OB: distance to the resting limit in SL units, green only at the limit', async () => {
+  const { radarDist, radarGauge } = await import('../src/lib/core/radar-gauge');
+  assert.equal(radarDist({ strat: 'ob', side: 'BUY', level: 100, trigger: 100, atr: 2 }, 101), 0.5);
+  assert.equal(radarDist({ strat: 'ob', side: 'SELL', level: 100, trigger: 100, atr: 2 }, 99), 0.5);
+  assert.equal(radarGauge({ strat: 'ob', stage: 'ob_limit', dist: 0 }).tone, 'go');
+  assert.equal(radarGauge({ strat: 'ob', stage: 'ob_limit', dist: 0.4 }).tone, 'near');
+  assert.equal(radarGauge({ strat: 'ob', stage: 'ob_held', dist: 0 }).tone, 'far');
 });
