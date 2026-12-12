@@ -216,3 +216,21 @@ class ObOrderFlowTest(unittest.TestCase):
         b.ob_put = lambda sym, s, now_s=0: s.update(order_id=1); b.ob_report = lambda *a: None; b.ob_counts = lambda: {1: 0, -1: 0}
         b.ob_place(10 * 3600)
         self.assertEqual(b.st['ob_setups']['AAVEUSDT'].get('order_id'), 1); self.assertIsNone(b.st['ob_setups']['OPUSDT'].get('order_id'))
+
+
+class ObFreeMarginTest(unittest.TestCase):
+    def test_farthest_ob_limit_is_cancelled_for_p12(self):
+        api = ObOrderApi(); b = ObOrderFlowTest.bot(ObOrderFlowTest(), api)
+        api.get = lambda path, p, signed=False: {'price': {'AAVEUSDT': '86.0', 'OPUSDT': '0.05'}[p['symbol']]}
+        b.st['ob_setups'] = {'AAVEUSDT': {'order_id': 1, 'px': 87.58, 'side': -1}, 'OPUSDT': {'order_id': 2, 'px': 0.0614, 'side': -1}}
+        self.assertTrue(b.ob_free_margin('P12S'))
+        self.assertIsNone(b.st['ob_setups']['OPUSDT']['order_id']); self.assertEqual(b.st['ob_setups']['AAVEUSDT']['order_id'], 1)
+        self.assertGreater(b.st['ob_setups']['OPUSDT']['wait_until'], 0)
+
+    def test_nothing_to_free(self):
+        b = ObOrderFlowTest.bot(ObOrderFlowTest(), ObOrderApi())
+        self.assertFalse(b.ob_free_margin('P12S'))
+
+    def test_margin_error_detected(self):
+        self.assertTrue(snr_bot.is_margin_err(RuntimeError('Binance POST /fapi/v1/order: -2019 Margin is insufficient.')))
+        self.assertFalse(snr_bot.is_margin_err(RuntimeError('-4509 TIF GTE')))

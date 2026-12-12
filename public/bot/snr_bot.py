@@ -79,7 +79,7 @@ STOP_FILE = os.path.join(HERE, 'stop.flag')
 RESET_FILE = os.path.join(HERE, 'reset.flag')
 BAT_FILE = os.path.join(HERE, 'start_bot.bat')
 TASK = 'SNR Bot'
-BOT_VERSION = '2026.12.12.6'
+BOT_VERSION = '2026.12.12.7'
 LOCK_PORT = 47219
 
 DEFAULT_CONFIG = {
@@ -384,6 +384,10 @@ def closed_klines_paged(api, sym, interval, total, now_s):
 
 
 # ---------- helpers ----------
+def is_margin_err(e):
+    return '-2019' in str(e) or 'argin is insufficient' in str(e)
+
+
 def step_floor(x, step):
     return math.floor(x / step + 1e-9) * step
 
@@ -940,6 +944,20 @@ class Bot:
         if sig != self.st.get('ob_sig') or now_s - int(self.st.get('ob_rep_at') or 0) >= 300:   # radar: on every change, else every 5 min
             self.st['ob_sig'] = sig; self.ob_report(now_s)
 
+    def ob_free_margin(self, who):
+        """cancel the resting OB limit farthest from its price so a P12S/P12B entry gets the margin; it is placed again later
+        (after 30 min, or when margin allows). Returns False when no OB limit rests."""
+        rest = [(k, s) for k, s in self.st.get('ob_setups', {}).items() if s.get('order_id') and not s.get('filled')]
+        if not rest or self.cfg['dry_run']: return False
+        def far(k, s):
+            try: return abs(float(self.api.get('/fapi/v1/ticker/price', {'symbol': k})['price']) / s['px'] - 1)
+            except (RuntimeError, KeyError, TypeError, ValueError, ZeroDivisionError): return 0.0
+        k, s = max(rest, key=lambda x: far(*x))
+        self.ob_cancel_order(k, s, f'margin untuk {who}')
+        s['why'] = f'margin dipakai {who}'; s['wait_until'] = int(time.time()) + 1800
+        save_state(self.st); time.sleep(0.3)
+        return True
+
     def ob_put(self, sym, s, now_s=0):
         f = self.filters.get(sym)
         if not f: s['fail'] = 1; s['why'] = 'koin tidak ada di Binance'; return
@@ -958,7 +976,7 @@ class Bot:
             self.prep_symbol_margin_lev(sym, abs(px - sl) / px)
             o = self.api.post('/fapi/v1/order', {'symbol': sym, 'side': side, 'type': 'LIMIT', 'timeInForce': 'GTC', 'price': fmt(px, f['tick']), 'quantity': fmt(qty, f['step'])})
         except RuntimeError as e:
-            if '-2019' in str(e) or 'argin' in str(e):            # margin used up by other orders / positions: try again in an hour
+            if is_margin_err(e):            # margin used up by other orders / positions: try again in an hour
                 log.info('OB %s: margin belum cukup untuk limit baru, dicoba lagi 1 jam lagi', sym); s['wait_until'] = (now_s or int(time.time())) + 3600; s['why'] = 'margin belum cukup'; return
             log.error('OB %s: limit gagal: %s', sym, e); s['fail'] = 1; s['why'] = f'limit gagal: {e}'[:90]; return
         # SL + TP go on at the fill (polled every few seconds): Binance refuses a closePosition stop while there is no position (-4509)
@@ -1087,9 +1105,14 @@ class Bot:
                 log.info('Sinyal %s %s %s dilewati: sudah %.0f posisi terbuka (maks %.0f)', nm, side, sym, gross, gross_max); continue
             why = f'H1 retest jebol low {level}' if strat == 'xs' else f'BTC +1,8% · Top-8 RS24 ({level:+.1f}%)' if strat == 'xb' else f"BTC +{meta.get('br2', 0) * 100:.2f}%/2j · div {level:.2f}"
             log.info('Sinyal %s %s %s: harga %s, %s', nm, side, sym, close, why)
-            try:
-                ok = self.open_pos(sym, side, sl, close, strat, w, rr=meta.get('rr', RR), confirm=cf)
-            except RuntimeError as e: log.error('%s: order gagal: %s', sym, e); ok = False
+            ok = False
+            for _ in range(4):    # P12S/P12B go first: when resting OB limits hold the margin, free it (farthest limit first) and try again
+                try:
+                    ok = self.open_pos(sym, side, sl, close, strat, w, rr=meta.get('rr', RR), confirm=cf); break
+                except RuntimeError as e:
+                    if is_margin_err(e) and self.ob_free_margin(nm): continue
+                    log.error('%s: order gagal: %s', sym, e); break
+            else: log.error('%s: order gagal: margin tetap kurang setelah limit OB dibatalkan', sym)
             shadow_write(at_ms, sym, side, strat, 'buka' if ok else ('dry_run' if self.cfg['dry_run'] else 'gagal'), cf)
             busy.add(sym)
             if ok:
