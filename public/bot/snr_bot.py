@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Bot Binance USDⓈ-M Futures — Pure 1:2 TP/SL, ZERO Auto-Close. Versi 2026.12.12.1 (strategi disederhanakan 12 Des 2026):
-  P12S SELL (jebol low 10 candle H4 + retest H1, SL 1,2 ATR maks 5%) + P12B BUY (BTC +1,8% → Top-8 RS24) + L8 BUY cepat
-  (altcoin tertinggal saat BTC naik, ≥ 3 sinyal/jam, SuperTrend+ H4 naik). Backtest 155 koin 2023 – Okt 2026: ±45 trade/bln, PF 1,68, DD 28R.
-100% Market Order, NO Partial TP, NO Break-Even, ZERO Auto-Close (100% murni SL/TP di server Binance).
+Bot Binance USDⓈ-M Futures — Pure 1:2 TP/SL, ZERO Auto-Close. Versi 2026.12.12.3 (L8 dihapus, OB ditambah 12 Des 2026):
+  P12S SELL (jebol low 10 candle H4 + retest H1, SL 1,2 ATR maks 5%) + P12B BUY (BTC +1,8% → Top-8 RS24) + OB BUY/SELL
+  (order block H1 semua koin likuid, limit di tengah OB). Backtest 2023 – Nov 2026: P12S + P12B ±39 trade/bln PF 1,63 · OB ±162 trade/bln PF 1,27.
+P12S/P12B Market Order, OB Limit Order, NO Partial TP, NO Break-Even, ZERO Auto-Close (100% murni SL/TP di server Binance).
 Posisi lama dari versi sebelumnya (IFVG / SQZ / BIGB / ALTS / dll.) tetap dipantau sampai tertutup sendiri di SL / TP.
 
 P12S (SELL, journal key 'xs'), versi 2026.12.12.1 (lebih simpel), dicek tiap tutup H1 di semua altcoin USDT likuid (kecuali BTC):
@@ -29,18 +29,18 @@ Konfirmasi (confirm_live, 10 Des 2026, bisa dimatikan di website): SELL dilewati
   5m-32 PF 1,46 -> 1,71; 74-78% trade tetap; null acak p 0,006 / 0,014.
   Backtest 5m-32 2023-26: 19,9 -> 17,6 trade/bln, PF 1,56 -> 1,71, DD 27,2R -> 18,3R, Calmar 2,87 -> 4,53
   (aturan dipilih setelah melihat data: perkirakan live 20-30% lebih lemah). Delta BTC 2j & OI 24j hanya dicatat (confirm_shadow.csv).
-L8 (BUY, journal key 'l8', 10 Des 2026; diperbaiki 12 Des 2026), dicek tiap tutup candle M5 di 31 altcoin riset:
-  Pemicu   = BTC naik ≥ 1,0% dalam 2 jam (24 candle M5). (Syarat EMA20 M15 dibuang: tidak berpengaruh.)
-  Konfirm  = smart money BTC lebih bullish dari ritel: ln(L/S posisi top trader) − ln(L/S semua akun) ≥ 0,55 (data 5 menit sebelumnya).
-  Koin     = tertinggal dari BTC (naik 2 jam ≤ BTC − 0,4% dan ≥ −0,5%), candle M5 hijau menembus high 4 jam (48 candle),
-             taker buy ≥ 56% volume candle, volume ≥ 1,5 × rata-rata 24 candle sebelumnya.
-  Baru     = hanya bila ≥ 3 sinyal L8 (koin mana pun) dalam 60 menit terakhir, dan SuperTrend+ H4 koin (ATR120 × 3, 2 close) naik.
-  Exit     = Market BUY, SL = 2,0 × ATR14(H1) (jarak 1,5%..6%) · TP = 2,0 × risiko (Pure 1:2), tanpa auto-close.
-  Backtest baru (31 koin 5m, 2023 – Okt 2026): 6,2 trade/bln · WR 54% · PF 2,05 (2,13 / 1,95) · DD 10R.
-  Backtest 32 koin 2023-26: 11,4 trade/bln · PF 1,58 (2023-24 1,60 / 2025-26 1,56) · Harsh 1,38 · DD 21R. Filter tren H4/D1 diuji: tidak membantu.
-  Bersama PAIR A (5m-32): 27,3 trade/bln · PF 1,66 · Calmar 4,82. Banyak aturan dicoba (DSR rendah): perkirakan live lebih lemah.
+OB (BUY + SELL, journal key 'ob', 12 Des 2026), dicek tiap tutup H1 di semua koin USDT likuid (rata-rata volume 30 hari >= $20 jt):
+  Zona     = order block H1: candle tutup melewati swing terakhir (fractal 3, BOS); order block = BODY candle lawan terakhir
+             (maks 6 candle sebelum BOS); gerakannya meninggalkan fair value gap (candle ketiga paling lambat 1 candle sesudah BOS).
+  Arah     = BUY hanya bila close D1 koin > EMA50(D1), SELL hanya bila di bawah.
+  Entry    = LIMIT di TENGAH order block, baru dipasang setelah FVG lengkap; hidup sampai akhir candle H1 pertama yang menyentuh zona
+             (maks 72 jam); tidak ada limit 04:00-08:00 UTC; SL ikut dipasang bersama limit, TP begitu terisi.
+  Exit     = SL = 1,5 × ATR14(H1) (0,25%..5%) · TP = 2,0 × risiko (Pure 1:2) · tanpa tutup paksa.
+  Batas    = maks 12 posisi OB, maks 4 searah (terpisah dari gross_r_max).
+  Backtest 404 koin 5m, Jan 2023 – Nov 2026 (aturan bebas look-ahead, tanpa tutup paksa): 162 trade/bln · WR 42% · PF 1,27
+  (2023-24 1,23 / 2025-26 1,32) · DD 32R. Riset: research_library/experiments/btc_intraday_claude/ob_fix_notime.py.
 Semua: risiko per trade sama (risk_percent / risk_usdt dari website, default 0,50% saldo = $2 di $400), maks 6 posisi per sisi
-(maks gross_r_max = 12 bersamaan untuk P12S + P12B; L8 punya batas sendiri, default 10), maks 1 posisi per koin (One-Way Mode), 100% murni SL/TP tanpa auto-close.
+(maks gross_r_max = 12 bersamaan untuk P12S + P12B; OB punya batas sendiri: 12, maks 4 searah), maks 1 posisi per koin (One-Way Mode), 100% murni SL/TP tanpa auto-close.
 Backtest PAIR A FINAL Jan 2021 – Okt 2026 (biaya + slippage + funding nyata, 6×0,5R per sisi, 0 mismatch, 0 look-ahead):
   M30-155 : 37,2 trade/bln · WR 41,6% · PF 1,31 (Harsh 1,23) · +254R · Max DD 17,4R · Calmar 2,50 · 6/6 th · 76% bln hijau.
   Exact 5m: 19,8 trade/bln · WR 46,2% · PF 1,56 (Harsh 1,43) · +129R · Max DD 13,3R · Calmar 2,91 · 4/4 th · 72% bln hijau.
@@ -79,7 +79,7 @@ STOP_FILE = os.path.join(HERE, 'stop.flag')
 RESET_FILE = os.path.join(HERE, 'reset.flag')
 BAT_FILE = os.path.join(HERE, 'start_bot.bat')
 TASK = 'SNR Bot'
-BOT_VERSION = '2026.12.12.2'
+BOT_VERSION = '2026.12.12.3'
 LOCK_PORT = 47219
 
 DEFAULT_CONFIG = {
@@ -96,14 +96,13 @@ DEFAULT_CONFIG = {
     "xb_enabled": True,              # P12B: BUY Top-8 RS24 Market saat BTC +1,8%/2j · SL 2,0 ATR(H1) · Pure TP 1:2
     "max_xb_positions": 6,           # maks posisi P12B (default 6, bisa diatur 0..6 di website)
     "xb_risk_mult": 1.0,             # risiko P12B = 1,0 x risiko per trade
-    "l8_enabled": True,              # L8: BUY altcoin tertinggal saat BTC +1%/2j & smart money BTC bullish (M5) · SL 2,0 ATR(H1) 1,5..6% · Pure TP 1:2
-    "max_l8_positions": 10,          # maks posisi L8 (default 10, bisa diatur 0..15 di website). L8 memicu banyak koin sekaligus dan trade terbaiknya
-                                     # ada di momen ramai: backtest 31 koin maks 6 -> PF 1,41 / +86R, maks 10 -> PF 1,54 / +136R, maks 15 -> PF 1,61 / +164R
-                                     # (DD sama ±21R; hari terburuk ±-8R). Batas ini terpisah dari gross_r_max.
-    "l8_risk_mult": 1.0,             # risiko L8 = 1,0 x risiko per trade
+    "ob_enabled": True,              # OB: order block H1 (BUY + SELL searah EMA50 D1 koin) · limit di tengah OB · SL 1,5 ATR(H1) · Pure TP 1:2 · tanpa auto-close
+    "max_ob_positions": 12,          # maks posisi OB terbuka bersamaan (default 12, 0..12 di website), terpisah dari gross_r_max
+    "max_ob_side": 4,                # maks posisi OB searah (default 4): menahan drawdown saat pasar bergerak serempak
+    "ob_risk_mult": 1.0,             # risiko OB = 1,0 x risiko per trade
     "auto_update": True,             # update otomatis (cek tiap jam): hanya file bertanda tangan digital pemilik, versi lebih baru; gagal -> kembali ke versi lama
     "confirm_live": True,            # konfirmasi (10 Des 2026): SELL dilewati bila top trader L/S BTC < 1,15; risiko tetap sama (bisa dimatikan di website)
-    "gross_r_max": 12.0,             # maks posisi P12S + P12B terbuka bersamaan (default 12, bisa diatur 1..12 di website); L8 dibatasi max_l8_positions
+    "gross_r_max": 12.0,             # maks posisi P12S + P12B terbuka bersamaan (default 12, bisa diatur 1..12 di website); OB dibatasi max_ob_positions
     "stop_balance_usdt": 0,          # rem: tidak buka posisi baru bila saldo Futures di bawah angka ini (0 = mati)
     "max_loss_streak": 25,           # rem kalah beruntun (backtest PAIR A: maks 22 di M30, 15 di 5m); lanjut: python snr_bot.py --reset
     "leverage": 5,                   # leverage tetap per koin (dipakai hanya bila leverage_auto = false)
@@ -126,15 +125,11 @@ X1S_DON, X1S_H1_NEED = 10, 700     # 12 Dec 2026: breakdown = close below the lo
 X1B_TRIG, X1B_CD_H, X1B_TOPK = 0.018, 4, 8
 X1B_SLK, X1B_RR, X1B_SL_MIN, X1B_SL_MAX = 2.0, 2.0, 0.004, 0.12
 X1B_H1_LIMIT, X1B_COIN_H1 = 300, 100
-# L8 (BUY: BTC-led alt catch-up on M5 + BTC smart-money vs retail divergence, SL 2.0*ATR H1 clip 1.5%..6%, Pure TP 1:2)
-L8_COINS = ('1000PEPEUSDT', '1000SHIBUSDT', 'AAVEUSDT', 'ADAUSDT', 'APTUSDT', 'ARBUSDT', 'ATOMUSDT', 'AVAXUSDT', 'BCHUSDT', 'BNBUSDT', 'CRVUSDT',
-            'DOGEUSDT', 'DOTUSDT', 'ETCUSDT', 'ETHUSDT', 'FILUSDT', 'HBARUSDT', 'INJUSDT', 'LDOUSDT', 'LINKUSDT', 'LTCUSDT', 'NEARUSDT', 'OPUSDT',
-            'SOLUSDT', 'SUIUSDT', 'TIAUSDT', 'TRXUSDT', 'UNIUSDT', 'WLDUSDT', 'XLMUSDT', 'XRPUSDT')   # the 31 altcoins of the research
-L8_BTC_R2, L8_LAG, L8_FLOOR, L8_TBR, L8_VOLX, L8_DIV = 0.010, 0.004, -0.005, 0.56, 1.5, 0.55
-L8_SLK, L8_SL_MIN, L8_SL_MAX, L8_RR = 2.0, 0.015, 0.06, 2.0
-L8_BURST, L8_ST_PER, L8_ST_MULT, L8_ST_CONF = 3, 120, 3.0, 2   # 12 Dec 2026: >= 3 triggers in 60 min, coin SuperTrend+ H4 up
 M5 = 300
 # Legacy constants kept for older open positions
+# OB (order block H1, BUY + SELL, 12 Dec 2026): limit at the OB middle, SL 1.5 ATR14(H1) 0.25%..5%, Pure TP 2R, no auto-close
+OB_W, OB_SLK, OB_RR, OB_SL_MIN, OB_SL_MAX = 3, 1.5, 2.0, 0.0025, 0.05
+OB_LIFE_H, OB_H1_N, OB_SKIP_UTC = 72, 160, (4, 5, 6, 7)   # setup lives 72 H1 candles after the BOS; no resting orders 04:00-08:00 UTC
 A2_HOURS, IV_HOURS, SQ_HOURS, BH_HOURS = 504, 240, 96, 12
 NOT_COINS = ('USDCUSDT', 'BTCDOMUSDT', 'FDUSDUSDT', 'USDPUSDT', 'TUSDUSDT', 'DEFIUSDT')
 H1, H4, H6 = 3600, 4 * 3600, 6 * 3600
@@ -150,9 +145,9 @@ SIGN_N = int('C518208B959FD4677B0991B3A151348389871E728F659C39CBAB6E0DE1855905E4
 PUB = 'https://fapi.binance.com'   # market data for the confirmations always comes from the real market (also on testnet)
 
 # names of every part ever used (older positions still close under their own name in the journal)
-STRAT_NAME = {'xs': 'P12S', 'xb': 'P12B', 'iv': 'IFVG', 'sq': 'SQZ', 'bh': 'BIGB', 'a2': 'ALTS', 'snr': 'ALT', 'btc': 'BIG', 'mb': 'MACD', 'lst': 'LISTING', 'z7': 'Z7', 'bz': 'BZ', 'v2s': 'V2B SELL', 'v2b': 'V2B BUY', 'l8': 'L8'}
+STRAT_NAME = {'xs': 'P12S', 'xb': 'P12B', 'iv': 'IFVG', 'sq': 'SQZ', 'bh': 'BIGB', 'a2': 'ALTS', 'snr': 'ALT', 'btc': 'BIG', 'mb': 'MACD', 'lst': 'LISTING', 'z7': 'Z7', 'bz': 'BZ', 'v2s': 'V2B SELL', 'v2b': 'V2B BUY', 'l8': 'L8', 'ob': 'OB'}
 EXPIRE_HOURS = {'iv': IV_HOURS, 'sq': SQ_HOURS, 'bh': BH_HOURS, 'a2': A2_HOURS}   # P12S & P12B: ZERO auto-close (not in EXPIRE_HOURS)
-PARTS = ('xs', 'xb', 'l8')
+PARTS = ('xs', 'xb')                     # market-order parts; OB rests limits on its own path (scan_ob / ob_poll)
 
 log = logging.getLogger('snr')
 
@@ -287,6 +282,40 @@ def x1s_h4_signal(h4):
     return a4, (o - c) / a4, lvl
 
 
+def ob_detect(h1):
+    """Order block setups whose limit order may start NOW, on closed H1 candles (oldest first, last row = the candle that just closed).
+    Rule = research btc_intraday_claude/ob_fix.py (look-ahead-free): a candle j (the last or the one before) closes beyond the most recent
+    fractal-3 swing confirmed before it (BOS: BUY close > swing high, previous close <= it; SELL mirrored); the order block is the last
+    opposite-colour candle among the 6 before j (zone = its BODY); the move must leave a fair value gap whose third candle is at most j+1;
+    the limit only exists after max(j, FVG third candle) has closed, and that candle must be the last one. A touch of the zone or a close
+    beyond its far side before then kills the setup. Returns dicts: side (1 BUY / -1 SELL), top, bot, entry (zone middle), ob_ts, bos_ts."""
+    n = len(h1)
+    if n < 40: return []
+    o = [r[1] for r in h1]; h = [r[2] for r in h1]; l = [r[3] for r in h1]; c = [r[4] for r in h1]
+    w = OB_W
+    def swing(j, side):                       # most recent swing confirmed by candle j-1 (pivot p with p + w <= j - 1)
+        for p in range(j - 1 - w, w - 1, -1):
+            seg = h[p - w:p + w + 1] if side > 0 else l[p - w:p + w + 1]
+            if (side > 0 and h[p] == max(seg)) or (side < 0 and l[p] == min(seg)): return h[p] if side > 0 else l[p]
+        return None
+    out = []
+    for j in (n - 1, n - 2):
+        for side in (1, -1):
+            lvl = swing(j, side)
+            if lvl is None: continue
+            if not ((side > 0 and c[j] > lvl and c[j - 1] <= lvl) or (side < 0 and c[j] < lvl and c[j - 1] >= lvl)): continue
+            ob = next((q for q in range(j - 1, max(j - 7, 0), -1) if (side > 0 and c[q] < o[q]) or (side < 0 and c[q] > o[q])), -1)
+            if ob < 1: continue
+            fq = next((q for q in range(ob + 1, min(j + 1, n - 1)) if (side > 0 and l[q + 1] > h[q - 1]) or (side < 0 and h[q + 1] < l[q - 1])), -1)
+            if fq < 0 or max(j, fq + 1) != n - 1: continue
+            top, bot = max(o[ob], c[ob]), min(o[ob], c[ob])
+            if not top > bot: continue
+            dead = any((side > 0 and (l[q] <= top or c[q] < bot)) or (side < 0 and (h[q] >= bot or c[q] > top)) for q in range(j + 1, n))
+            if dead: continue
+            out.append({'side': side, 'top': top, 'bot': bot, 'entry': (top + bot) / 2, 'ob_ts': h1[ob][0], 'bos_ts': h1[j][0]})
+    return out
+
+
 def x1b_btc_trigger(h1, d1):
     """P12B (BIGB) trigger on BTCUSDT for the LAST closed H1 candle: D1 close > EMA50(D1), H1 close > EMA200(H1),
     and 2h return >= 1.8%. Cooldown (4h) is enforced by caller. Returns (r2, r24) or None."""
@@ -298,73 +327,6 @@ def x1b_btc_trigger(h1, d1):
     if not (d1c[-1] > ema_last(d1c, 50) and c[-1] > ema_last(c, 200)): return None
     r24 = c[-1] / c[-25] - 1 if len(c) >= 26 else 0.0
     return r2, r24
-
-
-def k5_rows(api, sym, limit, now_s):
-    """closed 5m candles, oldest first: [open_s, open, high, low, close, base volume, taker buy base volume]"""
-    rows = api.get('/fapi/v1/klines', {'symbol': sym, 'interval': '5m', 'limit': limit})
-    return [[int(r[0]) // 1000, float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5]), float(r[9])] for r in rows if int(r[6]) // 1000 < now_s]
-
-
-def l8_btc_gate(b5):
-    """L8 BTC trigger on the last closed 5m candle: 2h return (24 candles) >= 1.0% (12 Dec 2026: the EMA20(M15) condition was dropped;
-    it changed nothing in the backtest). Returns the 2h return or None."""
-    if len(b5) < 25 or b5[-25][0] != b5[-1][0] - 24 * M5: return None
-    r2 = b5[-1][4] / b5[-25][4] - 1
-    return r2 if r2 >= L8_BTC_R2 else None
-
-
-def supertrend_plus(k, per=L8_ST_PER, mult=L8_ST_MULT, need=L8_ST_CONF):
-    """SuperTrend+ (Electrified style, offline approximation used in the research): ATR = simple mean of the true range over `per`
-    candles, bands hl2 -/+ mult*ATR that ratchet like the classic SuperTrend, and a reversal only after `need` CONSECUTIVE closes beyond
-    the band. k = closed candles oldest first. Returns the trend of the last candle (+1 up / -1 down) or 0 if too short."""
-    n = len(k)
-    if n < per + 30: return 0
-    tr = [k[0][2] - k[0][3]] + [max(k[i][2] - k[i][3], abs(k[i][2] - k[i - 1][4]), abs(k[i][3] - k[i - 1][4])) for i in range(1, n)]
-    up = dn = None; trend = 1; cnt = 0; s = sum(tr[:per])
-    for i in range(per - 1, n):
-        if i >= per: s += tr[i] - tr[i - per]
-        atr = s / per; src = (k[i][2] + k[i][3]) / 2; u = src - mult * atr; d = src + mult * atr
-        if up is None: up, dn = u, d; continue
-        u1, d1 = up, dn
-        up = max(u, u1) if k[i - 1][4] > u1 else u
-        dn = min(d, d1) if k[i - 1][4] < d1 else d
-        c = k[i][4]
-        if (trend == 1 and c < u1) or (trend == -1 and c > d1):
-            cnt += 1
-            if cnt >= need: trend = -trend; cnt = 0
-        else:
-            cnt = 0
-    return trend
-
-
-def l8_coin_signal(k, br2):
-    """L8 coin rule on the last closed 5m candle (k = k5_rows, needs 49 contiguous candles): lagging BTC (2h return <= BTC - 0.4%
-    and >= -0.5%), green candle closing above the prior 48-candle high, taker buy >= 56% of its volume, volume >= 1.5 x the prior
-    24-candle average. Returns the taker-buy share or None."""
-    if len(k) < 49 or k[-49][0] != k[-1][0] - 48 * M5: return None
-    _, o, _, _, c, v, tb = k[-1]
-    c24 = k[-25][4]
-    if not (c24 > 0 and L8_FLOOR <= c / c24 - 1 <= br2 - L8_LAG and c > o): return None
-    tbr = tb / v if v > 0 else 0.5
-    if tbr < L8_TBR or v < L8_VOLX * sum(r[5] for r in k[-25:-1]) / 24: return None
-    return tbr if c > max(r[2] for r in k[-49:-1]) else None
-
-
-def btc_div(at_ms):
-    """BTC smart-money vs retail: ln(top-trader POSITION L/S) - ln(ALL-ACCOUNT L/S) from the 5m rows stamped <= at_ms - 5 min
-    (= Binance metrics sum_toptrader_long_short_ratio / count_long_short_ratio, same lag as the research). None if unreadable."""
-    def last(path):
-        end = at_ms - 300_000
-        rows = requests.get(PUB + path, params={'symbol': 'BTCUSDT', 'period': '5m', 'limit': 3, 'endTime': end}, timeout=8).json()
-        rows = [x for x in rows if int(x['timestamp']) <= end]
-        if not rows or end - int(rows[-1]['timestamp']) > 3_600_000: return None
-        return float(rows[-1]['longShortRatio'])
-    try:
-        top, acc = last('/futures/data/topLongShortPositionRatio'), last('/futures/data/globalLongShortAccountRatio')
-    except (requests.RequestException, ValueError, KeyError, TypeError) as e:
-        log.warning('Div BTC tidak terbaca: %s', e); return None
-    return math.log(top) - math.log(acc) if top and acc and top > 0 and acc > 0 else None
 
 
 def btc_retail_crowded(at_ms):
@@ -856,53 +818,185 @@ class Bot:
                 sigs.append((sym, 'BUY', cl - sd, cl, round(rs24 * 100, 2), 'xb', {'rr': X1B_RR}))
         return sigs
 
-    def scan_l8(self, now_s, t5):
-        """L8 BUY at every closed 5m candle (t5 = its close time), bot 2026.12.12.1: BTC +1.0%/2h -> BTC smart-money div >= 0.55 ->
-        lagging research altcoins breaking their 4h high with aggressive buying. Only when >= 3 such triggers (any of the 31 coins, also coins
-        already held) fired in the last 60 min, and only on coins whose SuperTrend+ H4 trend is UP. Market BUY, SL 2.0*ATR14(H1) 1.5%..6%, TP 2R."""
-        if not self.cfg.get('l8_enabled') or int(self.cfg.get('max_l8_positions') or 0) <= 0: return []
+    # ----- OB: order block H1 with a resting limit at the zone middle (bot 2026.12.12.3) -----
+    def ob_on(self):
+        return bool(self.cfg.get('ob_enabled')) and int(self.cfg.get('max_ob_positions') or 0) > 0
+
+    def ob_counts(self):
+        n = {1: 0, -1: 0}
+        for v in self.st['positions'].values():
+            if strat_of(v) == 'ob': n[1 if v.get('side') == 'BUY' else -1] += 1
+        return n
+
+    def ob_brake(self):
+        """True while new OB orders must not rest: paused, loss-streak brake, balance brake"""
+        if self.paused: return True
+        mx = int(self.cfg.get('max_loss_streak') or 0)
+        if mx > 0 and self.st.get('loss_streak', 0) >= mx: return True
+        stop = float(self.cfg.get('stop_balance_usdt') or 0)
+        if stop > 0 and not self.cfg['dry_run']:
+            try: return self.balance() < stop
+            except RuntimeError: return False
+        return False
+
+    def ob_cancel_order(self, sym, s, why):
+        """cancel the resting limit (and its pre-placed SL) of a setup that has NOT filled"""
+        if s.get('order_id') and not self.cfg['dry_run']:
+            try: self.api.delete('/fapi/v1/order', {'symbol': sym, 'orderId': s['order_id']})
+            except RuntimeError as e: log.warning('OB %s: batal order gagal (%s)', sym, e)
+            if s.get('sl_id'):
+                try: self.api.delete('/fapi/v1/algoOrder', {'algoId': s['sl_id']})
+                except RuntimeError as e: log.warning('OB %s: batal SL gagal (%s)', sym, e)
+        if s.get('order_id'): log.info('OB %s: limit dibatalkan (%s)', sym, why)
+        s['order_id'] = None; s['sl_id'] = None
+
+    def ob_drop(self, sym, why):
+        s = self.st.get('ob_setups', {}).pop(sym, None)
+        if not s: return
+        if s.get('filled'):
+            if s.get('order_id') and not self.cfg['dry_run']:            # partly filled: cancel what is left, the position keeps its SL/TP
+                try: self.api.delete('/fapi/v1/order', {'symbol': sym, 'orderId': s['order_id']})
+                except RuntimeError: pass
+        else:
+            self.ob_cancel_order(sym, s, why)
+        log.info('OB %s: setup selesai (%s)', sym, why)
+
+    def ob_cancel_all(self, why):
+        for sym in list(self.st.get('ob_setups', {})): self.ob_drop(sym, why)
+        save_state(self.st)
+
+    def scan_ob(self, now_s, hb):
+        """every H1 close: end setups whose zone was touched (the limit only lives until the end of the first touching candle, like the
+        backtest), was closed through or is older than 72 H1 candles; find new setups on liquid coins in their D1 EMA50 direction; then
+        place / cancel the resting limits (04:00-08:00 UTC none, max per side, max total)."""
+        setups = self.st.setdefault('ob_setups', {}); used = self.st.setdefault('ob_used', {})
+        self.ob_poll()                                           # book fills of the last seconds before ending touched setups
+        if not self.ob_on():
+            if setups: self.ob_cancel_all('OB dimatikan')
+            return
+        coins = self.liquid_coins(now_s); liq = set(coins); d1_dn = self.liq.get('d1_dn', {})
+        busy = set(self.st['positions']) | set(self.st.get('pending_limits') or {})
+        new = 0
+        for sym in list(dict.fromkeys(list(setups) + coins)):
+            try:
+                h1 = closed_klines(self.api, sym, '1h', OB_H1_N, now_s)
+            except Exception as e:
+                log.warning('OB %s: %s', sym, e); continue
+            if not h1 or h1[-1][0] + H1 != hb: continue
+            last = h1[-1]; s = setups.get(sym)
+            if s:
+                side = s['side']
+                touched = (side > 0 and last[3] <= s['top']) or (side < 0 and last[2] >= s['bot'])
+                dead = (side > 0 and last[4] < s['bot']) or (side < 0 and last[4] > s['top'])
+                old = last[0] > s['bos_ts'] + OB_LIFE_H * H1
+                if s.get('filled') or touched or dead or old:
+                    self.ob_drop(sym, 'terisi' if s.get('filled') else 'zona tersentuh' if touched else 'ditembus' if dead else 'kedaluwarsa')
+                continue
+            if sym in busy or sym not in liq: continue
+            for z in ob_detect(h1):
+                key = f"{sym}:{z['ob_ts']}:{z['side']}"
+                if key in used: continue
+                used[key] = hb
+                if sym not in d1_dn or d1_dn[sym] != (z['side'] < 0): continue      # D1 close vs EMA50 must agree with the side
+                sd = OB_SLK * wilder(h1[:-1], 14)[-1]
+                if not (sd > 0 and OB_SL_MIN <= sd / z['entry'] <= OB_SL_MAX): continue
+                setups[sym] = {**z, 'sd': sd, 'created': hb, 'order_id': None, 'sl_id': None, 'filled': False}
+                new += 1
+                log.info('OB %s %s: order block %s..%s, limit %s, SL %.2f%%', 'BUY' if z['side'] > 0 else 'SELL', sym, z['bot'], z['top'], z['entry'], sd / z['entry'] * 100)
+                break
+            time.sleep(0.03)
+        for k in [k for k, t in used.items() if t < hb - 10 * 86400]: del used[k]
+        save_state(self.st)
+        log.info('OB: %d setup baru, %d setup aktif', new, len(setups))
+        self.ob_place(now_s)
+
+    def ob_place(self, now_s):
+        """put / pull the resting limits: none 04:00-08:00 UTC or while braked; a side with max_ob_side positions or the total at
+        max_ob_positions gets its orders cancelled (placed again when a slot frees)"""
+        setups = self.st.get('ob_setups', {})
+        if not setups: return
+        hold = ((now_s // 3600) % 24) in OB_SKIP_UTC or self.ob_brake()
+        n = self.ob_counts(); tot = n[1] + n[-1]
+        cap_t = int(self.cfg.get('max_ob_positions') or 0); cap_s = int(self.cfg.get('max_ob_side') or 0)
+        for sym, s in list(setups.items()):
+            if s.get('filled'): continue
+            full = hold or tot >= cap_t or n[s['side']] >= cap_s
+            if full and s.get('order_id'): self.ob_cancel_order(sym, s, 'jam 04-08 UTC / rem' if hold else 'slot penuh')
+            elif not full and not s.get('order_id') and not s.get('fail') and now_s >= s.get('wait_until', 0): self.ob_put(sym, s, now_s)
+        save_state(self.st)
+
+    def ob_put(self, sym, s, now_s=0):
+        f = self.filters.get(sym)
+        if not f: s['fail'] = 1; return
+        side = 'BUY' if s['side'] > 0 else 'SELL'; ex = 'SELL' if side == 'BUY' else 'BUY'
+        px = (math.floor if s['side'] > 0 else math.ceil)(s['entry'] / f['tick'] + (1e-9 if s['side'] > 0 else -1e-9)) * f['tick']
+        sl = px - s['side'] * s['sd']
+        sl = (math.floor if s['side'] > 0 else math.ceil)(sl / f['tick'] + (1e-9 if s['side'] > 0 else -1e-9)) * f['tick']
+        risk = self.risk_usdt() * float(self.cfg.get('ob_risk_mult') or 1.0)
+        qty = min(step_floor(risk / abs(px - sl), f['step']), f['maxQty'])
+        if qty < f['minQty'] or qty * px < f['minNotional']:
+            log.info('OB %s: jumlah %.8f di bawah minimum Binance untuk risiko %.2f USDT, dilewati', sym, qty, risk); s['fail'] = 1; return
+        if self.cfg['dry_run']:
+            log.info('[DRY RUN] OB limit %s %s qty %s @ %s SL %s TP %s', side, sym, fmt(qty, f['step']), fmt(px, f['tick']), fmt(sl, f['tick']),
+                     fmt(px + s['side'] * OB_RR * abs(px - sl), f['tick'])); s['fail'] = 1; return
         try:
-            b5 = k5_rows(self.api, 'BTCUSDT', 30, now_s)
-            if not b5 or b5[-1][0] + M5 != t5: return []
-            br2 = l8_btc_gate(b5)
-        except Exception as e:
-            log.warning('L8 BTC: %s', e); return []
-        if br2 is None: return []
-        div = btc_div(t5 * 1000)
-        if div is None or div < L8_DIV:
-            log.info('L8: BTC +%.2f%% dalam 2 jam, tapi div smart money %s < %.2f: tidak ada entry', br2 * 100, '–' if div is None else f'{div:.2f}', L8_DIV); return []
-        log.info('L8: BTC +%.2f%% dalam 2 jam · div smart money %.2f: cek %d altcoin', br2 * 100, div, len(L8_COINS))
-        coins = set(getattr(self, 'all_coins', []))
-        hits = []
-        for sym in L8_COINS:                                   # every coin is checked (also held ones): all triggers count for the burst rule
-            if sym not in coins: continue
-            try:
-                k = k5_rows(self.api, sym, 60, now_s)
-                if not k or k[-1][0] + M5 != t5: continue
-                tbr = l8_coin_signal(k, br2)
-                if tbr is not None: hits.append((sym, k[-1][4], tbr))
-            except Exception as e:
-                log.warning('L8 %s: %s', sym, e)
-            time.sleep(0.03)
-        recent = [x for x in self.st.get('l8_trig', []) if x[0] > t5 - 12 * M5 and x[0] != t5] + [[t5, s] for s, _, _ in hits]
-        self.st['l8_trig'] = recent; save_state(self.st)
-        burst = sum(1 for x in recent if x[0] > t5 - 12 * M5)
-        if hits and burst < L8_BURST:
-            log.info('L8: %d sinyal di candle ini, %d dalam 60 menit (butuh %d): belum entry', len(hits), burst, L8_BURST); return []
-        sigs = []
-        for sym, cl, tbr in hits:
-            if sym in self.st['positions']: continue
-            try:
-                if supertrend_plus(closed_klines(self.api, sym, '4h', 700, now_s)) != 1:
-                    log.info('L8 %s dilewati: SuperTrend+ H4 tidak naik', sym); continue
-                atr = wilder(closed_klines(self.api, sym, '1h', 200, now_s), 14)[-1]
-                sl_pct = min(L8_SL_MAX, max(L8_SL_MIN, L8_SLK * atr / cl))
-                sigs.append((sym, 'BUY', cl * (1 - sl_pct), cl, div, 'l8', {'rr': L8_RR, 'br2': br2}))
-                log.info('L8 sinyal %s: harga %s, taker buy %.0f%%, SL %.2f%%, %d sinyal dalam 60 menit', sym, cl, tbr * 100, sl_pct * 100, burst)
-            except Exception as e:
-                log.warning('L8 %s: %s', sym, e)
-            time.sleep(0.03)
-        return sigs
+            self.prep_symbol_margin_lev(sym, abs(px - sl) / px)
+            o = self.api.post('/fapi/v1/order', {'symbol': sym, 'side': side, 'type': 'LIMIT', 'timeInForce': 'GTC', 'price': fmt(px, f['tick']), 'quantity': fmt(qty, f['step'])})
+        except RuntimeError as e:
+            if '-2019' in str(e) or 'argin' in str(e):            # margin used up by other orders / positions: try again in an hour
+                log.info('OB %s: margin belum cukup untuk limit baru, dicoba lagi 1 jam lagi', sym); s['wait_until'] = (now_s or int(time.time())) + 3600; return
+            log.error('OB %s: limit gagal: %s', sym, e); s['fail'] = 1; return
+        s.update(order_id=o.get('orderId'), px=px, sl_px=sl, qty=qty)
+        try:   # the stop rests with the limit, so a fill is never without SL (closePosition does nothing while there is no position)
+            a = self.api.post('/fapi/v1/algoOrder', {'algoType': 'CONDITIONAL', 'symbol': sym, 'side': ex, 'type': 'STOP_MARKET', 'triggerPrice': fmt(sl, f['tick']),
+                                                     'closePosition': 'true', 'workingType': 'CONTRACT_PRICE'})
+            s['sl_id'] = a.get('algoId')
+        except RuntimeError as e:
+            log.error('OB %s: SL gagal dipasang (%s), limit dibatalkan', sym, e); self.ob_cancel_order(sym, s, 'SL gagal'); s['fail'] = 1; return
+        log.info('OB %s %s: limit %s qty %s, SL %s (risiko %.2f USDT)', side, sym, fmt(px, f['tick']), fmt(qty, f['step']), fmt(sl, f['tick']), risk)
+
+    def ob_poll(self):
+        """while limits rest (every ~15 s): a fill gets its TP and becomes a normal position (SL already rests at Binance)"""
+        setups = self.st.get('ob_setups', {})
+        if self.cfg['dry_run']: return
+        changed = False
+        for sym, s in list(setups.items()):
+            if not s.get('order_id'): continue
+            try: q = self.api.get('/fapi/v1/order', {'symbol': sym, 'orderId': s['order_id']}, signed=True)
+            except RuntimeError as e: log.warning('OB %s: status order tidak terbaca (%s)', sym, e); continue
+            exq = float(q.get('executedQty') or 0); status = q.get('status')
+            if exq > 0:
+                if not s.get('filled'): self.ob_filled(sym, s, q, exq)
+                elif sym in self.st['positions'] and exq > float(self.st['positions'][sym]['qty']) + 1e-12:
+                    self.st['positions'][sym]['qty'] = exq                       # partial fills keep adding until the window ends
+                if status in ('FILLED', 'CANCELED', 'EXPIRED'): s['order_id'] = None
+                changed = True
+            elif status in ('CANCELED', 'EXPIRED', 'REJECTED'):
+                log.warning('OB %s: limit %s oleh Binance', sym, status); self.ob_cancel_order(sym, s, status); changed = True
+        if changed: save_state(self.st)
+
+    def ob_filled(self, sym, s, q, exq):
+        f = self.filters[sym]; side = 'BUY' if s['side'] > 0 else 'SELL'; ex = 'SELL' if side == 'BUY' else 'BUY'
+        entry = float(q.get('avgPrice') or 0) or s['px']
+        tp = s['px'] + s['side'] * OB_RR * abs(s['px'] - s['sl_px'])
+        tp = (math.ceil if s['side'] > 0 else math.floor)(tp / f['tick'] + (-1e-9 if s['side'] > 0 else 1e-9)) * f['tick']
+        tp_id = None
+        try:
+            b = self.api.post('/fapi/v1/algoOrder', {'algoType': 'CONDITIONAL', 'symbol': sym, 'side': ex, 'type': 'TAKE_PROFIT_MARKET', 'triggerPrice': fmt(tp, f['tick']),
+                                                     'closePosition': 'true', 'workingType': 'CONTRACT_PRICE'})
+            tp_id = b.get('algoId')
+        except RuntimeError as e:
+            log.error('OB %s: TP gagal dipasang (%s): posisi tetap dengan SL', sym, e)
+            notify(self.cfg, f'⚠️ {coin(sym)}: TP OB gagal dipasang\n{e}\nPosisi tetap terlindungi SL. Pasang TP manual di app Binance.', 'error')
+        t = int(time.time()); ticket = f"{sym}-{s['order_id']}"
+        self.st['positions'][sym] = {'ticket': ticket, 'side': side, 'strat': 'ob', 'entry': entry, 'sl': s['sl_px'], 'sl0': s['sl_px'], 'tp': tp, 'qty': exq,
+                                     'opened': t, 'trim_id': None, 'sl_id': s.get('sl_id'), 'tp_id': tp_id, 'w': float(self.cfg.get('ob_risk_mult') or 1.0), 'expire': None,
+                                     'confirm': None}
+        s['filled'] = True
+        log.info('OB %s %s terisi qty %s @ %s | SL %s | TP %s', side, sym, exq, entry, fmt(s['sl_px'], f['tick']), fmt(tp, f['tick']))
+        report(self.cfg, {'event': 'open', 'strategy': 'ob', 'ticket': ticket, 'symbol': sym, 'side': side, 'price': entry, 'sl': s['sl_px'], 'tp': tp, 'lot': exq, 'time': t})
+        self.bal_pushed = 0
+        self.ob_place(int(time.time()))                       # a side may be full now: pull its other limits
 
     def open_signals(self, sigs, hb=None):
         """open the signals of one check within the per-part caps, the total cap and the brakes"""
@@ -911,11 +1005,11 @@ class Bot:
         live = self.positions()
         own = self.st['positions']
         pend = self.st.setdefault('pending_limits', {})
-        busy = set(own) | set(pend) | {s for s, a in live.items() if a != 0}
+        busy = set(own) | set(pend) | set(self.st.get('ob_setups') or {}) | {s for s, a in live.items() if a != 0}
         n_side = {g: ({k for k, v in own.items() if strat_of(v) == g} | {k for k, v in pend.items() if v.get('strat') == g}) for g in PARTS}
         cap = {p: int(self.cfg.get(f'max_{p}_positions') or 0) if self.cfg.get(f'{p}_enabled') else 0 for p in PARTS}
         gross_max = float(self.cfg.get('gross_r_max') or 0)
-        GP = ('xs', 'xb')                                           # the total cap covers P12S + P12B; L8 has its own cap (max_l8_positions)
+        GP = ('xs', 'xb')                                           # the total cap covers P12S + P12B; OB has its own caps (max_ob_positions / max_ob_side)
         gross = sum(float(v.get('w', 1.0)) for v in own.values() if strat_of(v) in GP) + sum(float(v.get('w', 1.0)) for v in pend.values() if v.get('strat') in GP)
         stop = float(self.cfg.get('stop_balance_usdt') or 0)
         if stop > 0 and not self.cfg['dry_run']:
@@ -939,7 +1033,6 @@ class Bot:
             cf = confirm_snapshot(sym, side, at_ms)
             cw = confirm_weight(side, cf) if self.cfg.get('confirm_live', True) else 1.0
             cf['w'] = cw
-            if strat == 'l8': cf['text'] = cf['text'].replace('Konf:', f'Konf: Div BTC {level:.2f}✓', 1)
             log.info('%s %s %s %s -> %s', nm, side, sym, cf['text'], 'DILEWATI (top trader BTC < 1,15)' if cw == 0 else 'lolos')
             if cw == 0:
                 shadow_write(at_ms, sym, side, strat, 'lewat_konfirmasi', cf); continue
@@ -1181,7 +1274,7 @@ class Bot:
     REMOTE = {'risk_mode': ('mode',), 'risk_percent': ('num', 0.1, 5, 2), 'risk_usdt': ('num', 0.5, 500, 2),
               'xs_enabled': ('bool',), 'max_xs_positions': ('num', 0, 6, 0),
               'xb_enabled': ('bool',), 'max_xb_positions': ('num', 0, 6, 0),
-              'l8_enabled': ('bool',), 'max_l8_positions': ('num', 0, 15, 0),
+              'ob_enabled': ('bool',), 'max_ob_positions': ('num', 0, 12, 0), 'max_ob_side': ('num', 1, 12, 0),
               'gross_r_max': ('num', 1, 12, 0), 'confirm_live': ('bool',), 'auto_update': ('bool',),
               'stop_balance_usdt': ('num', 0, 100000, 0), 'max_loss_streak': ('num', 0, 30, 0),
               'leverage_auto': ('bool',), 'leverage': ('num', 1, 20, 0), 'margin_isolated': ('bool',), 'daily_summary': ('bool',),
@@ -1189,7 +1282,7 @@ class Bot:
     LABEL = {'risk_mode': 'Cara risiko', 'risk_percent': 'Risiko', 'risk_usdt': 'Risiko USD',
              'xs_enabled': 'P12S', 'max_xs_positions': 'Maks P12S',
              'xb_enabled': 'P12B', 'max_xb_positions': 'Maks P12B',
-             'l8_enabled': 'L8', 'max_l8_positions': 'Maks L8',
+             'ob_enabled': 'OB', 'max_ob_positions': 'Maks OB', 'max_ob_side': 'Maks OB searah',
              'gross_r_max': 'Maks bersamaan P12S+P12B', 'confirm_live': 'Konfirmasi', 'auto_update': 'Update otomatis',
              'stop_balance_usdt': 'Rem saldo', 'max_loss_streak': 'Rem kalah beruntun',
              'leverage_auto': 'Leverage otomatis', 'leverage': 'Leverage', 'margin_isolated': 'Margin isolated', 'daily_summary': 'Ringkasan',
@@ -1271,6 +1364,7 @@ class Bot:
 
     def close_all(self):
         """cancel pending limits and close every position THIS bot opened at market (reduce-only); manual positions are not touched"""
+        self.ob_cancel_all('darurat dari website')
         pend = dict(self.st.get('pending_limits') or {})
         for sym, p in pend.items():
             try: self.api.delete('/fapi/v1/order', {'symbol': sym, 'orderId': p['order_id']})
@@ -1295,11 +1389,11 @@ class Bot:
     def start_text(self):
         on = lambda p: self.cfg.get(f'{p}_enabled') and int(self.cfg.get(f'max_{p}_positions') or 0) > 0
         stop = float(self.cfg.get('stop_balance_usdt') or 0); mx = int(self.cfg.get('max_loss_streak') or 0)
-        lines = [f"🟢 Bot SELL + BUY + L8 (Pure 1:2) aktif · {'TESTNET' if self.cfg['testnet'] else 'akun asli'}" + (' · DRY RUN' if self.cfg['dry_run'] else ''),
+        lines = [f"🟢 Bot SELL + BUY + OB (Pure 1:2) aktif · {'TESTNET' if self.cfg['testnet'] else 'akun asli'}" + (' · DRY RUN' if self.cfg['dry_run'] else ''),
                  f"P12S   {'SELL H4 merah kuat jebol low 10 candle + retest H1 · SL 1,2 ATR (≤5%) · Pure 1:2 · maks ' + str(self.cfg['max_xs_positions']) if on('xs') else 'mati'}",
                  f"P12B   {'BUY BIGB +1,8% Top-8 RS24 Market · SL 2,0 ATR · Pure 1:2 · maks ' + str(self.cfg['max_xb_positions']) if on('xb') else 'mati'}",
-                 f"L8     {'BUY altcoin tertinggal saat BTC +1%/2j & smart money bullish (M5) · ≥3 sinyal/jam · SuperTrend+ H4 naik · SL 2,0 ATR (1,5..6%) · Pure 1:2 · maks ' + str(self.cfg['max_l8_positions']) if on('l8') else 'mati'}",
-                 f"Exit   100% Market + murni SL/TP 1:2 di Binance (NO partial · NO BE · ZERO auto-close)",
+                 f"OB     {'order block H1 BUY+SELL searah EMA50 D1 · limit tengah OB · SL 1,5 ATR (0,25..5%) · Pure 1:2 · tanpa tutup paksa · maks ' + str(self.cfg['max_ob_positions']) + ' (' + str(self.cfg['max_ob_side']) + ' searah)' if self.ob_on() else 'mati'}",
+                 f"Exit   P12S/P12B Market, OB limit · murni SL/TP 1:2 di Binance (NO partial · NO BE · ZERO auto-close)",
                  f"Risiko {self.risk_text()} per trade · maks {int(float(self.cfg.get('gross_r_max') or 0))} posisi P12S+P12B bersamaan",
                  f"Rem    {str(mx) + ' SL beruntun' if mx > 0 else 'beruntun mati'} · saldo {'$' + usd(stop) if stop > 0 else 'mati'}"]
         legacy = [k for k, v in self.st['positions'].items() if strat_of(v) not in PARTS]
@@ -1346,11 +1440,6 @@ class Bot:
             now_s = int(time.time() + self.api.offset / 1000)
             sigs = []
             hb = now_s // H1 * H1
-            t5 = now_s // M5 * M5
-            if t5 > self.st.get('last_l8', 0) and 20 <= now_s - t5 < 240:   # 20 s after every M5 close (before the slower H1 scans): L8
-                self.st['last_l8'] = t5
-                s_l8 = self.scan_l8(now_s, t5)
-                if s_l8: self.open_signals(s_l8, t5)
             if hb > self.st.get('last_x1', 0) and now_s - hb >= 20:            # 20 s after every H1 close: P12S (H4 rolling + H1 RTx) & P12B (BIGB 1.8% RS8)
                 self.st['last_x1'] = hb; save_state(self.st)
                 log.info('H1 %s UTC tutup: cek P12S & P12B', datetime.fromtimestamp(hb, timezone.utc).strftime('%Y-%m-%d %H:%M'))
@@ -1359,7 +1448,13 @@ class Bot:
                 s_xb = self.scan_x1b(now_s, hb)
                 if s_xb: sigs += s_xb
                 if not sigs: log.info('PAIR A: belum ada entry di jam ini (watch P12S: %d).', len(self.st.get('x1s_watch', {})))
+                if sigs: self.open_signals(sigs, hb); sigs = []
+                try: self.scan_ob(now_s, hb)
+                except Exception as e: log.warning('Scan OB gagal: %s', e)
             if sigs: self.open_signals(sigs, hb)
+            if self.st.get('ob_setups'):
+                try: self.ob_poll(); self.ob_place(int(time.time() + self.api.offset / 1000))
+                except Exception as e: log.warning('Cek order OB gagal: %s', e)
             try: self.manage()
             except RuntimeError as e: log.warning('Cek posisi gagal: %s', e)
             try: self.summary()
@@ -1375,7 +1470,8 @@ class Bot:
                 try: self.api.sync_time(); self.load_symbols()
                 except RuntimeError as e: log.warning('%s', e)
                 last_sync = time.time()
-            time.sleep(max(1, min(30, (int(time.time()) // M5 + 1) * M5 + 20 - time.time())))   # wake 20 s after each M5 close for L8
+            resting = any(v.get('order_id') for v in self.st.get('ob_setups', {}).values())
+            time.sleep(15 if resting else max(1, min(30, (int(time.time()) // H1 + 1) * H1 + 20 - time.time())))   # 15 s while OB limits rest
 
 
 def schtasks(*args):

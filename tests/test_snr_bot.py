@@ -111,5 +111,49 @@ class ClosedKlinesPagedTest(unittest.TestCase):
         self.assertGreater(atr4, 0)
 
 
+def ob_rows():
+    """closed H1 rows [ts, o, h, l, c, qv]: drifting base with ONE swing high (103 at bar 20), then a red order block candle, a strong
+    green candle and a BOS candle whose low stays above the order block high (fair value gap complete on the BOS candle)."""
+    rows = []
+    for i in range(60):
+        hi = 101 - 0.001 * i; lo = 99 - 0.001 * i
+        if i == 20: hi = 103.0
+        rows.append([1_700_000_000 + i * 3600, 100.0, hi, lo, 100.0, 1e6])
+    t = rows[-1][0]
+    rows.append([t + 3600, 100.5, 100.8, 99.6, 99.8, 1e6])      # order block (red), body 99.8..100.5
+    rows.append([t + 7200, 99.9, 102.6, 99.8, 102.5, 1e6])      # strong green, close below the swing high
+    rows.append([t + 10800, 102.5, 104.2, 101.0, 104.0, 1e6])   # BOS: close 104 > 103, low 101 > order block high 100.8 = FVG
+    return rows
+
+
+def mirror(rows):
+    return [[r[0], 200 - r[1], 200 - r[3], 200 - r[2], 200 - r[4], r[5]] for r in rows]
+
+
+class OrderBlockDetectTest(unittest.TestCase):
+    def test_buy_setup_starts_on_the_bos_candle_with_the_body_middle_as_entry(self):
+        sig = snr_bot.ob_detect(ob_rows())
+        self.assertEqual(len(sig), 1)
+        s = sig[0]
+        self.assertEqual(s['side'], 1)
+        self.assertAlmostEqual(s['top'], 100.5); self.assertAlmostEqual(s['bot'], 99.8)
+        self.assertAlmostEqual(s['entry'], (100.5 + 99.8) / 2)
+
+    def test_no_new_setup_one_candle_later(self):
+        rows = ob_rows(); t = rows[-1][0]
+        rows.append([t + 3600, 104.0, 104.5, 103.5, 104.2, 1e6])
+        self.assertEqual(snr_bot.ob_detect(rows), [])
+
+    def test_sell_is_the_mirror(self):
+        sig = snr_bot.ob_detect(mirror(ob_rows()))
+        self.assertEqual(len(sig), 1)
+        self.assertEqual(sig[0]['side'], -1)
+        self.assertAlmostEqual(sig[0]['top'], 100.2); self.assertAlmostEqual(sig[0]['bot'], 99.5)
+
+    def test_without_fair_value_gap_there_is_no_setup(self):
+        rows = ob_rows(); rows[-1][3] = 100.6                     # BOS candle low dips below the order block high: no gap
+        self.assertEqual(snr_bot.ob_detect(rows), [])
+
+
 if __name__ == '__main__':
     unittest.main()

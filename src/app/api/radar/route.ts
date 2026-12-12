@@ -34,7 +34,7 @@ export async function GET() {
             const fresh = await buildRadar(Date.now(), {
               xs: on('xs_enabled') && cap('max_xs_positions', 6) > 0,
               xb: on('xb_enabled') && cap('max_xb_positions', 6) > 0,
-              l8: on('l8_enabled') && cap('max_l8_positions', 10) > 0,
+              l8: false,                                  // L8 removed from the bot (2026.12.12.3)
               cf: on('confirm_live'),
             });
             // Binance refused / timed out on many coins (rate limit, slow network): keep the last good levels and try again in

@@ -26,6 +26,7 @@ export const BT: Record<string, { win: number; perMonth: number; label: string }
   xs: { win: 0.484, perMonth: 27.2, label: 'P12S' },
   xb: { win: 0.398, perMonth: 19.1, label: 'P12B' },
   l8: { win: 0.54, perMonth: 6.2, label: 'L8' },
+  ob: { win: 0.419, perMonth: 162, label: 'OB' },   // order block H1, 404 coins 5m 2023 – Nov 2026 (no time stop)
   iv: { win: 0.503, perMonth: 5.0, label: 'IFVG' },
   sq: { win: 0.448, perMonth: 5.5, label: 'SQZ' },
   bh: { win: 0.505, perMonth: 7.9, label: 'BIGB' },
@@ -37,11 +38,11 @@ export const BT: Record<string, { win: number; perMonth: number; label: string }
 };
 
 export const NAME: Record<string, string> = {
-  xs: 'P12S', xb: 'P12B', l8: 'L8', iv: 'IFVG', sq: 'SQZ', bh: 'BIGB', a2: 'ALTS',
+  xs: 'P12S', xb: 'P12B', l8: 'L8', ob: 'OB', iv: 'IFVG', sq: 'SQZ', bh: 'BIGB', a2: 'ALTS',
   v2: 'v1 XAU', nas: 'v1 NAS', ibs: 'NAS IBS', n2: 'NAS N2', n1: 'NAS N1',
   v2s: 'V2B SELL', v2b: 'V2B BUY', btc: 'BIG', alt: 'v2 ALT (lama)', snr: 'ALT',
   mb: 'MACD', lst: 'LISTING', z7: 'Z7', bz: 'BZ', v1: 'v1 Level', v3: 'v3 BOS (lama)',
   lain: 'lain', all: 'Semua',
 };
 
-export const CRYPTO_QTY_KEYS = new Set(['btc', 'alt', 'snr', 'mb', 'lst', 'z7', 'bz', 'v2s', 'v2b', 'a2', 'iv', 'sq', 'bh', 'xs', 'xb', 'l8']);
+export const CRYPTO_QTY_KEYS = new Set(['btc', 'alt', 'snr', 'mb', 'lst', 'z7', 'bz', 'v2s', 'v2b', 'a2', 'iv', 'sq', 'bh', 'xs', 'xb', 'l8', 'ob']);
