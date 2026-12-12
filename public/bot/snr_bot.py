@@ -79,7 +79,7 @@ STOP_FILE = os.path.join(HERE, 'stop.flag')
 RESET_FILE = os.path.join(HERE, 'reset.flag')
 BAT_FILE = os.path.join(HERE, 'start_bot.bat')
 TASK = 'SNR Bot'
-BOT_VERSION = '2026.12.12.8'
+BOT_VERSION = '2026.12.12.9'
 LOCK_PORT = 47219
 
 DEFAULT_CONFIG = {
@@ -924,6 +924,9 @@ class Bot:
         max_ob_positions gets its orders cancelled (placed again when a slot frees)"""
         setups = self.st.get('ob_setups', {})
         if not setups: return
+        if not self.ob_on():              # OB switched off on the website: pull every resting limit now, not at the next H1 scan
+            if any(s.get('order_id') and not s.get('filled') for s in setups.values()): self.ob_cancel_all('OB dimatikan'); save_state(self.st); self.ob_report(now_s)
+            return
         if not self.st.get('ob_sl10'):    # once (.8): unfilled setups move from SL 1.5 ATR to 1.0 ATR; a resting limit is re-placed with the new size
             for k, s in list(setups.items()):
                 if s.get('filled'): continue

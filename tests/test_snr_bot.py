@@ -179,7 +179,7 @@ class ObOrderFlowTest(unittest.TestCase):
     def bot(self, api):
         b = object.__new__(snr_bot.Bot)
         b.api = api; b.st = {'positions': {}, 'ob_setups': {}}; b.paused = False
-        b.cfg = {'dry_run': False, 'risk_mode': 'usdt', 'risk_usdt': 11.6, 'ob_risk_mult': 1.0, 'max_ob_positions': 12, 'max_ob_side': 4, 'stop_balance_usdt': 0}
+        b.cfg = {'dry_run': False, 'ob_enabled': True, 'risk_mode': 'usdt', 'risk_usdt': 11.6, 'ob_risk_mult': 1.0, 'max_ob_positions': 12, 'max_ob_side': 4, 'stop_balance_usdt': 0}
         b.filters = {'AAVEUSDT': {'tick': 0.01, 'step': 0.1, 'minQty': 0.1, 'maxQty': 9000, 'minNotional': 5}}
         b.prep_symbol_margin_lev = lambda *a: None
         self.closed = []; b.close_now = lambda sym, q, side='SELL': self.closed.append((sym, q, side))
@@ -246,4 +246,15 @@ class ObSl10MigrationTest(unittest.TestCase):
         b.ob_place(10 * 3600)
         self.assertEqual(placed, [('AAVEUSDT', 1.0)])                      # cancelled, then re-placed with the 1.0 ATR size
         self.assertNotIn('OPUSDT', b.st['ob_setups'])                       # 0.2 % SL < 0.25 % minimum: dropped
+        self.assertIn(('DELETE', '/fapi/v1/order', {'symbol': 'AAVEUSDT', 'orderId': 5}), api.calls)
+
+
+class ObSwitchOffTest(unittest.TestCase):
+    def test_switching_ob_off_pulls_resting_limits_at_once(self):
+        api = ObOrderApi(); b = ObOrderFlowTest.bot(ObOrderFlowTest(), api)
+        b.cfg['ob_enabled'] = False; b.st['ob_sl10'] = 1; b.st['ob_fix6'] = 1
+        b.st['ob_setups'] = {'AAVEUSDT': {**ObOrderFlowTest.setup(None), 'order_id': 5}}
+        b.ob_report = lambda *a: None; b.ob_put = lambda *a, **k: self.fail('must not place while OB is off')
+        b.ob_place(10 * 3600)
+        self.assertEqual(b.st['ob_setups'], {})
         self.assertIn(('DELETE', '/fapi/v1/order', {'symbol': 'AAVEUSDT', 'orderId': 5}), api.calls)
