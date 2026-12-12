@@ -356,7 +356,7 @@ async function l8Live(now: number): Promise<{ st: Omit<RadarL8, 'on'>; items: Ra
 let PX: { at: number; px: Record<string, number> } = { at: 0, px: {} };
 /** live view: distance of the live price to each signal, near ones only, nearest first */
 export interface ObRadar { at: number; hold?: boolean; err?: string; items: Array<{ sym: string; side: 1 | -1; top: number; bot: number; entry: number; sl: number; tp: number; st: 'l' | 'h' | 'w' | 'x'; bos: number; why?: string }> }
-const OB_NOTE: Record<string, string> = { l: 'Limit terpasang di Binance', h: 'Ditahan (jam 04–08 UTC / rem / slot penuh)', w: 'Menunggu margin', x: 'Di bawah minimum Binance' };
+const OB_NOTE: Record<string, string> = { l: 'Limit terpasang di Binance', h: 'Ditahan (jam 04–08 UTC / rem / slot penuh)', w: 'Menunggu margin', x: 'Gagal dipasang' };
 
 export async function radarView(data: RadarData, now: number, ob?: ObRadar | null) {
   let px: Record<string, number> = {};
