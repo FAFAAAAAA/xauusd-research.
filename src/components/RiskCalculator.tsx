@@ -102,7 +102,6 @@ export function RiskCalculator() {
             </table>
           </div>
           </details>
-          <p className="mute small">Dari backtest, bukan jaminan. Drawdown di masa depan bisa lebih besar.</p>
         </div>
       ) : null}
     </section>

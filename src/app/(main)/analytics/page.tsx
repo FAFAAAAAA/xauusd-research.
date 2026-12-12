@@ -654,7 +654,7 @@ function RunBacktest({ onDone, bare = false, existingFor, market }: { onDone: (c
         </select></label>
       ) : <Loading what="strategi" variant="list" />}
       </div>
-      {isPlanRun ? <div className="form-sec"><h3><span className="n">2</span>Pair</h3><p className="mute small">FX2 otomatis: v1 Level di XAUUSD, v1 NAS di US100. Hasil gabungan hanya untuk tahun yang keduanya ada (US100 mulai 2017).</p></div> : <div className="form-sec">
+      {isPlanRun ? <div className="form-sec"><h3><span className="n">2</span>Pair</h3></div> : <div className="form-sec">
         <div className="row between"><h3><span className="n">2</span>Pair <span className="mute" style={{ fontWeight: 400 }}>{chosen.length}/{sets.length}</span></h3>
           <button className="btn sm ghost" onClick={() => setSel(allSel ? [] : null)}>{allSel ? 'Kosongkan' : 'Pilih semua'}</button></div>
         {sets.length > PAIR_PREVIEW + 4 ? (
@@ -705,7 +705,6 @@ function RunBacktest({ onDone, bare = false, existingFor, market }: { onDone: (c
       <label className="switch">{crypto ? 'Tanpa biaya (fee, slippage, funding = 0)' : 'Tanpa biaya (spread, komisi, swap = 0)'}<input type="checkbox" checked={noCost} onChange={(e) => setF((x) => ({ ...x, nocost: e.target.checked ? '1' : '0' }))} /></label>
       <details className="more">
         <summary>{noCost ? 'Lainnya' : 'Biaya & lainnya'}</summary>
-        {!noCost && crypto ? <p className="mute small">Biaya Binance Futures (tetap, sama untuk semua koin): fee taker 0,05% per sisi + slippage ≈ 0,12% pulang-pergi dari nilai posisi; funding BUY ±0,03% per hari selama posisi terbuka (SELL tidak dihitung).</p> : null}
         {!noCost && !crypto ? <p className="mute small">Default = akun {BROKER.name} kamu: komisi ${BROKER.commissionPerLot}/lot (buka + tutup), swap BUY ${BROKER.swapLong} / SELL ${BROKER.swapShort} per lot per malam (Rabu ×3). Spread {BROKER.spread} sampai diukur di akunmu. <button type="button" className="btn sm ghost" onClick={() => setF((x) => ({ ...x, spread: String(BROKER.spread), slippage: String(BROKER.slippage), commission: String(BROKER.commissionPerLot), swapLong: String(BROKER.swapLong), swapShort: String(BROKER.swapShort) }))}>Pakai biaya Exness</button></p> : null}
         <label className="switch">Pakai rentang tanggal sendiri<input type="checkbox" checked={custom} onChange={(e) => setCustom(e.target.checked)} /></label>
         <div className="grid two">
@@ -1000,7 +999,6 @@ function YearTable({ sessions, selected, tz, onSelect, onDeleted }: {
           </div>
         ))}
       </div>
-      <p className="mute small">Tekan kotak untuk melihat detailnya di bawah. Angka = untung/rugi bersih · jumlah trade · win rate.</p>
       {runs.length > rows.length || runs.length > 1 ? (
         <details className="more">
           <summary>Kelola / hapus backtest ({runs.length})</summary>
@@ -1048,7 +1046,7 @@ function CapitalGrowth({ trades, tz, baseRisk, startCapital, months }: { trades:
         <label className="field">Modal awal ($)<input id="cg-capital" inputMode="decimal" value={cap} onChange={(e) => setCap(e.target.value)} /></label>
         <label className="field">Risiko per trade ($)<input id="cg-risk" inputMode="decimal" value={risk} onChange={(e) => setRisk(e.target.value)} /></label>
       </div>
-      {!baseRisk ? <p className="mute small">Backtest ini memakai lot tetap, jadi perkembangan modal tidak bisa dihitung ulang.</p> : !ok ? <p className="mute small">Isi modal dan risiko lebih dari 0.</p> : <>
+      {!baseRisk || !ok ? null : <>
         <div className="facts" style={{ marginTop: 0 }}>
           <div><span className="label">Modal akhir</span><strong className={total >= 0 ? 'pos' : 'neg'}>{usd(eq)}</strong></div>
           <div><span className="label">Kenaikan modal</span><strong className={total >= 0 ? 'pos' : 'neg'}>{pct(total / c0 * 100)}</strong></div>

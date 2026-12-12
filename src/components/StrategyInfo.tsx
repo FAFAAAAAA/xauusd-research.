@@ -734,7 +734,6 @@ export default function StrategyInfo({ k, live }: { k: string; live?: { win: num
               <span className="sl" style={{ width: `${slShare}%` }}>−1R</span>
               <span className="tp" style={{ width: `${tpShare}%` }}>+{String(s.rrRatio).replace('.', ',')}R</span>
             </div>
-            <p className="si-rr-foot">Ukuran posisi dihitung otomatis, risiko dolar tetap sama di SL sempit maupun lebar.</p>
           </div>
 
           {/* Concise Strengths vs Real Risk */}

@@ -383,7 +383,7 @@ function HistoricalData() {
             </div>
           ))}
         </div>
-      ) : <p className="mute">Belum ada data. Ikuti langkah di bawah.</p>}
+      ) : null}
 
       <h3>1. Pilih sumber</h3>
       <div className="row">
@@ -420,7 +420,6 @@ function HistoricalData() {
         : <div className="ok">Selesai: {Object.entries(derive).map(([k, v]) => `${k} ${(v as number).toLocaleString('id-ID')} baru`).join(', ')}.</div>) : null}
       <details className="more">
         <summary>Lainnya</summary>
-        <p className="mute small">Format yang dikenali: Dukascopy, TradingView, MetaTrader, atau tanggal ISO. Impor ulang aman, data dobel dilewati.</p>
         <button className="btn sm" onClick={() => runDerive('ny_close')} disabled={!src}>Bentuk dengan jam broker (tutup 17:00 New York)</button>
       </details>
     </Group>

@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState, type KeyboardEvent } from 'react';
 import { call, fmt, px, usePeek } from '@/components/client';
-import { ErrorBox, Flash, Loading, PageHead, Quiet, SecHead, Seg, Sheet, Spinner, toast, usePaneDir } from '@/components/Status';
+import { ErrorBox, Flash, Loading, PageHead, SecHead, Seg, Sheet, Spinner, toast, usePaneDir } from '@/components/Status';
 import Link from 'next/link';
 import { MarketSwitch, useMarket } from '@/components/MarketSwitch';
 import { CRYPTO_ACTIVE, JOURNAL_KEYS, RETIRED, flowInEra, inCryptoEra, isMt5Key, isNasKey, marketOfJournal } from '@/lib/core/markets';
@@ -302,7 +302,7 @@ export default function TradePage() {
               );
             })}
           </div>
-        ) : <Quiet title="Belum ada sinyal" />}
+        ) : null}
       </section> : null}
 
 

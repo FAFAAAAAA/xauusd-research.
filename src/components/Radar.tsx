@@ -146,7 +146,7 @@ export default function Radar({ tz }: { tz: string }) {
       </span>
     </SecHead>
     {!v ? (err ? <Quiet icon="error" title="Radar gagal dimuat" /> : <div style={{ padding: 12 }}><Spinner /></div>)
-      : !items.length ? (v.building && !v.builtAt ? <Quiet icon="scan" title="Memindai koin…" /> : <Quiet icon="scan" title="Radar sepi" />)
+      : !items.length ? (v.building && !v.builtAt ? <div style={{ padding: 12 }}><Spinner /></div> : null)
       : <div className="hcards">
         {[...items].sort((a, b) => radarGauge(b).fill - radarGauge(a).fill || (a.dist ?? 9) - (b.dist ?? 9) || (a.at ?? 0) - (b.at ?? 0)).map((it) => {
           const held = it.held;

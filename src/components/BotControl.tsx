@@ -202,7 +202,6 @@ export function BotControlCard() {
             <Step k="gross_r_max" label="Maks posisi bersamaan P12S + P12B" by={1} lo={1} hi={12} dflt={12} />
             <Toggle k="confirm_live" label="Konfirmasi" sub="Top trader & ritel BTC" dflt />
             <Toggle k="auto_update" label="Update otomatis" sub="Cek tiap jam" dflt />
-            <p className="bc-sub">Murni SL/TP 1:2, tanpa tutup paksa.</p>
           </> : null}
           {open === 'brake' ? <>
             <Step k="stop_balance_usdt" label="Rem saldo" unit="$" by={10} lo={0} hi={100000} dflt={0} />
@@ -226,7 +225,7 @@ export function BotControlCard() {
           {open === 'log' ? (
             <div className="bx-log">{d.log?.length ? d.log.slice(0, 15).map((e: { at: number; items: string[] }) => (
               <div key={e.at}><small>{new Date(e.at).toLocaleString('id-ID', { timeZone: 'Asia/Seoul', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small>{e.items.map((x) => <p key={x}>{x}</p>)}</div>
-            )) : <p className="bc-sub">Belum ada perubahan.</p>}</div>
+            )) : null}</div>
           ) : null}
           {open === 'ex' ? (
             <div className="bc-row bc-col">

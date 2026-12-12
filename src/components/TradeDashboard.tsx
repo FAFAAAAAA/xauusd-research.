@@ -139,7 +139,6 @@ export default function TradeDashboard({ trades, market, tz, fallbackStart, grou
       {edit != null ? (
         <Sheet title="Saldo awal" onClose={() => setEdit(null)}>
           <div className="stack">
-            <p className="mute small" style={{ margin: 0 }}>Dipakai untuk menghitung saldo sekarang dan pertumbuhannya ({label ?? (market === 'crypto' ? 'Crypto' : 'Forex')}).</p>
             <label className="field">Saldo awal (USD)
               <input inputMode="decimal" autoFocus value={edit} onChange={(e) => setEdit(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') saveStart(); }} />
             </label>

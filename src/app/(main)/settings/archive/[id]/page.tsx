@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState, type KeyboardEvent } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { call, fmt, px, usePeek } from '@/components/client';
-import { EmptyState, ErrorBox, Loading, PageHead, Quiet, SecHead, Sheet, toast } from '@/components/Status';
+import { EmptyState, ErrorBox, Loading, PageHead, SecHead, Sheet, toast } from '@/components/Status';
 import { CRYPTO_ARCHIVES, flowInEra, inCryptoEra } from '@/lib/core/markets';
 import type { JournalStats, JournalTrade } from '@/lib/core/journal';
 import TradeDashboard, { type CashFlow } from '@/components/TradeDashboard';
@@ -193,7 +193,7 @@ export default function StrategyArchivePage() {
           {showHist ? <div className="appear" style={{ marginTop: 10 }}>
             <div className="hcards">{histItems.map((x) => x.el)}</div>
           </div> : null}
-        </> : <Quiet title="Arsip kosong" />}
+        </> : null}
 
         {info ? <Sheet title={`Strategi ${NAME[info] ?? info}`} onClose={() => setInfo(null)}><StrategyInfo k={info} live={j.stats[info] ? { win: j.stats[info].winRate, closed: j.stats[info].closed, pnl: j.stats[info].pnl, open: j.stats[info].open } : undefined} /></Sheet> : null}
 
