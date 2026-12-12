@@ -426,3 +426,12 @@ test('radar OB: distance to the resting limit in SL units, green only at the lim
   assert.equal(radarGauge({ strat: 'ob', stage: 'ob_limit', dist: 0.4 }).tone, 'near');
   assert.equal(radarGauge({ strat: 'ob', stage: 'ob_held', dist: 0 }).tone, 'far');
 });
+
+test('radar P12S shows a coin only once the live price has broken the 10-candle low (owner 12 Dec 2026)', async () => {
+  const { radarShow } = await import('../src/lib/core/radar-gauge');
+  assert.equal(radarShow({ strat: 'xs', stage: 'near', dist: 0.1 }), false);    // only close: hidden
+  assert.equal(radarShow({ strat: 'xs', stage: 'near', dist: null }), false);   // no live price: hidden
+  assert.equal(radarShow({ strat: 'xs', stage: 'near', dist: -0.01 }), true);   // broken, H4 not closed yet: shown (red 25%)
+  assert.equal(radarShow({ strat: 'xs', stage: 'wait_green', dist: 0.2 }), true);
+  assert.equal(radarShow({ strat: 'xb', dist: 0.5 }), true);
+});

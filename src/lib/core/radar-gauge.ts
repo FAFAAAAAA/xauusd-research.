@@ -63,3 +63,10 @@ export function radarDist(it: { strat: 'xs' | 'xb' | 'l8' | 'ob'; side?: 'BUY' |
   }
   return (it.trigger - price) / it.atr;
 }
+
+/** P12S coins are listed only once the live price has broken below the 10-candle H4 low (the H4 candle may still be open);
+ *  coins that are merely close stay hidden (owner 12 Dec 2026). Other parts are always listed. */
+export function radarShow(it: { strat: string; stage?: string; dist: number | null }): boolean {
+  if (it.strat === 'xs' && (it.stage ?? 'near') === 'near') return it.dist != null && it.dist <= 0;
+  return true;
+}

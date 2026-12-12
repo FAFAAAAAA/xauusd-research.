@@ -12,7 +12,7 @@ const P12S_RULES: Array<[string, string]> = [
   ['SELL', 'saat candle H1 tutup di bawah low candle hijau itu, maksimal 8 jam.'],
 ];
 const P12S_STAGES: Stage[] = [
-  { fill: 0.25, tone: 'far', title: 'Dekat / tembus, H4 belum close', desc: 'Harga dekat atau sudah tembus low 10 candle H4, tapi candle H4 merah kuatnya belum tutup.' },
+  { fill: 0.25, tone: 'far', title: 'Tembus, H4 belum close', desc: 'Harga sudah menembus low 10 candle H4 (live), candle H4 merah kuatnya belum tutup. Koin yang baru dekat tidak ditampilkan.' },
   { fill: 0.5, tone: 'near', title: 'Sudah jebol', desc: 'Menunggu 1 candle H1 hijau.' },
   { fill: 0.75, tone: 'lime', title: 'H1 hijau terbentuk', desc: 'Menunggu H1 tutup di bawah low hijau.' },
   { fill: 1, tone: 'go', title: 'Tunggu close', desc: 'Harga sudah di bawah low hijau, tinggal H1 tutup lalu SELL.' },

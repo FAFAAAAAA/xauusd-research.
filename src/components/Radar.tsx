@@ -7,7 +7,7 @@ import { SecHead, Seg, Sheet, Spinner } from './Status';
 import type { Candle } from '@/lib/core/types';
 import type { ChartLevel } from './CandleChart';
 import { useRadar, type RadarItemView, type RadarView } from './radarStore';
-import { radarDist, radarGauge } from '@/lib/core/radar-gauge';
+import { radarDist, radarGauge, radarShow } from '@/lib/core/radar-gauge';
 import { useLiveKline, useLivePrices } from './liveTicks';
 import RadarGuide from './RadarGuide';
 
@@ -121,7 +121,7 @@ export default function Radar({ tz }: { tz: string }) {
   const live = useLivePrices(v?.items.map((x) => x.sym) ?? []);
   const items = useMemo(() => (v?.items ?? []).map((x) => {
     const p = live[x.sym]; return p == null ? x : { ...x, price: p, dist: radarDist(x, p) };
-  }), [v, live]);
+  }).filter(radarShow), [v, live]);   // P12S appears the moment the live price breaks the 10-candle low, and goes again above it
   const [open, setOpen] = useState<Item | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
   const checkedAt = v?.builtAt ? new Date(v.builtAt).toLocaleTimeString('id-ID', { timeZone: tz, hour: '2-digit', minute: '2-digit' }) : undefined;
@@ -150,7 +150,7 @@ export default function Radar({ tz }: { tz: string }) {
       </span>
     </SecHead>
     {!v ? (err ? <p className="small mute">Gagal memuat radar.</p> : <div style={{ padding: 12 }}><Spinner /></div>)
-      : !v.items.length ? <p className="small mute" style={{ margin: 0 }}>{v.building && !v.builtAt ? 'Memindai koin…' : 'Belum ada koin yang dekat sinyal. Bot tetap memantau tiap jam (limit OB menunggu di Binance).'}</p>
+      : !items.length ? <p className="small mute" style={{ margin: 0 }}>{v.building && !v.builtAt ? 'Memindai koin…' : 'Belum ada koin yang menembus level. Bot tetap memantau tiap jam (limit OB menunggu di Binance).'}</p>
       : <div className="hcards">
         {[...items].sort((a, b) => radarGauge(b).fill - radarGauge(a).fill || (a.dist ?? 9) - (b.dist ?? 9) || (a.at ?? 0) - (b.at ?? 0)).map((it) => {
           const held = it.held;
