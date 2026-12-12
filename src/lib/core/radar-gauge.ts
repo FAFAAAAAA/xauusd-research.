@@ -43,7 +43,8 @@ export function radarGauge(it: RadarGaugeInput): RadarGaugeState {
     if (it.stage === 'wait_green') {
       return { fill: 0.5, tone: 'near', label: 'Low 10 candle H4 sudah jebol kuat, tunggu 1 candle H1 hijau' };
     }
-    return { fill: 0.25, tone: 'far', label: d != null && d <= 0.33 ? 'Sangat dekat low 10 candle H4, belum jebol (butuh candle H4 merah kuat tutup di bawahnya)' : 'Menuju low 10 candle H4, belum jebol' };
+    return { fill: 0.25, tone: 'far', label: d != null && d <= 0 ? 'Sudah tembus low 10 candle H4, tapi candle H4 belum close'
+      : d != null && d <= 0.33 ? 'Sangat dekat low 10 candle H4, belum tembus' : 'Menuju low 10 candle H4' };
   }
   if (d != null && d <= 0) return { fill: 1, tone: 'go', label: 'sudah lolos level, tunggu candle tutup' };
   const fill = d == null ? 0.25 : d <= 0.33 ? 0.75 : d <= 0.66 ? 0.5 : 0.25;

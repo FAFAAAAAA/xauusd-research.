@@ -397,7 +397,7 @@ export async function radarView(data: RadarData, now: number, ob?: ObRadar | nul
       } else if (b.stage === 'wait_green') {
         status = 'Low 10 candle H4 sudah jebol kuat: tunggu 1 candle H1 hijau lalu jebol low-nya';
       } else {
-        status = dist != null && dist < 0 ? 'Sudah di bawah low 10 candle H4: sinyal jika candle H4 tutup merah ≥ 1,2 ATR di bawahnya → H1 RTx' : 'Turun ke low 10 candle H4 lalu tutup merah ≥ 1,2 ATR di bawahnya → H1 RTx';
+        status = dist != null && dist < 0 ? 'Sudah tembus low 10 candle H4, tapi candle H4 belum close: jebol bila H4 tutup merah ≥ 1,2 ATR di bawahnya' : 'Turun ke low 10 candle H4 lalu tutup merah ≥ 1,2 ATR di bawahnya → H1 RTx';
       }
     } else if (b.strat === 'ob') {
       status = b.stage !== 'ob_limit' ? b.note : dist != null && dist <= 0 ? 'Harga di limit: posisi terisi di sini' : `Limit ${b.side} menunggu di tengah order block`;

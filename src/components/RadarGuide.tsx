@@ -12,7 +12,7 @@ const P12S_RULES: Array<[string, string]> = [
   ['SELL', 'saat candle H1 tutup di bawah low candle hijau itu, maksimal 8 jam.'],
 ];
 const P12S_STAGES: Stage[] = [
-  { fill: 0.25, tone: 'far', title: 'Dekat low 10 candle H4', desc: 'Belum jebol: menunggu candle H4 merah kuat tutup di bawahnya.' },
+  { fill: 0.25, tone: 'far', title: 'Dekat / tembus, H4 belum close', desc: 'Harga dekat atau sudah tembus low 10 candle H4, tapi candle H4 merah kuatnya belum tutup.' },
   { fill: 0.5, tone: 'near', title: 'Sudah jebol', desc: 'Menunggu 1 candle H1 hijau.' },
   { fill: 0.75, tone: 'lime', title: 'H1 hijau terbentuk', desc: 'Menunggu H1 tutup di bawah low hijau.' },
   { fill: 1, tone: 'go', title: 'Tunggu close', desc: 'Harga sudah di bawah low hijau, tinggal H1 tutup lalu SELL.' },
@@ -89,7 +89,7 @@ export default function RadarGuide() {
   return (
     <div className="stack rd-guide">
       <section className="rd-g-legend" aria-label="Arti warna radar">
-        <span><i className="rd-line far" aria-hidden="true"><b style={{ width: '25%' }} /></i>Belum jebol</span>
+        <span><i className="rd-line far" aria-hidden="true"><b style={{ width: '25%' }} /></i>H4 belum close</span>
         <span><i className="rd-line near" aria-hidden="true"><b style={{ width: '50%' }} /></i>Jebol</span>
         <span><i className="rd-line lime" aria-hidden="true"><b style={{ width: '75%' }} /></i>H1 hijau</span>
         <span><i className="rd-line go" aria-hidden="true"><b style={{ width: '100%' }} /></i>Tunggu close</span>
