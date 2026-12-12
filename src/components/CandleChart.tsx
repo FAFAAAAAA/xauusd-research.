@@ -6,6 +6,7 @@ import {
 } from 'lightweight-charts';
 import { TradePositionOverlay, type TradePosition } from '@/components/TradePositionOverlay';
 import { DrawingsPrimitive, EMPTY, FIB, fibPrice, loadDraw, saveDraw, type Drawings, type Kind, type T4 } from '@/components/ChartDrawings';
+import { BoxesPrimitive, type ChartBox } from '@/components/ChartBoxes';
 import type { Candle } from '@/lib/core/types';
 import { tzOffsetMinutes } from '@/lib/core/time';
 
@@ -43,8 +44,8 @@ const NO_ZONES: ChartZone[] = [], NO_MARKERS: ChartMarker[] = [];   // stable de
 export interface ChartLevel { price: number; title: string; color: string; dashed?: boolean; width?: 1 | 2 | 3 }
 export interface ChartTf { options: ReadonlyArray<readonly [string, string]>; value: string; onChange: (v: any) => void }
 
-export default function CandleChart({ candles, zones = NO_ZONES, markers = NO_MARKERS, timezone = 'UTC', fitKey, position, drawKey, initialBars, tf, levels }:
-  { candles: Candle[]; zones?: ChartZone[]; markers?: ChartMarker[]; timezone?: string; fitKey?: string; position?: TradePosition; drawKey?: string; initialBars?: number; tf?: ChartTf; levels?: ChartLevel[] }) {
+export default function CandleChart({ candles, zones = NO_ZONES, markers = NO_MARKERS, timezone = 'UTC', fitKey, position, drawKey, initialBars, tf, levels, boxes }:
+  { candles: Candle[]; zones?: ChartZone[]; markers?: ChartMarker[]; timezone?: string; fitKey?: string; position?: TradePosition; drawKey?: string; initialBars?: number; tf?: ChartTf; levels?: ChartLevel[]; boxes?: ChartBox[] }) {
   const box = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi | null>(null);
   const series = useRef<ISeriesApi<'Candlestick'> | null>(null);
@@ -257,6 +258,17 @@ export default function CandleChart({ candles, zones = NO_ZONES, markers = NO_MA
   // a point of the chart (px) -> real time (ms) and price
   const timeAt = (x: number) => { const c = chart.current, cs = candlesRef.current; const lg = c?.timeScale().coordinateToLogical(x); if (lg == null || !cs.length) return null; const i = Math.round(lg), last = cs.length - 1; return i <= last ? cs[Math.max(0, i)].time : cs[last].time + (i - last) * barMs(); };
   const priceAt = (y: number) => { const v = series.current?.coordinateToPrice(y); return v == null ? null : Number(v); };
+  // zone boxes (Radar OB): painted under the candles, newest boxes read on every frame
+  const boxesRef = useRef<ChartBox[]>(boxes ?? []); boxesRef.current = boxes ?? [];
+  const boxPrim = useRef<BoxesPrimitive | null>(null);
+  useEffect(() => {
+    const s = series.current; if (!s) return;
+    const p = new BoxesPrimitive(() => ({ boxes: boxesRef.current, xOf }));
+    s.attachPrimitive(p); boxPrim.current = p;
+    return () => { try { s.detachPrimitive(p); } catch { /* chart gone */ } boxPrim.current = null; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => { boxPrim.current?.update(); }, [boxes, candles, timezone]);
   // the primitive paints every drawing and reads the newest state on every frame
   const prim = useRef<DrawingsPrimitive | null>(null);
   useEffect(() => {
