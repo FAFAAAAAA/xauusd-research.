@@ -234,3 +234,16 @@ class ObFreeMarginTest(unittest.TestCase):
     def test_margin_error_detected(self):
         self.assertTrue(snr_bot.is_margin_err(RuntimeError('Binance POST /fapi/v1/order: -2019 Margin is insufficient.')))
         self.assertFalse(snr_bot.is_margin_err(RuntimeError('-4509 TIF GTE')))
+
+
+class ObSl10MigrationTest(unittest.TestCase):
+    def test_resting_setup_moves_to_one_atr_and_is_replaced(self):
+        api = ObOrderApi(); b = ObOrderFlowTest.bot(ObOrderFlowTest(), api)
+        b.st['ob_setups'] = {'AAVEUSDT': {**ObOrderFlowTest.setup(None), 'sd': 1.5, 'order_id': 5, 'sl_px': 89.08},
+                             'OPUSDT': {**ObOrderFlowTest.setup(None), 'entry': 100.0, 'sd': 0.3, 'order_id': 6}}
+        placed = []; b.ob_put = lambda sym, s, now_s=0: (placed.append((sym, s['sd'])), s.update(order_id=9))
+        b.ob_report = lambda *a: None; b.ob_counts = lambda: {1: 0, -1: 0}
+        b.ob_place(10 * 3600)
+        self.assertEqual(placed, [('AAVEUSDT', 1.0)])                      # cancelled, then re-placed with the 1.0 ATR size
+        self.assertNotIn('OPUSDT', b.st['ob_setups'])                       # 0.2 % SL < 0.25 % minimum: dropped
+        self.assertIn(('DELETE', '/fapi/v1/order', {'symbol': 'AAVEUSDT', 'orderId': 5}), api.calls)

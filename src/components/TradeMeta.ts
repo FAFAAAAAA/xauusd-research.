@@ -26,7 +26,7 @@ export const BT: Record<string, { win: number; perMonth: number; label: string }
   xs: { win: 0.484, perMonth: 27.2, label: 'P12S' },
   xb: { win: 0.398, perMonth: 19.1, label: 'P12B' },
   l8: { win: 0.54, perMonth: 6.2, label: 'L8' },
-  ob: { win: 0.419, perMonth: 162, label: 'OB' },   // order block H1, 404 coins 5m 2023 – Nov 2026 (no time stop)
+  ob: { win: 0.442, perMonth: 223, label: 'OB' },   // order block H1, 404 coins 5m 2023 – Nov 2026 (no time stop)
   iv: { win: 0.503, perMonth: 5.0, label: 'IFVG' },
   sq: { win: 0.448, perMonth: 5.5, label: 'SQZ' },
   bh: { win: 0.505, perMonth: 7.9, label: 'BIGB' },

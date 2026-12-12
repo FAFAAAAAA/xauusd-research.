@@ -79,7 +79,7 @@ STOP_FILE = os.path.join(HERE, 'stop.flag')
 RESET_FILE = os.path.join(HERE, 'reset.flag')
 BAT_FILE = os.path.join(HERE, 'start_bot.bat')
 TASK = 'SNR Bot'
-BOT_VERSION = '2026.12.12.7'
+BOT_VERSION = '2026.12.12.8'
 LOCK_PORT = 47219
 
 DEFAULT_CONFIG = {
@@ -96,7 +96,7 @@ DEFAULT_CONFIG = {
     "xb_enabled": True,              # P12B: BUY Top-8 RS24 Market saat BTC +1,8%/2j · SL 2,0 ATR(H1) · Pure TP 1:2
     "max_xb_positions": 6,           # maks posisi P12B (default 6, bisa diatur 0..6 di website)
     "xb_risk_mult": 1.0,             # risiko P12B = 1,0 x risiko per trade
-    "ob_enabled": True,              # OB: order block H1 (BUY + SELL searah EMA50 D1 koin) · limit di tengah OB · SL 1,5 ATR(H1) · Pure TP 1:2 · tanpa auto-close
+    "ob_enabled": True,              # OB: order block H1 (BUY + SELL searah EMA50 D1 koin) · limit di tengah OB · SL 1,0 ATR(H1) · Pure TP 1:2 · tanpa auto-close
     "max_ob_positions": 12,          # maks posisi OB terbuka bersamaan (default 12, 0..12 di website), terpisah dari gross_r_max
     "max_ob_side": 4,                # maks posisi OB searah (default 4): menahan drawdown saat pasar bergerak serempak
     "ob_risk_mult": 1.0,             # risiko OB = 1,0 x risiko per trade
@@ -128,7 +128,7 @@ X1B_H1_LIMIT, X1B_COIN_H1 = 300, 100
 M5 = 300
 # Legacy constants kept for older open positions
 # OB (order block H1, BUY + SELL, 12 Dec 2026): limit at the OB middle, SL 1.5 ATR14(H1) 0.25%..5%, Pure TP 2R, no auto-close
-OB_W, OB_SLK, OB_RR, OB_SL_MIN, OB_SL_MAX = 3, 1.5, 2.0, 0.0025, 0.05
+OB_W, OB_SLK, OB_RR, OB_SL_MIN, OB_SL_MAX = 3, 1.0, 2.0, 0.0025, 0.05   # SL 1.0 ATR from .8 (ob_wick.py: PF 1.35 vs 1.27 at 1.5 ATR)
 OB_LIFE_H, OB_H1_N, OB_SKIP_UTC = 72, 160, (4, 5, 6, 7)   # setup lives 72 H1 candles after the BOS; no resting orders 04:00-08:00 UTC
 A2_HOURS, IV_HOURS, SQ_HOURS, BH_HOURS = 504, 240, 96, 12
 NOT_COINS = ('USDCUSDT', 'BTCDOMUSDT', 'FDUSDUSDT', 'USDPUSDT', 'TUSDUSDT', 'DEFIUSDT')
@@ -924,6 +924,13 @@ class Bot:
         max_ob_positions gets its orders cancelled (placed again when a slot frees)"""
         setups = self.st.get('ob_setups', {})
         if not setups: return
+        if not self.st.get('ob_sl10'):    # once (.8): unfilled setups move from SL 1.5 ATR to 1.0 ATR; a resting limit is re-placed with the new size
+            for k, s in list(setups.items()):
+                if s.get('filled'): continue
+                s['sd'] = s['sd'] / 1.5 * OB_SLK; s.pop('sl_px', None)
+                if not (OB_SL_MIN <= s['sd'] / s['entry'] <= OB_SL_MAX): self.ob_cancel_order(k, s, 'SL 1,0 ATR di luar 0,25..5%'); setups.pop(k); continue
+                if s.get('order_id'): self.ob_cancel_order(k, s, 'SL baru 1,0 ATR')
+            self.st['ob_sl10'] = 1
         if not self.st.get('ob_fix6'):     # once: setups that failed only because <= .5 put the SL with the limit (-4509) get another try
             for s in setups.values():
                 if s.get('fail') and (not s.get('why') or str(s.get('why')).startswith('SL gagal')): s.pop('fail', None); s.pop('why', None)
@@ -1456,7 +1463,7 @@ class Bot:
         lines = [f"🟢 Bot SELL + BUY + OB (Pure 1:2) aktif · {'TESTNET' if self.cfg['testnet'] else 'akun asli'}" + (' · DRY RUN' if self.cfg['dry_run'] else ''),
                  f"P12S   {'SELL H4 merah kuat jebol low 10 candle + retest H1 · SL 1,2 ATR (≤5%) · Pure 1:2 · maks ' + str(self.cfg['max_xs_positions']) if on('xs') else 'mati'}",
                  f"P12B   {'BUY BIGB +1,8% Top-8 RS24 Market · SL 2,0 ATR · Pure 1:2 · maks ' + str(self.cfg['max_xb_positions']) if on('xb') else 'mati'}",
-                 f"OB     {'order block H1 BUY+SELL searah EMA50 D1 · limit tengah OB · SL 1,5 ATR (0,25..5%) · Pure 1:2 · tanpa tutup paksa · maks ' + str(self.cfg['max_ob_positions']) + ' (' + str(self.cfg['max_ob_side']) + ' searah)' if self.ob_on() else 'mati'}",
+                 f"OB     {'order block H1 BUY+SELL searah EMA50 D1 · limit tengah OB · SL 1,0 ATR (0,25..5%) · Pure 1:2 · tanpa tutup paksa · maks ' + str(self.cfg['max_ob_positions']) + ' (' + str(self.cfg['max_ob_side']) + ' searah)' if self.ob_on() else 'mati'}",
                  f"Exit   P12S/P12B Market, OB limit · murni SL/TP 1:2 di Binance (NO partial · NO BE · ZERO auto-close)",
                  f"Risiko {self.risk_text()} per trade · maks {int(float(self.cfg.get('gross_r_max') or 0))} posisi P12S+P12B bersamaan",
                  f"Rem    {str(mx) + ' SL beruntun' if mx > 0 else 'beruntun mati'} · saldo {'$' + usd(stop) if stop > 0 else 'mati'}"]

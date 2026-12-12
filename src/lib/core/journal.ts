@@ -90,7 +90,7 @@ export function liveSignalFrom(extra: Record<string, unknown> | null | undefined
 export const DRIFT_LIMIT: Record<string, { limit: number; median: number }> = {
   xs: { limit: -9.4, median: 6.1 }, xb: { limit: -10.0, median: 2.8 },   // xs: bot 2026.12.12.1 SELL (M30-155 2023 - Oct 2026)
   l8: { limit: -3.5, median: 11.3 },
-  ob: { limit: -9.5, median: 2.8 },    // OB bot 2026.12.12.3 (order block H1, limit OB middle, no time stop), 404 coins 5m 2023 – Nov 2026   // L8 bot 2026.12.12.1 (burst >= 3, SuperTrend+ H4), 5m-31 2023 – Oct 2026
+  ob: { limit: -9.2, median: 4.7 },    // OB bot 2026.12.12.8 SL 1.0 ATR (ob_wick.py B10); was 2026.12.12.3 (order block H1, limit OB middle, no time stop), 404 coins 5m 2023 – Nov 2026   // L8 bot 2026.12.12.1 (burst >= 3, SuperTrend+ H4), 5m-31 2023 – Oct 2026
 };
 export interface DriftRow { strategy: string; n: number; sumR: number | null; limit: number; median: number; status: 'ok' | 'waspada' | 'alarm' | 'kurang' }
 export function driftReport(trades: readonly JournalTrade[]): DriftRow[] {

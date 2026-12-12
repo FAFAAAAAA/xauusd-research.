@@ -18,8 +18,7 @@ export class BoxesPrimitive implements ISeriesPrimitive {
           const x0 = Math.max(0, s.xOf(b.from) ?? 0), w = mediaSize.width - x0; if (w <= 0) continue;
           let top = Math.min(y1, y2), h = Math.abs(y2 - y1);
           if (h < 8) { top -= (8 - h) / 2; h = 8; }
-          ctx.globalAlpha = 0.2; ctx.fillStyle = b.color; ctx.fillRect(x0, top, w, h);
-          ctx.globalAlpha = 0.7; ctx.strokeStyle = b.color; ctx.lineWidth = 1; ctx.strokeRect(x0 + 0.5, top + 0.5, w - 1, h - 1);
+          ctx.globalAlpha = 0.3; ctx.fillStyle = b.color; ctx.fillRect(x0, top, w, h);
           if (b.label) { ctx.globalAlpha = 1; ctx.fillText(b.label, x0 + 4, top - 2); }
         }
         ctx.restore();

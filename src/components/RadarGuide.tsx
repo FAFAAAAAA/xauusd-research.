@@ -30,7 +30,7 @@ const OB_RULES: Array<[string, string]> = [
   ['BOS + FVG', 'candle H1 tutup melewati swing terakhir dan dorongannya meninggalkan celah (FVG).'],
   ['Order block', 'body candle lawan terakhir sebelum dorongan itu. BUY bila harga harian koin di atas EMA50, SELL bila di bawah.'],
   ['Limit', 'dipasang di tengah zona sampai candle H1 pertama yang menyentuh zona selesai (maks 72 jam). Tidak ada limit 04:00–08:00 UTC.'],
-  ['SL / TP', 'SL 1,5 × ATR H1 ikut dipasang bersama limit, TP 2× SL begitu terisi.'],
+  ['SL / TP', 'Begitu limit terisi: SL 1,0 × ATR H1 dan TP 2× SL.'],
 ];
 const OB_STAGES: Stage[] = [
   { fill: 0.25, tone: 'far', title: 'Limit terpasang', desc: 'Order menunggu di tengah zona, harga masih di luar zona. Setup yang limit-nya belum terpasang tidak ditampilkan.' },

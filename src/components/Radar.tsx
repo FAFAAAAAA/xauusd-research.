@@ -94,7 +94,7 @@ function RadarChart({ it, tz }: { it: Item; tz: string }) {
   }, [it.strat, it.sym, it.at, it.zt, it.zb, it.side]);
   const boxes = useMemo<ChartBox[]>(() => {
     if (it.strat !== 'ob' || !it.zt || !it.zb) return [];
-    const color = it.side === 'BUY' ? '#30a46c' : '#e5484d';
+    const color = '#e0b400';   // yellow, no outline (owner, 12 Dec 2026)
     return [{ from: obc?.time ?? (it.at ?? 0) - 36e5, hi: obc?.high ?? it.zt, lo: obc?.low ?? it.zb, color, label: `OB ${it.side}` }];
   }, [it, obc]);
   return <div className="stack" style={{ gap: 10 }}>
