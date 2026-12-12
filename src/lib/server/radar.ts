@@ -355,7 +355,7 @@ async function l8Live(now: number): Promise<{ st: Omit<RadarL8, 'on'>; items: Ra
 
 let PX: { at: number; px: Record<string, number> } = { at: 0, px: {} };
 /** live view: distance of the live price to each signal, near ones only, nearest first */
-export interface ObRadar { at: number; hold?: boolean; items: Array<{ sym: string; side: 1 | -1; top: number; bot: number; entry: number; sl: number; tp: number; st: 'l' | 'h' | 'w' | 'x'; bos: number }> }
+export interface ObRadar { at: number; hold?: boolean; err?: string; items: Array<{ sym: string; side: 1 | -1; top: number; bot: number; entry: number; sl: number; tp: number; st: 'l' | 'h' | 'w' | 'x'; bos: number; why?: string }> }
 const OB_NOTE: Record<string, string> = { l: 'Limit terpasang di Binance', h: 'Ditahan (jam 04–08 UTC / rem / slot penuh)', w: 'Menunggu margin', x: 'Di bawah minimum Binance' };
 
 export async function radarView(data: RadarData, now: number, ob?: ObRadar | null) {
@@ -383,7 +383,7 @@ export async function radarView(data: RadarData, now: number, ob?: ObRadar | nul
   // OB setups as the bot reported them (fresh for 75 min = one H1 scan + margin)
   if (ob && now - ob.at < 75 * 60_000) for (const s of ob.items) {
     base.push({ sym: s.sym, strat: 'ob', side: s.side > 0 ? 'BUY' : 'SELL', level: s.entry, trigger: s.entry, sl: s.sl, tp: s.tp, atr: Math.abs(s.entry - s.sl),
-      note: OB_NOTE[s.st] ?? '', stage: s.st === 'l' ? 'ob_limit' : 'ob_held', at: s.bos, zt: s.top, zb: s.bot });
+      note: s.why || (OB_NOTE[s.st] ?? ''), stage: s.st === 'l' ? 'ob_limit' : 'ob_held', at: s.bos, zt: s.top, zb: s.bot });
   }
   const topHeld = cfOn && cf.top != null && cf.top < TOP_MIN;
   const retailHeld = cfOn && cf.retail != null && cf.retailMean != null && cf.retail > cf.retailMean;
@@ -423,5 +423,7 @@ export async function radarView(data: RadarData, now: number, ob?: ObRadar | nul
   out.sort((a, b) => Math.abs(a.dist ?? 5) - Math.abs(b.dist ?? 5));
   const confirm: RadarConfirm = { on: cfOn, ...cf };
   const l8s: RadarL8 = { on: l8On, ...(l8?.st ?? { br2: null, div: null, ready: false }) };
-  return { bar: data.bar, builtAt: data.builtAt, items: out, btcUp: data.btcUp, btcDrop, confirm, l8: l8s, building: false };
+  // OB bot status (not shown as text: lets the owner / support see when the bot last reported and its last OB error)
+  const obInfo = ob ? { at: ob.at, n: ob.items.length, resting: ob.items.filter((s) => s.st === 'l').length, err: ob.err || undefined } : null;
+  return { bar: data.bar, builtAt: data.builtAt, items: out, btcUp: data.btcUp, btcDrop, confirm, l8: l8s, obInfo, building: false };
 }

@@ -43,7 +43,7 @@ function cleanBars(v: unknown, max: number): number[][] {
 }
 
 /** one live OB setup from the bot (st: l limit resting, h held, w waiting for margin, x not placeable) */
-export interface ObSetup { sym: string; side: 1 | -1; top: number; bot: number; entry: number; sl: number; tp: number; st: 'l' | 'h' | 'w' | 'x'; bos: number }
+export interface ObSetup { sym: string; side: 1 | -1; top: number; bot: number; entry: number; sl: number; tp: number; st: 'l' | 'h' | 'w' | 'x'; bos: number; why?: string }
 
 export async function handleEaReport(db: Db, raw: string, opts: { fetchImpl?: FetchLike; now?: number } = {}): Promise<EaResponse> {
   const now = opts.now ?? Date.now();
@@ -91,9 +91,11 @@ export async function handleEaReport(db: Db, raw: string, opts: { fetchImpl?: Fe
       const st = ['l', 'h', 'w', 'x'].includes(String(r[7])) ? (String(r[7]) as ObSetup['st']) : 'h';
       const bos = num(r[8]);
       if (!sym.endsWith('USDT') || ![top, bot, entry, sl, tp].every((x) => Number.isFinite(x) && x > 0) || !(top > bot)) continue;
-      items.push({ sym, side, top, bot, entry, sl, tp, st, bos: Number.isFinite(bos) ? (bos < 1e12 ? bos * 1000 : bos) : 0 });
+      const why = typeof r[9] === 'string' ? r[9].replace(/[<>]/g, '').slice(0, 90) : '';
+      items.push({ sym, side, top, bot, entry, sl, tp, st, bos: Number.isFinite(bos) ? (bos < 1e12 ? bos * 1000 : bos) : 0, ...(why ? { why } : {}) });
     }
-    await repo.setAppSetting(db, 'ob_radar', { at: now, hold: b.hold === true, items });
+    const err = typeof b.err === 'string' ? b.err.replace(/[<>]/g, '').slice(0, 200) : '';
+    await repo.setAppSetting(db, 'ob_radar', { at: now, hold: b.hold === true, err, items });
     return { status: 200, body: { ok: true, n: items.length } };
   }
   // Binance bot: real Futures balance (wallet + unrealized P&L), shown on the Trade page

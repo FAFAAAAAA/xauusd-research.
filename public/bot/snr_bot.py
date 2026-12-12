@@ -79,7 +79,7 @@ STOP_FILE = os.path.join(HERE, 'stop.flag')
 RESET_FILE = os.path.join(HERE, 'reset.flag')
 BAT_FILE = os.path.join(HERE, 'start_bot.bat')
 TASK = 'SNR Bot'
-BOT_VERSION = '2026.12.12.4'
+BOT_VERSION = '2026.12.12.5'
 LOCK_PORT = 47219
 
 DEFAULT_CONFIG = {
@@ -829,15 +829,17 @@ class Bot:
         return n
 
     def ob_brake(self):
-        """True while new OB orders must not rest: paused, loss-streak brake, balance brake"""
-        if self.paused: return True
+        """the reason new OB orders must not rest ('' = none): paused, loss-streak brake, balance brake"""
+        if self.paused: return 'dijeda dari website'
         mx = int(self.cfg.get('max_loss_streak') or 0)
-        if mx > 0 and self.st.get('loss_streak', 0) >= mx: return True
+        if mx > 0 and self.st.get('loss_streak', 0) >= mx: return 'rem kalah beruntun'
         stop = float(self.cfg.get('stop_balance_usdt') or 0)
         if stop > 0 and not self.cfg['dry_run']:
-            try: return self.balance() < stop
-            except RuntimeError: return False
-        return False
+            try:
+                bal = self.balance()
+                if bal < stop: return f'rem saldo ({bal:.2f} < {stop:.0f})'
+            except RuntimeError: return ''
+        return ''
 
     def ob_cancel_order(self, sym, s, why):
         """cancel the resting limit (and its pre-placed SL) of a setup that has NOT filled"""
@@ -917,19 +919,25 @@ class Bot:
         max_ob_positions gets its orders cancelled (placed again when a slot frees)"""
         setups = self.st.get('ob_setups', {})
         if not setups: return
-        hold = ((now_s // 3600) % 24) in OB_SKIP_UTC or self.ob_brake()
+        hour = ((now_s // 3600) % 24) in OB_SKIP_UTC; brake = self.ob_brake()
+        hold = hour or bool(brake)
         n = self.ob_counts(); tot = n[1] + n[-1]
         cap_t = int(self.cfg.get('max_ob_positions') or 0); cap_s = int(self.cfg.get('max_ob_side') or 0)
         for sym, s in list(setups.items()):
             if s.get('filled'): continue
             full = hold or tot >= cap_t or n[s['side']] >= cap_s
-            if full and s.get('order_id'): self.ob_cancel_order(sym, s, 'jam 04-08 UTC / rem' if hold else 'slot penuh')
-            elif not full and not s.get('order_id') and not s.get('fail') and now_s >= s.get('wait_until', 0): self.ob_put(sym, s, now_s)
+            if full: s['why'] = 'jam 04-08 UTC' if hour else brake if brake else 'slot penuh'
+            if full and s.get('order_id'): self.ob_cancel_order(sym, s, s['why'])
+            elif not full and not s.get('order_id') and not s.get('fail') and now_s >= s.get('wait_until', 0):
+                s.pop('why', None); self.ob_put(sym, s, now_s)
         save_state(self.st)
+        sig = '|'.join(f"{k}:{bool(v.get('order_id'))}:{v.get('fail', 0)}:{v.get('why', '')}" for k, v in sorted(setups.items()))
+        if sig != self.st.get('ob_sig') or now_s - int(self.st.get('ob_rep_at') or 0) >= 300:   # radar: on every change, else every 5 min
+            self.st['ob_sig'] = sig; self.ob_report(now_s)
 
     def ob_put(self, sym, s, now_s=0):
         f = self.filters.get(sym)
-        if not f: s['fail'] = 1; return
+        if not f: s['fail'] = 1; s['why'] = 'koin tidak ada di Binance'; return
         side = 'BUY' if s['side'] > 0 else 'SELL'; ex = 'SELL' if side == 'BUY' else 'BUY'
         px = (math.floor if s['side'] > 0 else math.ceil)(s['entry'] / f['tick'] + (1e-9 if s['side'] > 0 else -1e-9)) * f['tick']
         sl = px - s['side'] * s['sd']
@@ -937,7 +945,7 @@ class Bot:
         risk = self.risk_usdt() * float(self.cfg.get('ob_risk_mult') or 1.0)
         qty = min(step_floor(risk / abs(px - sl), f['step']), f['maxQty'])
         if qty < f['minQty'] or qty * px < f['minNotional']:
-            log.info('OB %s: jumlah %.8f di bawah minimum Binance untuk risiko %.2f USDT, dilewati', sym, qty, risk); s['fail'] = 1; return
+            log.info('OB %s: jumlah %.8f di bawah minimum Binance untuk risiko %.2f USDT, dilewati', sym, qty, risk); s['fail'] = 1; s['why'] = 'di bawah minimum Binance'; return
         if self.cfg['dry_run']:
             log.info('[DRY RUN] OB limit %s %s qty %s @ %s SL %s TP %s', side, sym, fmt(qty, f['step']), fmt(px, f['tick']), fmt(sl, f['tick']),
                      fmt(px + s['side'] * OB_RR * abs(px - sl), f['tick'])); s['fail'] = 1; return
@@ -946,15 +954,15 @@ class Bot:
             o = self.api.post('/fapi/v1/order', {'symbol': sym, 'side': side, 'type': 'LIMIT', 'timeInForce': 'GTC', 'price': fmt(px, f['tick']), 'quantity': fmt(qty, f['step'])})
         except RuntimeError as e:
             if '-2019' in str(e) or 'argin' in str(e):            # margin used up by other orders / positions: try again in an hour
-                log.info('OB %s: margin belum cukup untuk limit baru, dicoba lagi 1 jam lagi', sym); s['wait_until'] = (now_s or int(time.time())) + 3600; return
-            log.error('OB %s: limit gagal: %s', sym, e); s['fail'] = 1; return
+                log.info('OB %s: margin belum cukup untuk limit baru, dicoba lagi 1 jam lagi', sym); s['wait_until'] = (now_s or int(time.time())) + 3600; s['why'] = 'margin belum cukup'; return
+            log.error('OB %s: limit gagal: %s', sym, e); s['fail'] = 1; s['why'] = f'limit gagal: {e}'[:90]; return
         s.update(order_id=o.get('orderId'), px=px, sl_px=sl, qty=qty)
         try:   # the stop rests with the limit, so a fill is never without SL (closePosition does nothing while there is no position)
             a = self.api.post('/fapi/v1/algoOrder', {'algoType': 'CONDITIONAL', 'symbol': sym, 'side': ex, 'type': 'STOP_MARKET', 'triggerPrice': fmt(sl, f['tick']),
                                                      'closePosition': 'true', 'workingType': 'CONTRACT_PRICE'})
             s['sl_id'] = a.get('algoId')
         except RuntimeError as e:
-            log.error('OB %s: SL gagal dipasang (%s), limit dibatalkan', sym, e); self.ob_cancel_order(sym, s, 'SL gagal'); s['fail'] = 1; return
+            log.error('OB %s: SL gagal dipasang (%s), limit dibatalkan', sym, e); self.ob_cancel_order(sym, s, 'SL gagal'); s['fail'] = 1; s['why'] = f'SL gagal: {e}'[:90]; return
         log.info('OB %s %s: limit %s qty %s, SL %s (risiko %.2f USDT)', side, sym, fmt(px, f['tick']), fmt(qty, f['step']), fmt(sl, f['tick']), risk)
 
     def ob_report(self, now_s=None):
@@ -968,8 +976,9 @@ class Bot:
             if s.get('filled'): continue
             px = s.get('px') or s['entry']; sl = s.get('sl_px') or (px - s['side'] * s['sd']); tp = px + s['side'] * OB_RR * abs(px - sl)
             st = 'l' if s.get('order_id') else 'x' if s.get('fail') else 'w' if now_s < s.get('wait_until', 0) else 'h'
-            rows.append([sym, s['side'], round(s['top'], 10), round(s['bot'], 10), round(px, 10), round(sl, 10), round(tp, 10), st, int(s['bos_ts'])])
-        report(self.cfg, {'event': 'ob_setups', 'at': now_s, 'hold': hold, 'items': rows[:150]})
+            rows.append([sym, s['side'], round(s['top'], 10), round(s['bot'], 10), round(px, 10), round(sl, 10), round(tp, 10), st, int(s['bos_ts']), str(s.get('why') or '')[:90]])
+        self.st['ob_rep_at'] = now_s
+        report(self.cfg, {'event': 'ob_setups', 'at': now_s, 'hold': hold, 'err': str(self.st.get('ob_err') or '')[:200], 'items': rows[:150]})
 
     def ob_poll(self):
         """while limits rest (every ~15 s): a fill gets its TP and becomes a normal position (SL already rests at Binance)"""
@@ -1466,12 +1475,16 @@ class Bot:
                 if s_xb: sigs += s_xb
                 if not sigs: log.info('PAIR A: belum ada entry di jam ini (watch P12S: %d).', len(self.st.get('x1s_watch', {})))
                 if sigs: self.open_signals(sigs, hb); sigs = []
-                try: self.scan_ob(now_s, hb)
-                except Exception as e: log.warning('Scan OB gagal: %s', e)
+                try: self.scan_ob(now_s, hb); self.st.pop('ob_err', None)
+                except Exception as e:
+                    log.exception('Scan OB gagal: %s', e); self.st['ob_err'] = f'scan: {type(e).__name__}: {e}'[:200]
+                    try: self.ob_report(now_s)
+                    except Exception: pass
             if sigs: self.open_signals(sigs, hb)
             if self.st.get('ob_setups'):
                 try: self.ob_poll(); self.ob_place(int(time.time() + self.api.offset / 1000))
-                except Exception as e: log.warning('Cek order OB gagal: %s', e)
+                except Exception as e:
+                    log.exception('Cek order OB gagal: %s', e); self.st['ob_err'] = f'cek: {type(e).__name__}: {e}'[:200]
             try: self.manage()
             except RuntimeError as e: log.warning('Cek posisi gagal: %s', e)
             try: self.summary()
@@ -1631,7 +1644,7 @@ if __name__ == '__main__':
     if os.path.exists(STOP_FILE): os.remove(STOP_FILE)
     setup_log()
     cfg = load_config()
-    log.info('Bot PAIR A FINAL (P12S + P12B · Pure 1:2 TP/SL) %s mulai', BOT_VERSION)
+    log.info('Bot P12S + P12B + OB (Pure 1:2 TP/SL) %s mulai', BOT_VERSION)
     try:
         Bot(cfg).run()
     except KeyboardInterrupt:
