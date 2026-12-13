@@ -258,3 +258,70 @@ class ObSwitchOffTest(unittest.TestCase):
         b.ob_place(10 * 3600)
         self.assertEqual(b.st['ob_setups'], {})
         self.assertIn(('DELETE', '/fapi/v1/order', {'symbol': 'AAVEUSDT', 'orderId': 5}), api.calls)
+
+
+class V20261214UpgradeTest(unittest.TestCase):
+    def test_defaults_and_remote_bounds_for_clean_1sell_1buy(self):
+        self.assertEqual(snr_bot.BOT_VERSION, '2026.12.14.1')
+        self.assertEqual(snr_bot.X1S_MIN_VOL, 50_000_000)
+        self.assertEqual(snr_bot.DEFAULT_CONFIG['min_volume_usdt'], 20_000_000)
+        self.assertAlmostEqual(snr_bot.X1B_TRIG, 0.014, places=6)
+        self.assertEqual(snr_bot.DEFAULT_CONFIG['max_xs_positions'], 8)
+        self.assertFalse(snr_bot.DEFAULT_CONFIG['ob_enabled'])
+        self.assertEqual(snr_bot.DEFAULT_CONFIG['max_ob_positions'], 0)
+        self.assertEqual(snr_bot.Bot.REMOTE['max_xs_positions'], ('num', 0, 8, 0))
+
+    def test_x1b_btc_trigger_fires_at_14pct_and_skips_135pct(self):
+        # 220 rising H1 bars and 60 rising D1 bars so D1 > EMA50 and H1 > EMA200
+        d1 = [[i * 86400, 100.0 + i, 101.0 + i, 99.0 + i, 100.5 + i, 1e9] for i in range(60)]
+        h1_base = [[i * 3600, 100.0 + i * 0.05, 100.5 + i * 0.05, 99.5 + i * 0.05, 100.0 + i * 0.05, 1e8] for i in range(220)]
+        c_prev2 = h1_base[-3][4]
+
+        h1_below = [list(r) for r in h1_base]
+        h1_below[-1][4] = c_prev2 * 1.0135
+        self.assertIsNone(snr_bot.x1b_btc_trigger(h1_below, d1))
+
+        h1_above = [list(r) for r in h1_base]
+        h1_above[-1][4] = c_prev2 * 1.0142
+        res = snr_bot.x1b_btc_trigger(h1_above, d1)
+        self.assertIsNotNone(res)
+        self.assertGreaterEqual(res[0], 0.014)
+
+    def test_scan_x1s_enforces_50m_volume_floor(self):
+        checked = []
+        b = object.__new__(snr_bot.Bot)
+        b.cfg = {'xs_enabled': True, 'max_xs_positions': 8}
+        b.st = {'x1s_watch': {}}
+        b.api = None
+        b.btc_24h = lambda now_s: 0.0
+        b.liq = {'syms': ['LOWVOLUSDT', 'HIGHVOLUSDT'], 'd1_dn': {'LOWVOLUSDT': True, 'HIGHVOLUSDT': True},
+                 'vol30': {'LOWVOLUSDT': 30_000_000.0, 'HIGHVOLUSDT': 60_000_000.0}}
+        b.liquid_coins = lambda now_s: b.liq['syms']
+        orig_ck = snr_bot.closed_klines
+        orig_save = snr_bot.save_state
+        try:
+            def fake_ck(api, sym, iv, lim, now_s):
+                checked.append(sym)
+                return []
+            snr_bot.closed_klines = fake_ck
+            snr_bot.save_state = lambda st: None
+            b.scan_x1s(1_700_003_620, 1_700_003_600)
+        finally:
+            snr_bot.closed_klines = orig_ck
+            snr_bot.save_state = orig_save
+        self.assertEqual(checked, ['HIGHVOLUSDT'])
+
+    def test_shadow_write_logs_spot_perp_div_4h(self):
+        import tempfile
+        orig = snr_bot.SHADOW_FILE
+        with tempfile.TemporaryDirectory() as td:
+            snr_bot.SHADOW_FILE = os.path.join(td, 'confirm_shadow.csv')
+            try:
+                snr_bot.shadow_write(1_700_000_000_000, 'SOLUSDT', 'SELL', 'xs', 'enter',
+                                     {'top': 1.25, 'd2': -0.01, 'oi24': 0.02, 'top_ok': True, 'score': 2, 'max': 2, 'w': 1.0, 'spot_div': -0.0025})
+                with open(snr_bot.SHADOW_FILE, 'r', encoding='utf-8') as f:
+                    lines = [ln.strip() for ln in f.readlines()]
+                self.assertTrue(lines[0].endswith(',spot_perp_div_4h'))
+                self.assertTrue(lines[1].endswith(',-0.00250'))
+            finally:
+                snr_bot.SHADOW_FILE = orig

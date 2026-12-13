@@ -1,12 +1,11 @@
 'use client';
 import type { RadarGaugeTone } from '@/lib/core/radar-gauge';
 
-/* Info radar (12 Dec 2026 rewrite, owner: less stacked text, more informative). Per strategy: one-line idea, the illustration,
- * the entry rules as a short numbered list, and what each radar line colour means (one line each). Numbers = bot 2026.12.12.x. */
+/* Info radar (14 Dec 2026: clean 1 SELL P12S $50M + 1 BUY P12B +1.4%, OB retired). Numbers = bot 2026.12.14.1. */
 interface Stage { fill: number; tone: RadarGaugeTone; title: string; desc: string }
 
 const P12S_RULES: Array<[string, string]> = [
-  ['Tren turun', 'harga harian koin di bawah EMA50.'],
+  ['Tren turun & likuid', 'altcoin volume 30 hari ≥ $50 jt/hari dengan harga harian di bawah EMA50.'],
   ['Jebol kuat', 'candle H4 merah (body ≥ 1,2 ATR) tutup di bawah low 10 candle terakhir.'],
   ['Pantulan', 'tunggu 1 candle H1 hijau, maksimal 6 jam.'],
   ['SELL', 'saat candle H1 tutup di bawah low candle hijau itu, maksimal 8 jam.'],
@@ -19,22 +18,12 @@ const P12S_STAGES: Stage[] = [
 ];
 const P12B_RULES: Array<[string, string]> = [
   ['Tren BTC naik', 'BTC harian di atas EMA50 dan H1 di atas EMA200.'],
-  ['BTC melesat', 'naik ≥ 1,8% dalam 2 jam (jeda 4 jam setelahnya).'],
-  ['BUY', '8 altcoin terkuat 24 jam terakhir dibanding BTC.'],
+  ['BTC melesat', 'naik ≥ 1,4% dalam 2 jam (jeda 4 jam setelahnya).'],
+  ['BUY', '8 altcoin terkuat 24 jam terakhir dibanding BTC (vol ≥ $20 jt/hari).'],
 ];
 const P12B_STAGES: Stage[] = [
-  { fill: 0.5, tone: 'near', title: 'Menuju pemicu +1,8%', desc: 'Merah jauh, kuning mendekati.' },
+  { fill: 0.5, tone: 'near', title: 'Menuju pemicu +1,4%', desc: 'Merah jauh, kuning mendekati.' },
   { fill: 1, tone: 'go', title: 'Siap BUY', desc: 'BTC di atas pemicu, tinggal H1 tutup.' },
-];
-const OB_RULES: Array<[string, string]> = [
-  ['BOS + FVG', 'candle H1 tutup melewati swing terakhir dan dorongannya meninggalkan celah (FVG).'],
-  ['Order block', 'body candle lawan terakhir sebelum dorongan itu. BUY bila harga harian koin di atas EMA50, SELL bila di bawah.'],
-  ['Limit', 'dipasang di tengah zona sampai candle H1 pertama yang menyentuh zona selesai (maks 72 jam). Tidak ada limit 04:00–08:00 UTC.'],
-  ['SL / TP', 'Begitu limit terisi: SL 1,0 × ATR H1 dan TP 2× SL.'],
-];
-const OB_STAGES: Stage[] = [
-  { fill: 0.5, tone: 'near', title: 'Sangat dekat zona', desc: 'Limit terpasang dan harga tinggal sedikit lagi ke kotak OB.' },
-  { fill: 1, tone: 'go', title: 'Masuk zona', desc: 'Harga sudah di dalam kotak OB (seluruh candle).' },
 ];
 
 function MiniCandle({ x, o, cl, hi, lo, bull }: { x: number; o: number; cl: number; hi: number; lo: number; bull: boolean }) {
@@ -158,9 +147,9 @@ export default function RadarGuide() {
       <section className="si-card">
         <Head side="B" name="P12B Buy" lead="BTC melesat, langsung beli 8 altcoin terkuat" chip="H1" />
         <div className="si-viz">
-          <svg viewBox="0 0 320 104" className="si-svg" role="img" aria-label="Ilustrasi pemicu P12B Buy saat BTC menembus kenaikan 1,8% dalam 2 jam">
+          <svg viewBox="0 0 320 104" className="si-svg" role="img" aria-label="Ilustrasi pemicu P12B Buy saat BTC menembus kenaikan 1,4% dalam 2 jam">
           <line x1="12" y1="38" x2="308" y2="38" stroke="var(--ink)" strokeWidth="1.1" strokeDasharray="3 2" opacity="0.6" />
-          <text x="14" y="32" className="si-lbl m">Pemicu BTC +1,8% / 2 jam</text>
+          <text x="14" y="32" className="si-lbl m">Pemicu BTC +1,4% / 2 jam</text>
           
           <MiniCandle x={54} o={66} cl={58} hi={55} lo={70} bull={true} />
           <MiniCandle x={96} o={58} cl={50} hi={47} lo={62} bull={true} />
@@ -182,41 +171,6 @@ export default function RadarGuide() {
         <p className="rd-g-sec">Arti garis di radar</p>
         <Stages rows={P12B_STAGES} />
         <p className="rd-g-foot2">SL 2 × ATR H1 · TP 2× SL · dicek tiap jam</p>
-      </section>
-
-      <section className="si-card">
-        <Head side="B" name="OB Buy / Sell" lead="Bot memasang limit di tengah order block H1, searah tren harian koin" chip="H1" />
-        <div className="si-viz">
-          <svg viewBox="0 0 320 126" className="si-svg" role="img" aria-label="Ilustrasi order block BUY: dorongan menembus swing high meninggalkan FVG, limit di tengah zona order block, SL di bawah, TP 2x SL">
-          <rect x="46" y="76" width="262" height="14" rx="2" fill="var(--up-tint)" />
-          <line x1="14" y1="46" x2="150" y2="46" stroke="var(--ink)" strokeWidth="1.1" strokeDasharray="3 2" opacity="0.55" />
-          <text x="16" y="40" className="si-lbl m">Swing high</text>
-          <text x="134" y="28" className="si-lbl u">BOS</text>
-          <rect x="84" y="64" width="48" height="9" rx="2" fill="var(--warn-tint)" />
-          <text x="136" y="72" className="si-lbl m">FVG</text>
-          <text x="48" y="104" className="si-lbl m">Order block</text>
-          <line x1="168" y1="83" x2="306" y2="83" stroke="var(--ink)" strokeWidth="1.2" />
-          <circle cx="208" cy="83" r="4" fill="var(--ink)" />
-          <text x="220" y="104" className="si-lbl k">LIMIT</text>
-          <line x1="168" y1="18" x2="306" y2="18" stroke="var(--up)" strokeWidth="1.2" strokeDasharray="4 3" />
-          <text x="304" y="14" textAnchor="end" className="si-lbl u">TP 2×</text>
-          <line x1="168" y1="114" x2="306" y2="114" stroke="var(--down)" strokeWidth="1.2" strokeDasharray="4 3" />
-          <text x="304" y="110" textAnchor="end" className="si-lbl d">SL</text>
-          <MiniCandle x={28} o={66} cl={58} hi={54} lo={70} bull={true} />
-          <MiniCandle x={54} o={76} cl={90} hi={73} lo={94} bull={false} />
-          <MiniCandle x={92} o={88} cl={60} hi={57} lo={92} bull={true} />
-          <MiniCandle x={124} o={60} cl={34} hi={30} lo={64} bull={true} />
-          <MiniCandle x={176} o={36} cl={60} hi={33} lo={63} bull={false} />
-          <MiniCandle x={208} o={60} cl={83} hi={57} lo={86} bull={false} />
-          <MiniCandle x={250} o={82} cl={54} hi={50} lo={86} bull={true} />
-          <MiniCandle x={284} o={54} cl={30} hi={26} lo={57} bull={true} />
-          </svg>
-        </div>
-        <p className="rd-g-sec">Syarat entry</p>
-        <Rules items={OB_RULES} />
-        <p className="rd-g-sec">Arti garis di radar</p>
-        <Stages rows={OB_STAGES} />
-        <p className="rd-g-foot2">Semua koin likuid · maks 12 posisi, 4 searah · tanpa tutup paksa · daftar dikirim bot tiap jam</p>
       </section>
 
       <section className="si-card">

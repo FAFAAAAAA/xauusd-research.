@@ -296,7 +296,7 @@ test('bot control: values are clamped, missing means "use the VPS config"', asyn
   // BZ and older parts (incl. IQBA) are retired; active strategies are P12S + P12B (PAIR A FINAL).
   const off = { bz_enabled: false, max_bz_positions: 0, ...RETIRED_OFF };
   const c = cleanBotControl({ set: { risk_percent: 9, max_positions: 3, max_buy_positions: 7, risk_mode: 'x', buy_enabled: 'yes', mb_enabled: true, max_mb_positions: 9, max_a2_positions: 9, xs_enabled: true, max_xs_positions: 9, xb_enabled: false, max_xb_positions: 9, gross_r_max: 20, exclude: ['arbusdt', 'bad', 'ARBUSDT'], summary_hours_kst: [23, 8, 30] }, paused: 'yes' }, 5);
-  assert.deepEqual(c, { set: { risk_percent: 5, max_buy_positions: 4, max_mb_positions: 4, max_a2_positions: 6, xs_enabled: true, max_xs_positions: 6, xb_enabled: false, max_xb_positions: 6, gross_r_max: 12, ...off, summary_hours_kst: [8, 23], exclude: ["ARBUSDT"] }, paused: false, resetAt: 0, closeAllAt: 0, updatedAt: 5 });
+  assert.deepEqual(c, { set: { risk_percent: 5, max_buy_positions: 4, max_mb_positions: 4, max_a2_positions: 6, xs_enabled: true, max_xs_positions: 8, xb_enabled: false, max_xb_positions: 6, gross_r_max: 12, ...off, summary_hours_kst: [8, 23], exclude: ["ARBUSDT"] }, paused: false, resetAt: 0, closeAllAt: 0, updatedAt: 5 });
   assert.deepEqual(cleanBotControl({ riskPercent: '0.754', maxSell: null, paused: true }, 7), { set: { risk_mode: "percent", risk_percent: 0.75, ...off }, paused: true, resetAt: 0, closeAllAt: 0, updatedAt: 7 });
 });
 
@@ -304,7 +304,7 @@ test('radar P12S helpers (bot 2026.12.12.1): radarBar on H1 close, xsCandidate (
   const { radarBar, donLevel, xsCandidate, xsRecentBreakdown, supertrendPlus, RADAR_VERSION } = await import('../src/lib/server/radar');
   type K = [number, number, number, number, number, number];
   const H = 3_600_000, H4 = 4 * H;
-  assert.equal(RADAR_VERSION, 9);
+  assert.equal(RADAR_VERSION, 10);
   assert.equal(radarBar(Date.UTC(2026, 11, 8, 4, 5)), Date.UTC(2026, 11, 8, 4, 0));
   assert.equal(radarBar(Date.UTC(2026, 11, 8, 5, 59)), Date.UTC(2026, 11, 8, 5, 0));
   // 150 H4 candles drifting sideways around 100 (range ~1.0), lowest low of the last 10 candles = 99.0 at bar 145

@@ -44,7 +44,7 @@ export const BOT_SPEC: Record<BotKey, Spec> = {
   bh_enabled: { t: 'bool' },
   max_bh_positions: { t: 'num', lo: 0, hi: 6, dp: 0 },
   xs_enabled: { t: 'bool' },
-  max_xs_positions: { t: 'num', lo: 0, hi: 6, dp: 0 },
+  max_xs_positions: { t: 'num', lo: 0, hi: 8, dp: 0 },
   xb_enabled: { t: 'bool' },
   max_xb_positions: { t: 'num', lo: 0, hi: 6, dp: 0 },
   l8_enabled: { t: 'bool' },
@@ -65,10 +65,10 @@ export const BOT_SPEC: Record<BotKey, Spec> = {
   exclude: { t: 'syms' },
 };
 export const BOT_KEYS = Object.keys(BOT_SPEC) as BotKey[];
-/** older bot parts, retired: always OFF (active since 8 Dec 2026: PAIR A FINAL = P12S + P12B) */
+/** older bot parts, retired: always OFF (active since 14 Dec 2026: clean 1 SELL P12S + 1 BUY P12B, OB retired) */
 export const RETIRED_OFF: Partial<Record<BotKey, BotVal>> = {
   max_positions: 0, buy_enabled: false, mb_enabled: false, lst_enabled: false, z7_enabled: false, v2s_enabled: false, v2b_enabled: false,
-  iv_enabled: false, sq_enabled: false, bh_enabled: false, a2_enabled: false,
+  iv_enabled: false, sq_enabled: false, bh_enabled: false, a2_enabled: false, ob_enabled: false, max_ob_positions: 0,
 };
 export const DEFAULT_BOT_CONTROL: BotControl = { set: {}, paused: false, resetAt: 0, closeAllAt: 0, updatedAt: 0 };
 

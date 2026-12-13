@@ -2,12 +2,12 @@
  * Radar: coins that are CLOSE to a bot signal, read from Binance public market data with the bot's own rules
  * (public/bot/snr_bot.py 2026.12.08.1: PAIR A FINAL — P12S + P12B, Pure 1:2 TP/SL). Nothing is traded here.
  *
- *  P12S SELL (xs, bot 2026.12.12.1+): liquid USDT altcoins (30 d avg >= $20 jt, non-BTC), D1 < EMA50(D1). A strong red H4 candle
+ *  P12S SELL (xs, bot 2026.12.14.1+): liquid USDT altcoins (30 d avg >= $50 jt, non-BTC), D1 < EMA50(D1). A strong red H4 candle
  *                  (body >= 1.2 ATR14(H4), body/range >= 0.45) closes below the lowest low of the previous 10 H4 candles, then
  *                  H1 Pullback-Retest (RTx: first green H1 <= 6h, then H1 close < green_low <= 8h). SL = 1.2 ATR14(H4) (0.4%..5%), TP 1:2.
  *                  Anti-flush: held when BTC 24h return < -3%.
- *  P12B BUY  (xb): BTC trigger, computed live every minute: BTC D1 > EMA50(D1), H1 > EMA200(H1), next H1 close
- *                  >= (close 2 bars back) x 1.018 -> Market BUY Top-8 altcoins by RS24 vs BTC, SL 2.0 ATR(H1), Pure TP 1:2.
+ *  P12B BUY  (xb, bot 2026.12.14.1+): BTC trigger, computed live every minute: BTC D1 > EMA50(D1), H1 > EMA200(H1), next H1 close
+ *                  >= (close 2 bars back) x 1.014 -> Market BUY Top-8 altcoins (>= $20 jt) by RS24 vs BTC, SL 2.0 ATR(H1), Pure TP 1:2.
  *  L8 BUY    (l8, bot 2026.12.12.1+): live every minute on 5m data. Trigger: BTC 2h (24 x 5m) >= +1.0%
  *                  and BTC smart-money div = ln(top-trader position L/S) - ln(all-account L/S) >= 0.55. Coins (31): lagging BTC
  *                  (2h <= BTC 2h - 0.4% and >= -0.5%), entry when a green 5m candle closes above the prior 48-candle high with
@@ -21,11 +21,11 @@ const FAPI = 'https://fapi.binance.com/fapi/v1';
 const SPOT = 'https://data-api.binance.vision/api/v3';
 const H1 = 3_600_000, H4 = 4 * H1;
 const NOT_COINS = new Set(['USDCUSDT', 'BTCDOMUSDT', 'FDUSDUSDT', 'USDPUSDT', 'TUSDUSDT', 'DEFIUSDT']);
-const PV = 5, XS_KEEP = 8, MIN_VOL = 20_000_000, NEAR = 1.0;
+const PV = 5, XS_KEEP = 8, MIN_VOL = 20_000_000, XS_MIN_VOL = 50_000_000, NEAR = 1.0;
 const XS_SLK = 1.2, XS_BODY = 1.2, XS_BR = 0.45, XS_SL_MIN = 0.004, XS_SL_MAX = 0.05, XS_BTC_DROP = -0.03, XS_DON = 10;
 const XS_RTX_GREEN_H = 6, XS_RTX_TRIG_H = 8;
-const XB_TRIG = 0.018, XB_SLK = 2.0, XB_TOP = 8;
-export const RADAR_VERSION = 9;
+const XB_TRIG = 0.014, XB_SLK = 2.0, XB_TOP = 8;
+export const RADAR_VERSION = 10;
 const FD = 'https://fapi.binance.com/futures/data';
 const L8_COINS = ['1000PEPEUSDT', '1000SHIBUSDT', 'AAVEUSDT', 'ADAUSDT', 'APTUSDT', 'ARBUSDT', 'ATOMUSDT', 'AVAXUSDT', 'BCHUSDT', 'BNBUSDT', 'CRVUSDT',
   'DOGEUSDT', 'DOTUSDT', 'ETCUSDT', 'ETHUSDT', 'FILUSDT', 'HBARUSDT', 'INJUSDT', 'LDOUSDT', 'LINKUSDT', 'LTCUSDT', 'NEARUSDT', 'OPUSDT',
@@ -210,11 +210,11 @@ export async function buildRadar(now: number, enabled: { xs: boolean; xb: boolea
     .map((t: any) => String(t.symbol).replace(/USDT$/, ''));
   const items: RadarBase[] = [];
   if (enabled.xs) {
-    const cand: string[] = tickList.filter((t: any) => ok(t.symbol) && t.symbol.endsWith('USDT') && t.symbol !== 'BTCUSDT' && !NOT_COINS.has(t.symbol) && Number(t.quoteVolume) >= 0.25 * MIN_VOL)
+    const cand: string[] = tickList.filter((t: any) => ok(t.symbol) && t.symbol.endsWith('USDT') && t.symbol !== 'BTCUSDT' && !NOT_COINS.has(t.symbol) && Number(t.quoteVolume) >= 0.25 * XS_MIN_VOL)
       .sort((a: any, b: any) => Number(b.quoteVolume) - Number(a.quoteVolume)).slice(0, 120).map((t: any) => String(t.symbol));
     await pool(cand, 8, async (sym) => {
       const d1 = await klines(sym, '1d', 400, now);
-      if (d1.length < 60 || vol30(d1) < MIN_VOL) return;
+      if (d1.length < 60 || vol30(d1) < XS_MIN_VOL) return;
       if (!(d1[d1.length - 1][4] < emaLast(d1.map((r) => r[4]), 50))) return;
       const h4 = await klines(sym, '4h', 1500, now);
       if (h4.length < 100) return;
@@ -234,7 +234,7 @@ export async function buildRadar(now: number, enabled: { xs: boolean; xb: boolea
   return { v: RADAR_VERSION, bar, builtAt: Date.now(), btcDrop, btcRef24, btcUp, xb: enabled.xb, l8: enabled.l8 !== false, cf: enabled.cf !== false, topRs, items, tried: TRIED, failed: FAILED };
 }
 
-/** P12B trigger for the next H1 close (live, kept 60 s): null when BTC's trend filters are off or 2h already >= +1.8% */
+/** P12B trigger for the next H1 close (live, kept 60 s): null when BTC's trend filters are off or 2h already >= +1.4% */
 let XB: { at: number; item: RadarBase | null } = { at: 0, item: null };
 async function xbItem(now: number, topRs?: string[]): Promise<RadarBase | null> {
   if (XB.at && now - XB.at < 60_000) return XB.item;
@@ -249,7 +249,7 @@ async function xbItem(now: number, topRs?: string[]): Promise<RadarBase | null> 
       if (up && lastR2 < XB_TRIG && atr > 0) {
         const base = c[n - 2], trig = base * (1 + XB_TRIG), sl = trig - XB_SLK * atr;
         const leaders = topRs?.length ? `: ${topRs.slice(0, 8).join(', ')}` : '';
-        item = { sym: 'BTCUSDT', strat: 'xb', side: 'BUY', level: base, trigger: trig, sl, tp: trig + 2 * (trig - sl), atr, note: `pemicu BTC +1,8% → BUY Top-8 RS24${leaders}` };
+        item = { sym: 'BTCUSDT', strat: 'xb', side: 'BUY', level: base, trigger: trig, sl, tp: trig + 2 * (trig - sl), atr, note: `pemicu BTC +1,4% → BUY Top-8 RS24${leaders}` };
       }
     }
   } catch { item = XB.item; /* keep the last one on a failed call */ }
@@ -380,11 +380,7 @@ export async function radarView(data: RadarData, now: number, ob?: ObRadar | nul
   ]);
   if (xb) base.push(xb);
   if (l8) base.push(...l8.items);
-  // OB setups as the bot reported them (fresh for 75 min = one H1 scan + margin)
-  if (ob && now - ob.at < 75 * 60_000) for (const s of ob.items) {
-    base.push({ sym: s.sym, strat: 'ob', side: s.side > 0 ? 'BUY' : 'SELL', level: s.entry, trigger: s.entry, sl: s.sl, tp: s.tp, atr: Math.abs(s.entry - s.sl),
-      note: s.why || (OB_NOTE[s.st] ?? ''), stage: s.st === 'l' ? 'ob_limit' : 'ob_held', at: s.bos, zt: s.top, zb: s.bot });
-  }
+  // OB retired in bot 2026.12.14.1 (strictly 1 SELL P12S + 1 BUY P12B): do not display OB setups in radar.
   const topHeld = cfOn && cf.top != null && cf.top < TOP_MIN;
   const retailHeld = cfOn && cf.retail != null && cf.retailMean != null && cf.retail > cf.retailMean;
   const out: RadarItem[] = [];
@@ -406,7 +402,7 @@ export async function radarView(data: RadarData, now: number, ob?: ObRadar | nul
         : dist != null && dist < 0 ? 'Sudah di atas high 4 jam: BUY jika candle M5 tutup hijau dengan taker ≥ 56% dan volume ≥ 1,5×'
           : 'Pemicu L8 siap: tunggu candle M5 tutup di atas high 4 jam (bot juga butuh ≥ 3 sinyal L8 dalam 1 jam)';
     } else {
-      status = dist != null && dist < 0 ? 'BTC sudah di atas pemicu +1,8%: BUY Top-8 RS24 jika H1 tutup di atasnya' : 'BTC naik ke pemicu +1,8% lalu H1 tutup di atasnya (BUY Top-8 RS24)';
+      status = dist != null && dist < 0 ? 'BTC sudah di atas pemicu +1,4%: BUY Top-8 RS24 jika H1 tutup di atasnya' : 'BTC naik ke pemicu +1,4% lalu H1 tutup di atasnya (BUY Top-8 RS24)';
     }
     if (b.strat !== 'ob' && dist != null && (dist > NEAR || dist < -1)) continue;   // OB: every live setup is shown (they are real orders)
     let held: string | undefined;

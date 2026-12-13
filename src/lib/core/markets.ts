@@ -15,8 +15,8 @@ const VERSION: Record<string, Market> = { 'metode crypto-donchian-v1': 'crypto',
 export const JOURNAL_KEYS: Record<Market, string[]> = { forex: ['v2', 'v1', 'nas', 'ibs', 'n2', 'n1'], crypto: ['xs', 'xb', 'ob', 'l8', 'iv', 'sq', 'bh', 'a2', 'v2s', 'v2b', 'snr', 'btc', 'mb', 'lst', 'z7', 'bz'] };
 /** strategies the bot no longer runs (owner, 29 Nov 2026: the Trade page shows only what is in use; old trades stay in the journal) */
 // + EA v1.08 Nasdaq methods: the owner stays on EA v1.07 for now (29 Nov 2026), so their cards show only once they have trades
-// 8 Dec 2026: the Binance bot runs PAIR A FINAL (P12S + P12B, Pure 1:2 TP/SL, NO partial, NO BE, zero auto-close); older crypto parts are retired
-export const RETIRED = new Set(['l8', 'iv', 'sq', 'bh', 'a2', 'v2s', 'v2b', 'snr', 'btc', 'mb', 'lst', 'z7', 'bz', 'ibs', 'n2', 'n1']);
+// 14 Dec 2026: clean 1 SELL (P12S $50M) + 1 BUY (P12B +1.4%), Pure 1:2 TP/SL; OB & older crypto parts are retired
+export const RETIRED = new Set(['ob', 'l8', 'iv', 'sq', 'bh', 'a2', 'v2s', 'v2b', 'snr', 'btc', 'mb', 'lst', 'z7', 'bz', 'ibs', 'n2', 'n1']);
 /** Nasdaq journal keys: v1 NAS + the EA v1.08 dip-buys (IBS, N2, N1; at most one NAS position for all of them) */
 export const NAS_KEYS = new Set(['nas', 'ibs', 'n2', 'n1']);
 export const isNasKey = (k: string) => NAS_KEYS.has(k);
@@ -46,7 +46,7 @@ export interface CryptoEra {
 export const CRYPTO_ACTIVE: CryptoEra = {
   id: 'pair-a',
   name: 'PAIR A',
-  subtitle: 'P12S + P12B + OB · Pure 1:2',
+  subtitle: 'P12S + P12B · Pure 1:2',
   keys: ['xs', 'xb', 'ob'],
   startKey: 'crypto_pair_a',
   fallbackStart: 400.27,

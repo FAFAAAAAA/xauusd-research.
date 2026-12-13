@@ -96,10 +96,10 @@ export function BotControlCard() {
   const riskPct = mode === 'usdt' ? (bal ? (v<number>('risk_usdt', 2) / bal) * 100 : 0) : v<number>('risk_percent', 0.5);
   const riskUsd = mode === 'usdt' ? v<number>('risk_usdt', 2) : bal ? (bal * riskPct) / 100 : 0;
   const ex = expect(riskPct);
-  // 8 Dec 2026: PAIR A FINAL = P12S (SELL H1-RTx SL1.2 ≤8%, Pure 1:2) + P12B (BUY BIGB +1.8% Top-8 RS24 Market SL2.0, Pure 1:2).
-  // Monte Carlo (5,000 block-bootstraps): 0.50%/pos keeps P(DD>30%) at 7–10%; loss-streak brake 25 (backtest max 22 M30 / 15 5m).
-  const tier = bal == null ? null : bal < 200 ? { risk: 0.5, xs: 4, xb: 4, ob: 8, obSide: 3, gross: 8, keep: 0.5 } : { risk: 0.5, xs: 6, xb: 6, ob: 12, obSide: 4, gross: 12, keep: 0.55 };
-  const safe: Partial<Record<BotKey, BotVal>> | null = tier && bal ? { risk_mode: 'percent', risk_percent: tier.risk, xs_enabled: true, max_xs_positions: tier.xs, xb_enabled: true, max_xb_positions: tier.xb, ob_enabled: true, max_ob_positions: tier.ob, max_ob_side: tier.obSide, gross_r_max: tier.gross,
+  // 14 Dec 2026: Clean 1 SELL (P12S $50M, cap 8) + 1 BUY (P12B +1.4% Top-8 RS24, cap 6), OB retired, Pure 1:2.
+  // Monte Carlo (5,000 block-bootstraps): 0.50%/pos keeps P(DD>30%) low; loss-streak brake 25.
+  const tier = bal == null ? null : bal < 200 ? { risk: 0.5, xs: 4, xb: 4, gross: 8, keep: 0.5 } : { risk: 0.5, xs: 8, xb: 6, gross: 12, keep: 0.55 };
+  const safe: Partial<Record<BotKey, BotVal>> | null = tier && bal ? { risk_mode: 'percent', risk_percent: tier.risk, xs_enabled: true, max_xs_positions: tier.xs, xb_enabled: true, max_xb_positions: tier.xb, gross_r_max: tier.gross,
     stop_balance_usdt: Math.max(10, Math.floor((bal * tier.keep) / 10) * 10), max_loss_streak: 25, leverage_auto: true, margin_isolated: true } : null;
   const isSafe = !!safe && Object.entries(safe).every(([k, x]) => same(v(k as BotKey, null as unknown as BotVal), x));
   const zone = riskPct <= 0.75 ? 'Aman' : riskPct <= 1.5 ? 'Seimbang' : 'Agresif';
@@ -108,11 +108,10 @@ export function BotControlCard() {
     stop_balance_usdt: 'Rem saldo', max_loss_streak: 'Rem beruntun', leverage_auto: 'Leverage', leverage: 'Leverage', margin_isolated: 'Margin', daily_summary: 'Ringkasan', summary_hours_kst: 'Jam ringkasan', exclude: 'Koin' };
   const show = (k: BotKey, x: unknown) => (x == null ? '—' : typeof x === 'boolean' ? (x ? 'nyala' : 'mati') : Array.isArray(x) ? (x.length ? x.join(', ').replace(/USDT/g, '') : '—')
     : k === 'risk_percent' ? `${nf(x as number)}%` : k === 'risk_usdt' || k === 'stop_balance_usdt' ? `$${nf(x as number)}` : k === 'risk_mode' ? (x === 'usdt' ? 'USD' : '%') : String(x));
-  const xsN = v<boolean>('xs_enabled', true) ? v<number>('max_xs_positions', 6) : 0;
+  const xsN = v<boolean>('xs_enabled', true) ? v<number>('max_xs_positions', 8) : 0;
   const xbN = v<boolean>('xb_enabled', true) ? v<number>('max_xb_positions', 6) : 0;
-  const obN = v<boolean>('ob_enabled', true) ? v<number>('max_ob_positions', 12) : 0;
   const grossN = v<number>('gross_r_max', 12);
-  const posTxt = `${xsN}·${xbN}·${obN}`;
+  const posTxt = `${xsN}·${xbN}`;
   const changed = BOT_KEYS.filter((k) => !same(set[k], c.set[k]) && !same(v(k, null as unknown as BotVal), ap?.cfg?.[k]));
   const TILE_ICON: Record<string, string> = {
     pos: 'M7 4v16M7 4l-3 3M7 4l3 3M17 20V4M17 20l-3-3M17 20l3-3',
@@ -121,14 +120,14 @@ export function BotControlCard() {
     sum: 'M22 2 11 13M22 2l-7 20-4-9-9-4z',
   };
   const tiles: Array<[string, string, string, string]> = [
-    ['pos', 'Posisi', posTxt, `P12S·P12B·OB · maks ${grossN} + OB ${obN}`],
+    ['pos', 'Posisi', posTxt, `P12S·P12B · maks ${grossN}`],
     ['brake', 'Rem', stopBal > 0 ? fmtUsd(stopBal) : 'Mati', streak > 0 ? `${streak} SL beruntun` : 'beruntun mati'],
     ['lev', 'Leverage', lev ? 'Otomatis' : `${v<number>('leverage', 5)}x`, v<boolean>('margin_isolated', true) ? 'Isolated' : 'Cross'],
     ['sum', 'Ringkasan', v<boolean>('daily_summary', true) ? hours.map((h) => String(h).padStart(2, '0')).join(' & ') : 'Mati', 'Telegram'],
   ];
 
   const ver = ap?.version || '';
-  const latest = ver >= '2026.12.07.1';
+  const latest = ver >= '2026.12.14.1';
   const riskTxt = mode === 'usdt' ? `$${nf(v<number>('risk_usdt', 3))}` : `${nf(riskPct)}%`;
   return (
     <>
@@ -190,15 +189,10 @@ export function BotControlCard() {
         <div className="bc-card bx-detail" key={open}>
           <div className="bx-dh"><b>{({ pos: 'Posisi', brake: 'Rem', lev: 'Leverage & margin', sum: 'Ringkasan Telegram', ex: 'Koin dikecualikan', log: 'Riwayat setelan' } as Record<string, string>)[open]}</b><button type="button" aria-label="Tutup" onClick={() => setOpen(null)}>✕</button></div>
           {open === 'pos' ? <>
-            <Toggle k="xs_enabled" label="P12S · SELL jebol low 10 candle H4 + retest H1" sub="Jebol low H4 + retest H1" dflt />
-            {v<boolean>('xs_enabled', true) ? <Step k="max_xs_positions" label="Maks posisi P12S" by={1} lo={0} hi={6} dflt={6} /> : null}
-            <Toggle k="xb_enabled" label="P12B · BUY 8 koin terkuat" sub="BTC +1,8% → 8 koin terkuat" dflt />
+            <Toggle k="xs_enabled" label="P12S · SELL jebol low 10 candle H4 + retest H1" sub="Koin ≥$50jt · jebol H4 + retest H1" dflt />
+            {v<boolean>('xs_enabled', true) ? <Step k="max_xs_positions" label="Maks posisi P12S" by={1} lo={0} hi={8} dflt={8} /> : null}
+            <Toggle k="xb_enabled" label="P12B · BUY 8 koin terkuat" sub="BTC +1,4% → 8 koin terkuat" dflt />
             {v<boolean>('xb_enabled', true) ? <Step k="max_xb_positions" label="Maks posisi P12B" by={1} lo={0} hi={6} dflt={6} /> : null}
-            <Toggle k="ob_enabled" label="OB · order block H1 BUY + SELL" sub="Limit di tengah order block" dflt />
-            {v<boolean>('ob_enabled', true) ? <>
-              <Step k="max_ob_positions" label="Maks posisi OB (terpisah dari maks bersamaan)" by={1} lo={0} hi={12} dflt={12} />
-              <Step k="max_ob_side" label="Maks posisi OB searah" by={1} lo={1} hi={12} dflt={4} />
-            </> : null}
             <Step k="gross_r_max" label="Maks posisi bersamaan P12S + P12B" by={1} lo={1} hi={12} dflt={12} />
             <Toggle k="confirm_live" label="Konfirmasi" sub="Top trader & ritel BTC" dflt />
             <Toggle k="auto_update" label="Update otomatis" sub="Cek tiap jam" dflt />

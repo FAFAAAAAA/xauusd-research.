@@ -1,49 +1,37 @@
 #!/usr/bin/env python3
 """
-Bot Binance USDⓈ-M Futures — Pure 1:2 TP/SL, ZERO Auto-Close. Versi 2026.12.12.3 (L8 dihapus, OB ditambah 12 Des 2026):
-  P12S SELL (jebol low 10 candle H4 + retest H1, SL 1,2 ATR maks 5%) + P12B BUY (BTC +1,8% → Top-8 RS24) + OB BUY/SELL
-  (order block H1 semua koin likuid, limit di tengah OB). Backtest 2023 – Nov 2026: P12S + P12B ±39 trade/bln PF 1,63 · OB ±162 trade/bln PF 1,27.
-P12S/P12B Market Order, OB Limit Order, NO Partial TP, NO Break-Even, ZERO Auto-Close (100% murni SL/TP di server Binance).
-Posisi lama dari versi sebelumnya (IFVG / SQZ / BIGB / ALTS / dll.) tetap dipantau sampai tertutup sendiri di SL / TP.
+Bot Binance USDⓈ-M Futures — Pure 1:2 TP/SL, ZERO Auto-Close. Versi 2026.12.14.1 (Audit 2-Lab: P12S $50 jt + P12B +1,4%, OB dimatikan):
+  Hanya 1 SELL + 1 BUY (bersih tanpa tumpuk strategi):
+  P12S SELL (jebol low 10 candle H4 + retest H1, koin likuid ≥ $50 jt/hari, SL 1,2 ATR maks 5%)
+  + P12B BUY (BTC +1,4%/2j → Top-8 RS24 di semua altcoin ≥ $20 jt/hari, SL 2,0 ATR H1).
+100% Market Order, NO Partial TP, NO Break-Even, ZERO Auto-Close (100% murni SL/TP di server Binance).
+Posisi lama dari versi sebelumnya (OB / IFVG / SQZ / BIGB / ALTS / dll.) tetap dipantau sampai tertutup sendiri di SL / TP.
 
-P12S (SELL, journal key 'xs'), versi 2026.12.12.1 (lebih simpel), dicek tiap tutup H1 di semua altcoin USDT likuid (kecuali BTC):
+P12S (SELL, journal key 'xs'), versi 2026.12.14.1, dicek tiap tutup H1 di semua altcoin USDT likuid ≥ $50 jt/hari (kecuali BTC):
   Sinyal   = candle H4 bergulir (4 fase dari H1) MERAH KUAT (body ≥ 1,2 × ATR14(H4), body/range ≥ 0,45) tutup di bawah LOW TERENDAH
              10 candle H4 sebelumnya, D1 close < EMA50(D1), BTC 24 jam ≥ −3% (anti-flush), L/S top trader BTC ≥ 1,15 (konfirmasi).
-             (Tidak lagi: pivot 5-bar, aturan 'dipakai sekali', EMA100 < EMA400.)
   Entry    = H1 Pullback-Retest (RTx): tunggu 1 candle H1 hijau (maks 6 jam setelah sinyal H4), lalu Market SELL saat candle
              H1 berikutnya menutup di bawah low candle hijau itu (maks 8 jam setelah sinyal H4).
   Exit     = SL = entry + 1,2 × ATR14(H4) (jarak 0,4%..5,0%, koin terlalu liar dilewati) · TP = 2,0 × risiko (Pure 1:2).
-  Backtest 2023 – Okt 2026: 155 koin 27,2 trade/bln PF 1,72 (2023-24 1,60 / 2025-26 1,81) DD 30R; 32 koin 5m PF 1,67.
-  Parity: x1s_h4_signal = riset strat_repair_claude/simple_sell_retest.py (3.847 / 3.847 sinyal sama).
+  Audit 2-Lab (Claude Opus 5.5 + Gemini, 2023–Okt 2026): lantai $50 jt menaikkan PF M30-155 1,39 → 1,52 (DD 34R → 20,5R),
+  5m-32 PF 1,54 → 1,61 (DD 24,6R → 21,3R), 5m-567 PF 1,29 → 1,37 (DD 46,3R → 25,7R).
 
-P12B (BUY, journal key 'xb'), dicek tiap tutup H1:
-  Pemicu   = BTCUSDT D1 close > EMA50(D1), BTC H1 close > EMA200(H1), BTC naik ≥ 1,8% dalam 2 jam (cooldown 4 jam).
-  Seleksi  = ranking seluruh altcoin USDT likuid berdasarkan Relative Strength 24 jam vs BTC (RS24), ambil Top-8 terkuat.
+P12B (BUY, journal key 'xb'), versi 2026.12.14.1, dicek tiap tutup H1:
+  Pemicu   = BTCUSDT D1 close > EMA50(D1), BTC H1 close > EMA200(H1), BTC naik ≥ 1,4% dalam 2 jam (cooldown 4 jam).
+  Seleksi  = ranking seluruh altcoin USDT likuid (≥ $20 jt/hari) berdasarkan Relative Strength 24 jam vs BTC (RS24), ambil Top-8 terkuat.
   Entry    = Market BUY langsung di tutup H1 (tanpa limit order, pasti terisi).
   Exit     = SL = entry − 2,0 × ATR14(H1) (jarak 0,4%..12%) · TP = 2,0 × risiko (Pure 1:2).
-  Default  = maks 6 posisi (bisa diatur 0..6 di website).
+  Default  = maks 6 posisi (bisa diatur 0..6 di website). Pemicu +1,4% (dari +1,8%) menaikkan frekuensi BUY +45–57% dan memangkas
+             jeda BUY terpanjang dari 157 hari → 101 hari sambil menjaga 4/4 tahun hijau.
 
-Konfirmasi (confirm_live, 10 Des 2026, bisa dimatikan di website): SELL dilewati bila rasio L/S top trader BTC < 1,15; risiko tidak diubah.
-  P12B (sejak 2026.12.10.6): pemicu BUY dilewati bila rasio L/S SEMUA akun BTC (ritel) di atas rata-rata 30 harinya
-  (= z30d > 0, ritel sedang ramai long). Lab A 10 Des, diuji sebelum melihat hasil: M30-155 PF 1,32 -> 1,46, DD 39 -> 26R;
-  5m-32 PF 1,46 -> 1,71; 74-78% trade tetap; null acak p 0,006 / 0,014.
-  Backtest 5m-32 2023-26: 19,9 -> 17,6 trade/bln, PF 1,56 -> 1,71, DD 27,2R -> 18,3R, Calmar 2,87 -> 4,53
-  (aturan dipilih setelah melihat data: perkirakan live 20-30% lebih lemah). Delta BTC 2j & OI 24j hanya dicatat (confirm_shadow.csv).
-OB (BUY + SELL, journal key 'ob', 12 Des 2026), dicek tiap tutup H1 di semua koin USDT likuid (rata-rata volume 30 hari >= $20 jt):
-  Zona     = order block H1: candle tutup melewati swing terakhir (fractal 3, BOS); order block = BODY candle lawan terakhir
-             (maks 6 candle sebelum BOS); gerakannya meninggalkan fair value gap (candle ketiga paling lambat 1 candle sesudah BOS).
-  Arah     = BUY hanya bila close D1 koin > EMA50(D1), SELL hanya bila di bawah.
-  Entry    = LIMIT di TENGAH order block, baru dipasang setelah FVG lengkap; hidup sampai akhir candle H1 pertama yang menyentuh zona
-             (maks 72 jam); tidak ada limit 04:00-08:00 UTC; SL ikut dipasang bersama limit, TP begitu terisi.
-  Exit     = SL = 1,5 × ATR14(H1) (0,25%..5%) · TP = 2,0 × risiko (Pure 1:2) · tanpa tutup paksa.
-  Batas    = maks 12 posisi OB, maks 4 searah (terpisah dari gross_r_max).
-  Backtest 404 koin 5m, Jan 2023 – Nov 2026 (aturan bebas look-ahead, tanpa tutup paksa): 162 trade/bln · WR 42% · PF 1,27
-  (2023-24 1,23 / 2025-26 1,32) · DD 32R. Riset: research_library/experiments/btc_intraday_claude/ob_fix_notime.py.
-Semua: risiko per trade sama (risk_percent / risk_usdt dari website, default 0,50% saldo = $2 di $400), maks 6 posisi per sisi
-(maks gross_r_max = 12 bersamaan untuk P12S + P12B; OB punya batas sendiri: 12, maks 4 searah), maks 1 posisi per koin (One-Way Mode), 100% murni SL/TP tanpa auto-close.
-Backtest PAIR A FINAL Jan 2021 – Okt 2026 (biaya + slippage + funding nyata, 6×0,5R per sisi, 0 mismatch, 0 look-ahead):
-  M30-155 : 37,2 trade/bln · WR 41,6% · PF 1,31 (Harsh 1,23) · +254R · Max DD 17,4R · Calmar 2,50 · 6/6 th · 76% bln hijau.
-  Exact 5m: 19,8 trade/bln · WR 46,2% · PF 1,56 (Harsh 1,43) · +129R · Max DD 13,3R · Calmar 2,91 · 4/4 th · 72% bln hijau.
+Konfirmasi (confirm_live, bisa dimatikan di website): SELL dilewati bila rasio L/S top trader BTC < 1,15; BUY dilewati bila rasio L/S
+  SEMUA akun BTC (ritel) di atas rata-rata 30 harinya (z30d > 0). Delta BTC 2j, OI 24j, dan Spot-Perp CVD Div 4j dicatat di confirm_shadow.csv.
+Semua: risiko per trade sama (risk_percent / risk_usdt dari website, default 0,50% saldo), default maks 8 P12S + 6 P12B dengan batas
+  maks gross_r_max = 12 bersamaan, maks 1 posisi per koin (One-Way Mode), 100% murni SL/TP tanpa auto-close.
+Backtest Gabungan 2-Lab 2023–2026 (biaya VIP0 + slippage + funding nyata, 0 look-ahead, 4/4 tahun hijau):
+  M30-155 : 33,8/bln · PF 1,42 (Harsh 1,31) · DD 29,1R · Calmar 3,48 · worst year 1,31 · DSR 0,90.
+  5m-32   : 24,3/bln · PF 1,54 (Harsh 1,41) · DD 20,7R · Calmar 4,44 · worst year 1,26 · DSR 0,94.
+  5m-567  : 38,1/bln (cap 8/6) · PF 1,30 (Harsh 1,14) · +321,6R · DD 33,6R · Calmar 2,59 · hold med 16 jam.
   (Hasil backtest bukan janji hasil live.)
 
 Remote settings (website Atur -> Kontrol bot, dicek tiap ~60 dtk): risiko, on/off & maks posisi P12S / P12B, maks bersamaan, rem, jeda.
@@ -79,7 +67,7 @@ STOP_FILE = os.path.join(HERE, 'stop.flag')
 RESET_FILE = os.path.join(HERE, 'reset.flag')
 BAT_FILE = os.path.join(HERE, 'start_bot.bat')
 TASK = 'SNR Bot'
-BOT_VERSION = '2026.12.12.9'
+BOT_VERSION = '2026.12.14.1'
 LOCK_PORT = 47219
 
 DEFAULT_CONFIG = {
@@ -90,16 +78,16 @@ DEFAULT_CONFIG = {
     "risk_mode": "percent",          # "percent" = % dari saldo USDT, "usdt" = jumlah tetap (diatur dari website)
     "risk_percent": 0.50,            # risiko per trade (% saldo): 0,50% ≈ $2 di $400 (MC P95 DD 31%); 0,75% ≈ $3 (DD 45%)
     "risk_usdt": 2.0,                # risiko per trade (USDT) bila risk_mode = usdt
-    "xs_enabled": True,              # P12S: SELL altcoin ALTV2-H4 bergulir + H1 RTx · SL 1,2 ATR (maks 8%) · Pure TP 1:2
-    "max_xs_positions": 6,           # maks posisi P12S (default 6, bisa diatur 0..6 di website)
+    "xs_enabled": True,              # P12S: SELL altcoin ≥$50jt H4 bergulir + H1 RTx · SL 1,2 ATR (maks 5%) · Pure TP 1:2
+    "max_xs_positions": 8,           # maks posisi P12S (default 8, bisa diatur 0..8 di website; tetap dibatasi gross_r_max)
     "xs_risk_mult": 1.0,             # risiko P12S = 1,0 x risiko per trade
-    "xb_enabled": True,              # P12B: BUY Top-8 RS24 Market saat BTC +1,8%/2j · SL 2,0 ATR(H1) · Pure TP 1:2
+    "xb_enabled": True,              # P12B: BUY Top-8 RS24 Market saat BTC +1,4%/2j · SL 2,0 ATR(H1) · Pure TP 1:2
     "max_xb_positions": 6,           # maks posisi P12B (default 6, bisa diatur 0..6 di website)
     "xb_risk_mult": 1.0,             # risiko P12B = 1,0 x risiko per trade
-    "ob_enabled": True,              # OB: order block H1 (BUY + SELL searah EMA50 D1 koin) · limit di tengah OB · SL 1,0 ATR(H1) · Pure TP 1:2 · tanpa auto-close
-    "max_ob_positions": 12,          # maks posisi OB terbuka bersamaan (default 12, 0..12 di website), terpisah dari gross_r_max
-    "max_ob_side": 4,                # maks posisi OB searah (default 4): menahan drawdown saat pasar bergerak serempak
-    "ob_risk_mult": 1.0,             # risiko OB = 1,0 x risiko per trade
+    "ob_enabled": False,             # OB dimatikan (14 Des 2026): fokus 1 SELL (P12S) + 1 BUY (P12B) saja
+    "max_ob_positions": 0,           # nonaktif (posisi OB lama tetap ditutup sendiri oleh SL/TP di Binance)
+    "max_ob_side": 4,                # legacy
+    "ob_risk_mult": 1.0,             # legacy
     "auto_update": True,             # update otomatis (cek tiap jam): hanya file bertanda tangan digital pemilik, versi lebih baru; gagal -> kembali ke versi lama
     "confirm_live": True,            # konfirmasi (10 Des 2026): SELL dilewati bila top trader L/S BTC < 1,15; risiko tetap sama (bisa dimatikan di website)
     "gross_r_max": 12.0,             # maks posisi P12S + P12B terbuka bersamaan (default 12, bisa diatur 1..12 di website); OB dibatasi max_ob_positions
@@ -120,9 +108,9 @@ PV, KEEP, RR, H4_LIMIT, D1_LIMIT = 5, 10, 2.0, 600, 120
 X1S_KEEP, X1S_BODY, X1S_BR, X1S_SLK, X1S_RR = 8, 1.2, 0.45, 1.2, 2.0
 X1S_BTC_DROP, X1S_SL_MIN, X1S_SL_MAX, X1S_H1_LONG = 0.03, 0.004, 0.05, 4500   # 12 Dec 2026: SL cap 8% -> 5%
 X1S_RT_CNT_MAX, X1S_RT_EXP = 6, 8
-X1S_DON, X1S_H1_NEED = 10, 700     # 12 Dec 2026: breakdown = close below the lowest low of the previous 10 rolling-H4 candles
-# P12B (BUY: BIGB 2h>=1.8% Top-8 RS24 across full liquid market, Market BUY, SL 2.0*ATR H1, Pure TP 1:2, ZERO auto-close)
-X1B_TRIG, X1B_CD_H, X1B_TOPK = 0.018, 4, 8
+X1S_DON, X1S_H1_NEED, X1S_MIN_VOL = 10, 700, 50_000_000   # 14 Dec 2026: SELL liquidity floor $50M/day (2-lab confirmed)
+# P12B (BUY: BIGB 2h>=1.4% Top-8 RS24 across full >=$20M liquid market, Market BUY, SL 2.0*ATR H1, Pure TP 1:2, ZERO auto-close)
+X1B_TRIG, X1B_CD_H, X1B_TOPK = 0.014, 4, 8
 X1B_SLK, X1B_RR, X1B_SL_MIN, X1B_SL_MAX = 2.0, 2.0, 0.004, 0.12
 X1B_H1_LIMIT, X1B_COIN_H1 = 300, 100
 M5 = 300
@@ -318,7 +306,7 @@ def ob_detect(h1):
 
 def x1b_btc_trigger(h1, d1):
     """P12B (BIGB) trigger on BTCUSDT for the LAST closed H1 candle: D1 close > EMA50(D1), H1 close > EMA200(H1),
-    and 2h return >= 1.8%. Cooldown (4h) is enforced by caller. Returns (r2, r24) or None."""
+    and 2h return >= 1.4%. Cooldown (4h) is enforced by caller. Returns (r2, r24) or None."""
     if len(h1) < 210 or len(d1) < 55: return None
     c = [r[4] for r in h1]
     r2 = c[-1] / c[-3] - 1
@@ -453,7 +441,7 @@ def confirm_snapshot(sym, side, at_ms):
         rows = [x for x in g(path, {'symbol': sym_, 'period': '5m', 'limit': 3, 'endTime': end_ms - 1}) if int(x['timestamp']) < end_ms]
         if not rows or end_ms - int(rows[-1]['timestamp']) > 6 * 3_600_000: return None
         return float(rows[-1][key])
-    out = {'top': None, 'd2': None, 'oi24': None}
+    out = {'top': None, 'd2': None, 'oi24': None, 'spot_div': None}
     try: out['top'] = last('/futures/data/topLongShortPositionRatio', 'BTCUSDT', at_ms, 'longShortRatio')
     except Exception as e: log.warning('Konfirmasi top trader gagal: %s', e)
     try:
@@ -466,6 +454,17 @@ def confirm_snapshot(sym, side, at_ms):
             a, b = last('/futures/data/openInterestHist', sym, at_ms, 'sumOpenInterest'), last('/futures/data/openInterestHist', sym, at_ms - 24 * 3_600_000, 'sumOpenInterest')
             if a and b: out['oi24'] = a / b - 1
         except Exception as e: log.warning('Konfirmasi OI %s gagal: %s', sym, e)
+        try:
+            # Shadow-log 4h Spot vs Perp TBR divergence (1h REST klines, r=0.99993 vs 5m; never gates live orders yet)
+            pk = [x for x in g('/fapi/v1/klines', {'symbol': sym, 'interval': '1h', 'endTime': at_ms - 1, 'limit': 5}) if int(x[6]) < at_ms][-4:]
+            sr = requests.get('https://data-api.binance.vision/api/v3/klines', params={'symbol': sym, 'interval': '1h', 'endTime': at_ms - 1, 'limit': 5}, timeout=6)
+            if sr.ok and len(pk) == 4:
+                sk = [x for x in sr.json() if int(x[6]) < at_ms][-4:]
+                pv, ptb = sum(float(x[5]) for x in pk), sum(float(x[9]) for x in pk)
+                sv, stb = sum(float(x[5]) for x in sk), sum(float(x[9]) for x in sk)
+                if len(sk) == 4 and pv > 0 and sv > 0:
+                    out['spot_div'] = (stb / sv) - (ptb / pv)
+        except Exception: pass
     top, d2, oi = out['top'], out['d2'], out['oi24']
     if side == 'SELL':
         out['top_ok'] = top is not None and top >= 1.15
@@ -499,11 +498,11 @@ def shadow_write(at_ms, sym, side, strat, status, c):
     try:
         new = not os.path.exists(SHADOW_FILE)
         with open(SHADOW_FILE, 'a', encoding='utf-8') as f:
-            if new: f.write('h1_close_utc,symbol,side,part,status,btc_top_ls,btc_delta_2h,coin_oi_24h,top_ok,score,score_max,weight\n')
+            if new: f.write('h1_close_utc,symbol,side,part,status,btc_top_ls,btc_delta_2h,coin_oi_24h,top_ok,score,score_max,weight,spot_perp_div_4h\n')
             fx = lambda x: '' if x is None else f'{x:.5f}'
             f.write(','.join([datetime.fromtimestamp(at_ms / 1000, timezone.utc).strftime('%Y-%m-%d %H:%M'), sym, side, STRAT_NAME[strat], status,
                               fx(c.get('top')), fx(c.get('d2')), fx(c.get('oi24')), str(int(bool(c.get('top_ok')))) if side == 'SELL' else '',
-                              str(c.get('score', '')), str(c.get('max', '')), str(c.get('w', ''))]) + '\n')
+                              str(c.get('score', '')), str(c.get('max', '')), str(c.get('w', '')), fx(c.get('spot_div'))]) + '\n')
     except OSError as e: log.warning('confirm_shadow.csv tidak bisa ditulis: %s', e)
 
 
@@ -673,20 +672,23 @@ class Bot:
         try: tick = {t['symbol']: float(t['quoteVolume']) for t in self.api.get('/fapi/v1/ticker/24hr')}
         except RuntimeError as e:
             log.warning('Daftar volume tidak terbaca (%s)', e); return self.liq['syms']
-        mn = float(self.cfg['min_volume_usdt']); out = []; d1_dn = {}
+        mn = float(self.cfg['min_volume_usdt']); out = []; d1_dn = {}; vol30 = {}
         for sym in [x for x in getattr(self, 'all_coins', []) if tick.get(x, 0) >= 0.25 * mn]:
             try:
                 d1 = closed_klines(self.api, sym, '1d', D1_LIMIT, now_s)
-                if len(d1) >= 20 and sum(r[5] for r in d1[-30:]) / min(30, len(d1)) >= mn:
-                    out.append(sym)
-                    if len(d1) >= 60:
-                        cl = [r[4] for r in d1]
-                        d1_dn[sym] = bool(cl[-1] < ema_last(cl, 50))
+                if len(d1) >= 20:
+                    v30 = sum(r[5] for r in d1[-30:]) / min(30, len(d1))
+                    if v30 >= mn:
+                        out.append(sym)
+                        vol30[sym] = v30
+                        if len(d1) >= 60:
+                            cl = [r[4] for r in d1]
+                            d1_dn[sym] = bool(cl[-1] < ema_last(cl, 50))
             except Exception as e:
                 log.warning('%s: %s', sym, e)
             time.sleep(0.05)
-        self.liq = {'day': day, 'syms': out, 'd1_dn': d1_dn}
-        log.info('%d koin likuid hari ini (%d di bawah EMA50 D1)', len(out), sum(1 for v in d1_dn.values() if v))
+        self.liq = {'day': day, 'syms': out, 'd1_dn': d1_dn, 'vol30': vol30}
+        log.info('%d koin likuid hari ini (%d >= $50jt utk SELL, %d di bawah EMA50 D1)', len(out), sum(1 for v in vol30.values() if v >= X1S_MIN_VOL), sum(1 for v in d1_dn.values() if v))
         return out
 
     def btc_24h(self, now_s):
@@ -756,8 +758,10 @@ class Bot:
         else:
             coins = self.liquid_coins(now_s)
             d1_dn = self.liq.get('d1_dn', {})
+            vol30 = self.liq.get('vol30', {})
             for sym in coins:
                 if sym == 'BTCUSDT' or sym in watch or not d1_dn.get(sym): continue
+                if vol30 and vol30.get(sym, 0.0) < X1S_MIN_VOL: continue
                 try:
                     h1s = closed_klines(self.api, sym, '1h', 120, now_s)
                     if not h1s or h1s[-1][0] + H1 != h1_close_ts: continue
@@ -778,7 +782,7 @@ class Bot:
         return [x[2] for x in cands]
 
     def scan_x1b(self, now_s, h1_close_ts):
-        """P12B BUY at every H1 close: BTC uptrend (D1>EMA50 & H1>EMA200) + 2h return >= 1.8% (4h cooldown) ->
+        """P12B BUY at every H1 close: BTC uptrend (D1>EMA50 & H1>EMA200) + 2h return >= 1.4% (4h cooldown) ->
         rank ALL liquid non-BTC altcoins by RS24 FIRST (exact full-market parity), take Top-8, then Market BUY
         with SL 2.0*ATR14(H1) (0.4%..12%) and Pure TP 2.0R (NO limit, NO partial, NO BE, ZERO auto-close)."""
         if not self.cfg.get('xb_enabled') or int(self.cfg.get('max_xb_positions') or 0) <= 0: return []
@@ -1113,7 +1117,7 @@ class Bot:
             if not self.cfg['dry_run'] and strat in GP and gross_max > 0 and gross + w > gross_max + 1e-9:
                 shadow_write(at_ms, sym, side, strat, 'lewat_maks', cf)
                 log.info('Sinyal %s %s %s dilewati: sudah %.0f posisi terbuka (maks %.0f)', nm, side, sym, gross, gross_max); continue
-            why = f'H1 retest jebol low {level}' if strat == 'xs' else f'BTC +1,8% · Top-8 RS24 ({level:+.1f}%)' if strat == 'xb' else f"BTC +{meta.get('br2', 0) * 100:.2f}%/2j · div {level:.2f}"
+            why = f'H1 retest jebol low {level}' if strat == 'xs' else f'BTC +1,4% · Top-8 RS24 ({level:+.1f}%)' if strat == 'xb' else f"BTC +{meta.get('br2', 0) * 100:.2f}%/2j · div {level:.2f}"
             log.info('Sinyal %s %s %s: harga %s, %s', nm, side, sym, close, why)
             ok = False
             for _ in range(4):    # P12S/P12B go first: when resting OB limits hold the margin, free it (farthest limit first) and try again
@@ -1346,7 +1350,7 @@ class Bot:
         notify(self.cfg, '\n'.join(lines))
 
     REMOTE = {'risk_mode': ('mode',), 'risk_percent': ('num', 0.1, 5, 2), 'risk_usdt': ('num', 0.5, 500, 2),
-              'xs_enabled': ('bool',), 'max_xs_positions': ('num', 0, 6, 0),
+              'xs_enabled': ('bool',), 'max_xs_positions': ('num', 0, 8, 0),
               'xb_enabled': ('bool',), 'max_xb_positions': ('num', 0, 6, 0),
               'ob_enabled': ('bool',), 'max_ob_positions': ('num', 0, 12, 0), 'max_ob_side': ('num', 1, 12, 0),
               'gross_r_max': ('num', 1, 12, 0), 'confirm_live': ('bool',), 'auto_update': ('bool',),
@@ -1463,11 +1467,10 @@ class Bot:
     def start_text(self):
         on = lambda p: self.cfg.get(f'{p}_enabled') and int(self.cfg.get(f'max_{p}_positions') or 0) > 0
         stop = float(self.cfg.get('stop_balance_usdt') or 0); mx = int(self.cfg.get('max_loss_streak') or 0)
-        lines = [f"🟢 Bot SELL + BUY + OB (Pure 1:2) aktif · {'TESTNET' if self.cfg['testnet'] else 'akun asli'}" + (' · DRY RUN' if self.cfg['dry_run'] else ''),
-                 f"P12S   {'SELL H4 merah kuat jebol low 10 candle + retest H1 · SL 1,2 ATR (≤5%) · Pure 1:2 · maks ' + str(self.cfg['max_xs_positions']) if on('xs') else 'mati'}",
-                 f"P12B   {'BUY BIGB +1,8% Top-8 RS24 Market · SL 2,0 ATR · Pure 1:2 · maks ' + str(self.cfg['max_xb_positions']) if on('xb') else 'mati'}",
-                 f"OB     {'order block H1 BUY+SELL searah EMA50 D1 · limit tengah OB · SL 1,0 ATR (0,25..5%) · Pure 1:2 · tanpa tutup paksa · maks ' + str(self.cfg['max_ob_positions']) + ' (' + str(self.cfg['max_ob_side']) + ' searah)' if self.ob_on() else 'mati'}",
-                 f"Exit   P12S/P12B Market, OB limit · murni SL/TP 1:2 di Binance (NO partial · NO BE · ZERO auto-close)",
+        lines = [f"🟢 Bot 1 SELL + 1 BUY (Pure 1:2) aktif · {'TESTNET' if self.cfg['testnet'] else 'akun asli'}" + (' · DRY RUN' if self.cfg['dry_run'] else ''),
+                 f"P12S   {'SELL ≥$50jt · H4 jebol low 10 candle + retest H1 · SL 1,2 ATR (≤5%) · Pure 1:2 · maks ' + str(self.cfg['max_xs_positions']) if on('xs') else 'mati'}",
+                 f"P12B   {'BUY BIGB +1,4% Top-8 RS24 Market · SL 2,0 ATR · Pure 1:2 · maks ' + str(self.cfg['max_xb_positions']) if on('xb') else 'mati'}",
+                 f"Exit   100% Market · murni SL/TP 1:2 di Binance (NO partial · NO BE · ZERO auto-close)",
                  f"Risiko {self.risk_text()} per trade · maks {int(float(self.cfg.get('gross_r_max') or 0))} posisi P12S+P12B bersamaan",
                  f"Rem    {str(mx) + ' SL beruntun' if mx > 0 else 'beruntun mati'} · saldo {'$' + usd(stop) if stop > 0 else 'mati'}"]
         legacy = [k for k, v in self.st['positions'].items() if strat_of(v) not in PARTS]
