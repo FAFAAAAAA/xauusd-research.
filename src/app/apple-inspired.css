@@ -1351,13 +1351,7 @@ input.bx-slider { background: linear-gradient(90deg, var(--up) 0%, var(--up) 25%
 .rd-line.near i { background: #e09400; }
 .rd-line.lime i { background: #cdd21f; }   /* yellow-green: P12S green H1 formed (owner 12 Dec 2026) */
 .rd-line.go i { background: var(--up); }
-.dt-sheet .trade-review-chart.rd-chart { height: min(66svh, 600px); min-height: 380px; }
-.rd-lvls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.rd-lvls > span { display: flex; flex-direction: column; gap: 2px; padding: 9px 11px; border-radius: 12px; background: var(--sunk); min-width: 0; }
-.rd-lvls .k { font-size: 12px; font-weight: 600; color: var(--mute); letter-spacing: .01em; }
-.rd-lvls strong { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rd-pill { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: color-mix(in srgb, var(--down) 12%, transparent); color: var(--down); }
-.rd-pill.rtx { background: color-mix(in srgb, var(--up) 12%, transparent); color: var(--up); }
+.dt-sheet .trade-review-chart.rd-chart { height: min(58svh, 560px); min-height: 340px; }   /* leaves the level bar in view under the chart on an iPhone */
 
 /* Radar header info button + illustrated guide sheet */
 .rd-head-right { display: inline-flex; align-items: center; gap: 8px; }
@@ -1439,26 +1433,59 @@ input.bx-slider { background: linear-gradient(90deg, var(--up) 0%, var(--up) 25%
 .rd-stat-st.hold { color: var(--warn); }
 .rd-stat-note { margin: 0; font-size: 12px; line-height: 1.45; color: var(--mute); }
 .rd-stat-tag.hold { color: var(--warn); }
-/* Radar Info live BTC rows & coin-sheet orderflow strip: hairline Apple-Stocks minimalism, zero card-in-card bloat */
-.rd-kv { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; }
-.rd-kv li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); }
-.rd-kv li:first-child { border-top: 0; padding-top: 4px; }
-.rd-kv-k { font-size: 13px; color: var(--ink-2); }
-.rd-kv-v { display: inline-flex; align-items: baseline; gap: 8px; font-variant-numeric: tabular-nums; }
-.rd-kv-v strong { font-size: 14px; font-weight: 700; color: var(--ink); }
-.rd-kv-v small { font-size: 12px; font-weight: 600; color: var(--mute); }
-.rd-kv li.held .rd-kv-v strong, .rd-kv li.held .rd-kv-v small { color: var(--warn); }
+/* Radar coin sheet + Info radar (14 Dec 2026): one status vocabulary. Flat hairlines on the sheet surface, no boxes inside boxes.
+   Colour only marks state (--up met, --warn holds the entry, ink waits, --mute no data) and every state also has its own icon shape. */
+/* level · SL · TP: three tabular columns split by hairlines */
+.rd-lv { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.rd-lv > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 0 12px; }
+.rd-lv > div:first-child { padding-left: 0; }
+.rd-lv > div:last-child { padding-right: 0; }
+.rd-lv > div + div { border-left: 1px solid var(--line); }
+.rd-lv dt { font-size: 11.5px; font-weight: 600; color: var(--mute); white-space: nowrap; }
+.rd-lv dd { margin: 0; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rd-lv strong { font-size: clamp(13.5px, 4vw, 15px); font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: -.01em; white-space: nowrap; }
+.rd-lv small { font-size: 11.5px; font-weight: 600; color: var(--mute); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rd-lv small.up { color: var(--up); }
+.rd-lv small.down { color: var(--down); }
 
-.rd-metrics { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
-.rd-mgrid { display: grid; gap: 10px 12px; }
-.rd-mgrid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.rd-mgrid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-@media (max-width: 460px) { .rd-mgrid.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.rd-mcell { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.rd-mcell span { font-size: 11.5px; font-weight: 500; color: var(--mute); letter-spacing: .01em; }
-.rd-mcell strong { font-size: 14px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
-.rd-mcell.held strong { color: var(--warn); }
-.rd-mhold { margin: 0; font-size: 12px; font-weight: 500; color: var(--warn); line-height: 1.4; }
+/* Syarat entry: title + counter, a 3px bar, then one hairline row per gate */
+.rd-gates { display: flex; flex-direction: column; margin-top: 4px; }
+.rd-gates-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.rd-gates-head h3 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -.015em; color: var(--ink); }
+.rd-gates-n { font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink-2); white-space: nowrap; }
+.rd-gates-n.pass { color: var(--up); }
+.rd-gates-n.hold { color: var(--warn); }
+.rd-gates-bar { display: block; height: 3px; margin: 10px 0 2px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.rd-gates-bar i { display: block; height: 100%; border-radius: 3px; background: var(--ink); transform-origin: left; transition: transform var(--d-3) var(--ease-out); }
+.rd-gates-bar.pass i { background: var(--up); }
+.rd-gates-bar.hold i { background: var(--warn); }
+.rd-gates-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.rd-gate { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; column-gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.rd-gate:first-child { border-top: 0; }
+.rd-gate:last-child { padding-bottom: 2px; }
+.rd-gate-k { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rd-gate-k strong { font-size: 13px; font-weight: 600; color: var(--ink); line-height: 1.3; }
+.rd-gate-k small { font-size: 11.5px; color: var(--mute); line-height: 1.3; font-variant-numeric: tabular-nums; }
+.rd-gate-v { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.rd-gate-v b { font-size: 13.5px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: -.01em; white-space: nowrap; }
+.rd-gate.pass .rd-gate-v b { color: var(--up); }
+.rd-gate.hold .rd-gate-v b { color: var(--warn); }
+.rd-gate.unknown .rd-gate-v b { color: var(--mute); }
+/* 40px micro meter: the middle tick is the threshold (1,5× volume, 53% taker buy) */
+.rd-gate-m { position: relative; display: block; width: 40px; height: 3px; border-radius: 3px; background: var(--line-2); }
+.rd-gate-m i { display: block; height: 100%; border-radius: 3px; background: var(--ink-2); transform-origin: left; }
+.rd-gate.pass .rd-gate-m i { background: var(--up); }
+.rd-gate-m::after { content: ''; position: absolute; left: calc(50% - .5px); top: -2px; bottom: -2px; width: 1px; background: var(--mute); }
+/* status icons: solid = decided (met / holding), ring = waiting, dashed ring = no data */
+.rd-gi { display: block; flex: none; }
+.rd-gi .f { fill: var(--up); }
+.rd-gi.hold .f { fill: var(--warn); }
+.rd-gi .k { fill: none; stroke: var(--surface); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.rd-gi .d { fill: var(--surface); }
+.rd-gi .r { fill: none; stroke: var(--mute); stroke-width: 1.5; }
+.rd-gi .r.dash { stroke-dasharray: 2.2 2.2; }
+.rd-gi.unknown .k { stroke: var(--mute); stroke-width: 1.5; }
+@media (prefers-reduced-motion: reduce) { .rd-gates-bar i { transition: none; } }
 /* Bot sheet hero: no estimate above the last audited risk, and the source line */
 .bx-none { margin: 8px 0 4px; font-size: 13.5px; line-height: 1.4; color: var(--inv-ink); }
 .bx-src { margin: 10px 0 0; font-size: 12px; line-height: 1.4; color: var(--inv-mute); }

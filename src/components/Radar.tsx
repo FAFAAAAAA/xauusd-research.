@@ -15,8 +15,8 @@ import RadarGuide from './RadarGuide';
 const CandleChart = dynamic(() => import('./CandleChart'), { ssr: false });
 
 /* Radar (bot 2026.12.14.2): coins close to a P12S Direct SELL or SQZ-A BUY signal (bot rules on public Binance data, levels rebuilt
- * every H1 close, live price each second). Both enter at Market on the H1 close, no retest. The BTC regime filters sit in a strip
- * under the title, the dual funding gate of each coin in its sheet. 'l8' / 'ob' and the stages 'wait_green' / 'rtx' are retired and
+ * every H1 close, live price each second). Both enter at Market on the H1 close, no retest. The BTC regime filters live in Info radar;
+ * the coin sheet lists every entry gate of its strategy (funding, BTC, volume) with live numbers. 'l8' / 'ob' and the stages 'wait_green' / 'rtx' are retired and
  * only render if an old cached list still holds them. Read only. */
 type Item = RadarItemView;
 const NAME = { xs: 'P12S', xb: 'SQZ-A', l8: 'L8', ob: 'OB' } as const;
@@ -95,62 +95,124 @@ function RadarChart({ it, tz }: { it: Item; tz: string }) {
 
 const dec = (x: number) => x.toFixed(2).replace('.', ',').replace('-', '−');
 const sgn = (x: number, dp: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${Math.abs(x).toFixed(dp).replace('.', ',')}`;
-/** BTC return (fraction) as percent, 1 decimal */
-const ret = (x: number | null | undefined) => (x == null ? '–' : `${sgn(x * 100, 1)}%`);
+/** BTC return (fraction) as percent, 2 decimals (so −2,96% never reads as −3,0%) */
+const ret = (x: number | null | undefined) => (x == null ? '–' : `${sgn(x * 100, 2)}%`);
 /** funding rate (fraction per 8 h, as Binance gives it) as percent, 4 decimals */
 const fund = (x: number | null | undefined) => (x == null ? '–' : `${sgn(x * 100, 4)}%`);
 /** taker-buy share: a fraction from the server; a value above 1 is already a percent */
 const share = (x: number) => (x > 1 ? x / 100 : x);
+const atrs = (d: number) => `${d.toFixed(2).replace('.', ',')} ATR`;
+/** price by magnitude (as ea-service): >= 100 two decimals, >= 1 four, below 1 five significant digits; Indonesian separators */
+const fp = (x: number) => {
+  const a = Math.abs(x);
+  return a >= 100 ? x.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : a >= 1 ? x.toLocaleString('id-ID', { minimumFractionDigits: 4, maximumFractionDigits: 4 })
+    : x.toLocaleString('id-ID', { minimumSignificantDigits: 5, maximumSignificantDigits: 5 });
+};
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 
-/** Live BTC regime rows inside Info radar (clean hairline list, no card-in-card boxes). */
+/* one status vocabulary for the coin sheet and Info radar:
+ * pass = met · wait = price / candle / volume not there yet (normal) · hold = funding or BTC regime blocks the entry · unknown = no data */
+type Gate = 'pass' | 'wait' | 'hold' | 'unknown';
+const GATE_SR: Record<Gate, string> = { pass: 'terpenuhi', wait: 'belum', hold: 'menahan entry', unknown: 'data belum ada' };
+interface Check { k: string; sub: string; val: string; st: Gate; meter?: number }
+const gate = (x: number | null | undefined, ok: (x: number) => boolean, miss: Gate = 'hold'): Gate => (x == null ? 'unknown' : ok(x) ? 'pass' : miss);
+
+function GateIcon({ st }: { st: Gate }) {
+  return <svg className={`rd-gi ${st}`} viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+    {st === 'pass' ? <><circle cx="8" cy="8" r="8" className="f" /><path d="M4.7 8.2l2.2 2.2 4.4-4.6" className="k" /></>
+      : st === 'hold' ? <><circle cx="8" cy="8" r="8" className="f" /><path d="M8 4.3v4.6" className="k" /><circle cx="8" cy="11.5" r="1.1" className="d" /></>
+      : st === 'wait' ? <circle cx="8" cy="8" r="7" className="r" />
+      : <><circle cx="8" cy="8" r="7" className="r dash" /><path d="M5.6 8h4.8" className="k" /></>}
+  </svg>;
+}
+
+/** a hairline row: icon · label + threshold · live value (+ a 40px meter whose tick is the threshold) */
+function GateRow({ c }: { c: Check }) {
+  return <li className={`rd-gate ${c.st}`}>
+    <GateIcon st={c.st} />
+    <span className="rd-gate-k"><strong>{c.k}</strong><small>{c.sub}</small></span>
+    <span className="rd-gate-v">
+      <b>{c.val}</b><span className="sr-only">, {GATE_SR[c.st]}</span>
+      {c.meter != null ? <span className="rd-gate-m" aria-hidden="true"><i style={{ transform: `scaleX(${clamp01(c.meter)})` }} /></span> : null}
+    </span>
+  </li>;
+}
+
+/** every real entry gate of the coin's strategy, with the live numbers from the radar (bot 2026.12.14.2) */
+function coinChecks(it: Item, v: RadarView | null): Check[] | null {
+  const d = it.dist;
+  const brk = (k: string, sub: string): Check => ({ k, sub, val: d == null ? '–' : d <= 0 ? 'Tembus' : atrs(d), st: d == null ? 'unknown' : d <= 0 ? 'pass' : 'wait' });
+  if (it.strat === 'xs') {
+    const cf = v?.confirm ?? null, top = cf?.top ?? null, r24 = v?.btcDrop ?? null;
+    return [
+      brk('Harga tembus low 10 H4', 'H4 tutup merah ≥ 1,2 ATR'),
+      { k: 'Funding settled', sub: 'perlu ≥ 0', val: fund(it.fundSet), st: gate(it.fundSet, (x) => x >= 0) },
+      { k: 'Funding berjalan', sub: 'perlu ≥ 0', val: fund(it.fundCur), st: gate(it.fundCur, (x) => x >= 0) },
+      { k: 'BTC 24 jam', sub: 'perlu ≥ −3%', val: ret(r24), st: gate(r24, (x) => x >= -0.03) },
+      { k: 'Top trader L/S', sub: cf && !cf.on ? 'saklar mati' : 'perlu ≥ 1,15', val: top == null ? '–' : dec(top),
+        st: !cf ? 'unknown' : !cf.on ? 'pass' : gate(top, (x) => x >= 1.15) },
+    ];
+  }
+  if (it.strat === 'xb') {
+    const r4 = v?.btcRet4 ?? v?.confirm?.btcRet4 ?? null, vs = it.vs1 ?? null, tb = it.tbr1 == null ? null : share(it.tbr1);
+    return [
+      brk('Harga tembus high 24j', 'tutup H1 di atas level'),
+      { k: 'Funding settled', sub: 'perlu ≤ 0', val: fund(it.fundSet), st: gate(it.fundSet, (x) => x <= 0) },
+      { k: 'Funding berjalan', sub: 'perlu ≤ 0', val: fund(it.fundCur), st: gate(it.fundCur, (x) => x <= 0) },
+      { k: 'Volume H1 (vs 7 hari)', sub: 'perlu ≥ 1,5×', val: vs == null ? '–' : `${vs.toFixed(2).replace('.', ',')}×`,
+        st: gate(vs, (x) => x >= 1.5, 'wait'), meter: vs == null ? undefined : vs / 3 },
+      { k: 'Pembeli agresif', sub: 'perlu ≥ 53%', val: tb == null ? '–' : `${(tb * 100).toFixed(1).replace('.', ',')}%`,
+        st: gate(tb, (x) => x >= 0.53, 'wait'), meter: tb == null ? undefined : (tb - 0.4) / 0.26 },
+      { k: 'BTC 4 jam', sub: 'perlu > 0%', val: ret(r4), st: gate(r4, (x) => x > 0) },
+    ];
+  }
+  return null;
+}
+
+/** Syarat entry: a counter + 3px bar, then one hairline row per gate */
+function CoinChecklist({ it, v }: { it: Item; v: RadarView | null }) {
+  const rows = coinChecks(it, v);
+  if (!rows) return null;
+  const ok = rows.filter((r) => r.st === 'pass').length, n = rows.length;
+  const tone = rows.some((r) => r.st === 'hold') ? 'hold' : ok === n ? 'pass' : 'wait';
+  return <section className="rd-gates" aria-labelledby="rd-gates-h">
+    <div className="rd-gates-head">
+      <h3 id="rd-gates-h">Syarat {NAME[it.strat]}</h3>
+      <span className={`rd-gates-n ${tone}`}>{ok}/{n} terpenuhi{tone === 'hold' ? <span className="sr-only">, ada yang menahan entry</span> : null}</span>
+    </div>
+    <span className={`rd-gates-bar ${tone}`} aria-hidden="true"><i style={{ transform: `scaleX(${ok / n})` }} /></span>
+    <ul className="rd-gates-list">{rows.map((c) => <GateRow key={c.k} c={c} />)}</ul>
+  </section>;
+}
+
+/** level · SL · TP under the chart: three tabular columns split by hairlines; % from the level (the bot's planned entry) */
+function CoinLevels({ it }: { it: Item }) {
+  const ref = it.trigger, d = it.dist;
+  const pct = (x: number) => `${sgn(((x - ref) / ref) * 100, 1)}%`;
+  const risk = Math.abs(ref - it.sl), rr = risk > 0 ? Math.abs(it.tp - ref) / risk : null;
+  const rrs = rr == null ? '' : ` · 1:${Number.isInteger(Math.round(rr * 10) / 10) ? Math.round(rr) : rr.toFixed(1).replace('.', ',')}`;
+  const cols = [
+    { k: it.strat === 'xs' ? 'Level jebol' : it.strat === 'xb' ? 'High 24 jam' : 'Level', v: fp(ref), sub: d == null ? '–' : d <= 0 ? 'tembus' : atrs(d), tone: d != null && d <= 0 ? 'up' : '' },
+    { k: 'Stop Loss', v: fp(it.sl), sub: pct(it.sl), tone: 'down' },
+    { k: 'Take Profit', v: fp(it.tp), sub: `${pct(it.tp)}${rrs}`, tone: 'up' },
+  ];
+  return <dl className="rd-lv">
+    {cols.map((c) => <div key={c.k}><dt>{c.k}</dt><dd><strong>{c.v}</strong><small className={c.tone}>{c.sub}</small></dd></div>)}
+  </dl>;
+}
+
+/** Live BTC regime rows inside Info radar: the same icons and rows as the coin checklist */
 function RegimeList({ v }: { v: RadarView }) {
   const r24 = v.btcDrop, r4 = v.btcRet4 ?? v.confirm?.btcRet4 ?? null, cf = v.confirm, top = cf?.top ?? null;
   if (r24 == null && r4 == null && top == null) return null;
-  const rows: Array<{ k: string; val: string; st: string; hold: boolean }> = [
-    { k: 'BTC 24 jam', val: ret(r24), hold: r24 != null && r24 < -0.03, st: r24 == null ? '–' : r24 < -0.03 ? 'P12S ditahan' : '≥ −3%' },
-    { k: 'BTC 4 jam', val: ret(r4), hold: r4 != null && r4 <= 0, st: r4 == null ? '–' : r4 <= 0 ? 'SQZ-A ditahan' : '> 0%' },
-    { k: 'Top trader L/S', val: top == null ? '–' : dec(top), hold: !!cf?.on && top != null && top < 1.15,
-      st: !cf?.on ? 'mati' : top == null ? '–' : top < 1.15 ? 'P12S ditahan' : '≥ 1,15' },
+  const rows: Check[] = [
+    { k: 'BTC 24 jam', sub: 'P12S · perlu ≥ −3%', val: ret(r24), st: gate(r24, (x) => x >= -0.03) },
+    { k: 'BTC 4 jam', sub: 'SQZ-A · perlu > 0%', val: ret(r4), st: gate(r4, (x) => x > 0) },
+    { k: 'Top trader L/S', sub: cf && !cf.on ? 'P12S · saklar mati' : 'P12S · perlu ≥ 1,15', val: top == null ? '–' : dec(top),
+      st: !cf ? 'unknown' : !cf.on ? 'pass' : gate(top, (x) => x >= 1.15) },
   ];
-  return <ul className="rd-kv" aria-label="Filter BTC saat ini">
-    {rows.map((r) => (
-      <li key={r.k} className={r.hold ? 'held' : ''}>
-        <span className="rd-kv-k">{r.k}</span>
-        <span className="rd-kv-v"><strong>{r.val}</strong><small>{r.st}</small></span>
-      </li>
-    ))}
-  </ul>;
-}
-
-/** Compact hairline metrics below the coin chart: pure numbers + subtle pass/hold indicator, zero boilerplate. */
-function CoinMetrics({ it }: { it: Item }) {
-  const sell = it.strat === 'xs', buy = it.strat === 'xb';
-  if (!sell && !buy) return null;
-  const fOk = (x: number | null | undefined) => (x == null ? null : sell ? x >= 0 : x <= 0);
-  const tb = it.tbr1 == null ? null : share(it.tbr1);
-  const items: Array<{ k: string; val: string; ok: boolean | null }> = [
-    { k: 'Funding lalu', val: fund(it.fundSet), ok: fOk(it.fundSet) },
-    { k: 'Funding kini', val: fund(it.fundCur), ok: fOk(it.fundCur) },
-  ];
-  if (buy) {
-    items.push(
-      { k: 'Vol H1', val: it.vs1 == null ? '–' : `${it.vs1.toFixed(1).replace('.', ',')}×`, ok: it.vs1 == null ? null : it.vs1 >= 1.5 },
-      { k: 'Taker Buy', val: tb == null ? '–' : `${Math.round(tb * 100)}%`, ok: tb == null ? null : tb >= 0.53 },
-    );
-  }
-  return (
-    <div className="rd-metrics" aria-label="Metrik orderflow">
-      <div className={`rd-mgrid ${buy ? 'four' : 'two'}`}>
-        {items.map((m) => (
-          <div key={m.k} className={`rd-mcell${m.ok === false ? ' held' : m.ok === true ? ' ok' : ''}`}>
-            <span>{m.k}</span>
-            <strong>{m.val}</strong>
-          </div>
-        ))}
-      </div>
-      {it.held ? <p className="rd-mhold">{it.held}</p> : null}
-    </div>
-  );
+  return <ul className="rd-gates-list" aria-label="Filter BTC saat ini">{rows.map((c) => <GateRow key={c.k} c={c} />)}</ul>;
 }
 
 /** live status at the top of Info radar */
@@ -167,6 +229,8 @@ export default function Radar({ tz }: { tz: string }) {
   const { view: v, err, items } = useRadarItems();
   const [open, setOpen] = useState<Item | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
+  // the chart keeps the item it opened with (new levels each tick would redraw it); the numbers below it follow the live list
+  const live = open ? items.find((x) => x.strat === open.strat && x.sym === open.sym) ?? open : null;
   const checkedAt = v?.builtAt ? new Date(v.builtAt).toLocaleTimeString('id-ID', { timeZone: tz, hour: '2-digit', minute: '2-digit' }) : undefined;
   return <section className="group">
     <SecHead title={<span className="rd-eye" role="img" aria-label="Radar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3.2" /><circle cx="13.2" cy="10.8" r="0.9" fill="currentColor" stroke="none" /></svg></span>}>
@@ -208,7 +272,7 @@ export default function Radar({ tz }: { tz: string }) {
         })}
       </div>}
     {/* the sheet lives outside the card (portal): a chart inside the card switched the card's :has() styles on and off -> a laggy flash on close */}
-    {open ? createPortal(<Sheet title={`${coin(open.sym)} · ${NAME[open.strat]} ${open.side === 'BUY' ? 'Buy' : 'Sell'}`} onClose={() => setOpen(null)}><div className="dt-sheet"><div className="stack" style={{ gap: 14 }}><RadarChart it={open} tz={tz} /><CoinMetrics it={open} /></div></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
+    {open && live ? createPortal(<Sheet title={`${coin(open.sym)} · ${NAME[open.strat]} ${open.side === 'BUY' ? 'Buy' : 'Sell'}`} onClose={() => setOpen(null)}><div className="dt-sheet"><div className="stack" style={{ gap: 14 }}><RadarChart it={open} tz={tz} /><CoinLevels it={live} /><CoinChecklist it={live} v={v} /></div></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
     {guideOpen ? createPortal(<Sheet title="Info radar" onClose={() => setGuideOpen(false)}><div className="dt-sheet"><div className="stack rd-guide">{v ? <RadarStatus v={v} checkedAt={checkedAt} /> : null}<RadarGuide /></div></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
   </section>;
 }
