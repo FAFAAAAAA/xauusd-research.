@@ -261,41 +261,120 @@ class ObSwitchOffTest(unittest.TestCase):
 
 
 class V20261214UpgradeTest(unittest.TestCase):
-    def test_defaults_and_remote_bounds_for_clean_1sell_1buy(self):
-        self.assertEqual(snr_bot.BOT_VERSION, '2026.12.14.1')
+    def test_defaults_and_remote_bounds_for_direct_p12s_and_sqza(self):
+        self.assertEqual(snr_bot.BOT_VERSION, '2026.12.14.2')
         self.assertEqual(snr_bot.X1S_MIN_VOL, 50_000_000)
+        self.assertAlmostEqual(snr_bot.X1S_SLK, 1.4, places=6)
         self.assertEqual(snr_bot.DEFAULT_CONFIG['min_volume_usdt'], 20_000_000)
-        self.assertAlmostEqual(snr_bot.X1B_TRIG, 0.014, places=6)
-        self.assertEqual(snr_bot.DEFAULT_CONFIG['max_xs_positions'], 8)
+        self.assertAlmostEqual(snr_bot.DEFAULT_CONFIG['risk_percent'], 0.35, places=6)
+        self.assertEqual(snr_bot.DEFAULT_CONFIG['max_xs_positions'], 6)
+        self.assertEqual(snr_bot.DEFAULT_CONFIG['max_xb_positions'], 6)
+        self.assertEqual(snr_bot.DEFAULT_CONFIG['gross_r_max'], 10.0)
+        self.assertEqual(snr_bot.DEFAULT_CONFIG['max_loss_streak'], 30)
         self.assertFalse(snr_bot.DEFAULT_CONFIG['ob_enabled'])
         self.assertEqual(snr_bot.DEFAULT_CONFIG['max_ob_positions'], 0)
+        self.assertEqual(snr_bot.STRAT_NAME['xb'], 'SQZ-A')
         self.assertEqual(snr_bot.Bot.REMOTE['max_xs_positions'], ('num', 0, 8, 0))
+        self.assertEqual(snr_bot.Bot.REMOTE['max_loss_streak'], ('num', 0, 40, 0))
 
-    def test_x1b_btc_trigger_fires_at_14pct_and_skips_135pct(self):
-        # 220 rising H1 bars and 60 rising D1 bars so D1 > EMA50 and H1 > EMA200
-        d1 = [[i * 86400, 100.0 + i, 101.0 + i, 99.0 + i, 100.5 + i, 1e9] for i in range(60)]
-        h1_base = [[i * 3600, 100.0 + i * 0.05, 100.5 + i * 0.05, 99.5 + i * 0.05, 100.0 + i * 0.05, 1e8] for i in range(220)]
-        c_prev2 = h1_base[-3][4]
+    def test_compute_current_funding_mid_interval_and_settlement_hour(self):
+        H1_MS = 3_600_000
+        t0 = 1_700_006_400_000  # exact UTC hour
+        # Mid-interval (3h after settlement with 4ms Binance jitter on fundingTime)
+        prem = [
+            [t0, '0', '0', '0', '0.0002'],
+            [t0 + H1_MS, '0', '0', '0', '0.0004'],
+            [t0 + 2 * H1_MS, '0', '0', '0', '0.0006'],
+        ]
+        # Linearly weighted mean = (1*0.0002 + 2*0.0004 + 3*0.0006) / 6 = 0.0028 / 6 = 0.00046667
+        # clamp(0.0001 - 0.00046667, -0.0005, 0.0005) = -0.00036667 -> f_cur = 0.0001
+        val = snr_bot.compute_current_funding(prem, t0 + 4, t0 + 3 * H1_MS, 8.0)
+        self.assertAlmostEqual(val, 0.0001, places=6)
 
-        h1_below = [list(r) for r in h1_base]
-        h1_below[-1][4] = c_prev2 * 1.0135
-        self.assertIsNone(snr_bot.x1b_btc_trigger(h1_below, d1))
+        # Settlement hour: last_settle_ms == h1_close_ms (+5ms jitter), no bar opened >= settle hour -> uses just-closed bar close
+        prem_settle = [[t0 - H1_MS, '0', '0', '0', '-0.0010']]
+        # I = 0.0001; I - P = 0.0011 -> clamped to +0.0005 -> f_cur = -0.0010 + 0.0005 = -0.0005
+        val_s = snr_bot.compute_current_funding(prem_settle, t0 + 5, t0, 8.0)
+        self.assertAlmostEqual(val_s, -0.0005, places=6)
 
-        h1_above = [list(r) for r in h1_base]
-        h1_above[-1][4] = c_prev2 * 1.0142
-        res = snr_bot.x1b_btc_trigger(h1_above, d1)
-        self.assertIsNotNone(res)
-        self.assertGreaterEqual(res[0], 0.014)
+        # Fail-closed when premium bars are missing
+        self.assertIsNone(snr_bot.compute_current_funding([], t0, t0, 8.0))
 
-    def test_scan_x1s_enforces_50m_volume_floor(self):
+    def test_dual_funding_check_fail_closed_and_ok(self):
+        H1_MS = 3_600_000
+        h1_close = 1_700_006_400_000
+        def fake_get_ok(path, params):
+            if path == '/fapi/v1/fundingRate':
+                return [
+                    {'fundingTime': h1_close - 4 * H1_MS, 'fundingRate': '0.0001'},
+                    {'fundingTime': h1_close + 3, 'fundingRate': '0.0002'},
+                ]
+            return [[h1_close - H1_MS, '0', '0', '0', '0.0008']]
+        f_set, f_cur = snr_bot.dual_funding_check('SOLUSDT', h1_close, {}, get_fn=fake_get_ok)
+        self.assertAlmostEqual(f_set, 0.0002, places=6)
+        self.assertGreater(f_cur, 0.0)
+
+        def fake_get_err(path, params):
+            raise RuntimeError('network down')
+        self.assertEqual(snr_bot.dual_funding_check('SOLUSDT', h1_close, {}, get_fn=fake_get_err, retry_sleep=0), (None, None))
+
+        # Settlement hour lag: Binance hasn't published the new settlement row yet -> fail-closed
+        settle_hr = (h1_close // (8 * H1_MS)) * (8 * H1_MS)
+        def fake_get_lag(path, params):
+            if path == '/fapi/v1/fundingRate':
+                return [{'fundingTime': settle_hr - 8 * H1_MS, 'fundingRate': '0.0001'}]
+            return [[settle_hr - H1_MS, '0', '0', '0', '0.0008']]
+        self.assertEqual(snr_bot.dual_funding_check('SOLUSDT', settle_hr, {'SOLUSDT': 8.0}, get_fn=fake_get_lag, retry_sleep=0), (None, None))
+
+        # confirm_weight fails closed on SELL when top-trader L/S is missing
+        self.assertEqual(snr_bot.confirm_weight('SELL', {'top': None, 'top_ok': False}), 0.0)
+        self.assertEqual(snr_bot.confirm_weight('SELL', {'top': 1.20, 'top_ok': True}), 1.0)
+
+    def test_sqza_h1_signal_rules_and_thresholds(self):
+        # 170 H1 bars: flat around 100, high = 101, qv = 1_000_000, tbq = 500_000
+        start_s = 1_700_000_000
+        bars = [[start_s + i * 3600, 100.0, 101.0, 99.0, 100.0, 1_000_000.0, 500_000.0] for i in range(170)]
+        # Last bar breaks above 24h high (101.0), vs1 >= 1.5, tbr1 = 0.60 >= 0.53
+        bars[-1] = [start_s + 169 * 3600, 100.5, 102.5, 100.4, 102.2, 2_000_000.0, 1_200_000.0]
+        sig = snr_bot.sqza_h1_signal(bars)
+        self.assertIsNotNone(sig)
+        atr1, vs1, tbr1, hi24, sl = sig
+        self.assertAlmostEqual(hi24, 101.0, places=4)
+        self.assertGreaterEqual(vs1, 1.5)
+        self.assertAlmostEqual(tbr1, 0.60, places=4)
+        self.assertLess(sl, 102.2)
+
+        # Low TBR (< 0.53) -> rejected
+        low_tbr = [list(r) for r in bars]
+        low_tbr[-1][6] = 1_000_000.0  # 0.50 < 0.53
+        self.assertIsNone(snr_bot.sqza_h1_signal(low_tbr))
+
+        # Low volume surge (< 1.5x) -> rejected
+        low_vol = [list(r) for r in bars]
+        low_vol[-1][5] = 1_200_000.0
+        low_vol[-1][6] = 720_000.0
+        self.assertIsNone(snr_bot.sqza_h1_signal(low_vol))
+
+        # Close does not break 24h high -> rejected
+        no_brk = [list(r) for r in bars]
+        no_brk[-1][4] = 100.9
+        self.assertIsNone(snr_bot.sqza_h1_signal(no_brk))
+
+    def test_scan_x1s_enforces_50m_volume_floor_and_cooldown(self):
         checked = []
         b = object.__new__(snr_bot.Bot)
-        b.cfg = {'xs_enabled': True, 'max_xs_positions': 8}
-        b.st = {'x1s_watch': {}}
+        b.cfg = {'xs_enabled': True, 'max_xs_positions': 6}
+        hb = 1_700_003_600
+        b.st = {'xs_cd': {'COOLDOWNUSDT': hb - 3600}}
         b.api = None
         b.btc_24h = lambda now_s: 0.0
-        b.liq = {'syms': ['LOWVOLUSDT', 'HIGHVOLUSDT'], 'd1_dn': {'LOWVOLUSDT': True, 'HIGHVOLUSDT': True},
-                 'vol30': {'LOWVOLUSDT': 30_000_000.0, 'HIGHVOLUSDT': 60_000_000.0}}
+        b.liq = {
+            'day': (hb + 20) // 86400,
+            'syms': ['LOWVOLUSDT', 'COOLDOWNUSDT', 'HIGHVOLUSDT'],
+            'd1_dn': {'LOWVOLUSDT': True, 'COOLDOWNUSDT': True, 'HIGHVOLUSDT': True},
+            'vol30': {'LOWVOLUSDT': 30_000_000.0, 'COOLDOWNUSDT': 60_000_000.0, 'HIGHVOLUSDT': 60_000_000.0},
+            'iv_map': {},
+        }
         b.liquid_coins = lambda now_s: b.liq['syms']
         orig_ck = snr_bot.closed_klines
         orig_save = snr_bot.save_state
@@ -305,11 +384,57 @@ class V20261214UpgradeTest(unittest.TestCase):
                 return []
             snr_bot.closed_klines = fake_ck
             snr_bot.save_state = lambda st: None
-            b.scan_x1s(1_700_003_620, 1_700_003_600)
+            b.scan_x1s(hb + 20, hb)
         finally:
             snr_bot.closed_klines = orig_ck
             snr_bot.save_state = orig_save
         self.assertEqual(checked, ['HIGHVOLUSDT'])
+
+    def test_scan_x1b_enforces_btc_4h_green_and_dual_funding_fail_closed(self):
+        hb = 1_700_611_200
+        start_s = hb - 170 * 3600
+        bars = [[start_s + i * 3600, 100.0, 101.0, 99.0, 100.0, 1_000_000.0, 500_000.0] for i in range(170)]
+        bars[-1] = [hb - 3600, 100.5, 102.5, 100.4, 102.2, 2_000_000.0, 1_200_000.0]
+
+        b = object.__new__(snr_bot.Bot)
+        b.cfg = {'xb_enabled': True, 'max_xb_positions': 6, 'min_volume_usdt': 20_000_000}
+        b.st = {'xb_cd': {}}
+        b.api = None
+        b.liq = {
+            'day': (hb + 20) // 86400,
+            'syms': ['SOLUSDT', 'POSFUNDUSDT'],
+            'd1_up20': {'SOLUSDT': True, 'POSFUNDUSDT': True},
+            'vol30': {'SOLUSDT': 40_000_000.0, 'POSFUNDUSDT': 40_000_000.0},
+            'iv_map': {},
+        }
+        b.liquid_coins = lambda now_s: b.liq['syms']
+        orig_ck = snr_bot.closed_klines
+        orig_df = snr_bot.dual_funding_check
+        orig_save = snr_bot.save_state
+        try:
+            snr_bot.closed_klines = lambda api, sym, iv, lim, now_s: bars
+            snr_bot.save_state = lambda st: None
+            # BTC 4h negative -> no BUY signals
+            b.btc_4h = lambda now_s, h1_close_ts: -0.005
+            self.assertEqual(b.scan_x1b(hb + 20, hb), [])
+
+            # BTC 4h positive -> SOLUSDT (negative funding) passes, POSFUNDUSDT (positive funding) skipped
+            b.btc_4h = lambda now_s, h1_close_ts: 0.004
+            snr_bot.dual_funding_check = lambda sym, ms, iv_map=None: (-0.0001, -0.0002) if sym == 'SOLUSDT' else (0.0001, 0.0002)
+            sigs = b.scan_x1b(hb + 20, hb)
+            self.assertEqual([s[0] for s in sigs], ['SOLUSDT'])
+            self.assertEqual(sigs[0][1], 'BUY')
+            self.assertEqual(sigs[0][5], 'xb')
+            self.assertEqual(b.st['xb_cd']['SOLUSDT'], hb)
+
+            # Fail-closed when dual_funding_check returns (None, None)
+            b.st['xb_cd'] = {}
+            snr_bot.dual_funding_check = lambda sym, ms, iv_map=None: (None, None)
+            self.assertEqual(b.scan_x1b(hb + 20, hb), [])
+        finally:
+            snr_bot.closed_klines = orig_ck
+            snr_bot.dual_funding_check = orig_df
+            snr_bot.save_state = orig_save
 
     def test_shadow_write_logs_spot_perp_div_4h(self):
         import tempfile

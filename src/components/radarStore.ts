@@ -4,16 +4,59 @@
  * first slow call came back) and both always show the same list. */
 import { useEffect, useState } from 'react';
 
-export interface RadarItemView { sym: string; strat: 'xs' | 'xb' | 'l8' | 'ob'; side: 'BUY' | 'SELL'; level: number; trigger: number; sl: number; tp: number; atr: number; note: string; stage?: 'near' | 'wait_green' | 'rtx' | 'l8_gate' | 'l8_ready' | 'ob_limit' | 'ob_held'; at?: number; zt?: number; zb?: number; zh?: number; zl?: number; zts?: number; price: number | null; dist: number | null; status: string; held?: string; conf?: boolean }
-/** live confirmation filters (bot confirm_live) and the L8 trigger */
-export interface RadarConfirmView { on: boolean; top: number | null; retail: number | null; retailMean: number | null }
+/** one radar coin (bot 2026.12.14.2). Keys stay 'xs' (P12S Direct SELL) and 'xb' (SQZ-A BUY) for the journal; 'l8' / 'ob' and the
+ *  stages 'wait_green' / 'rtx' are retired and only kept so an old cached list still renders. */
+export interface RadarItemView {
+  sym: string;
+  strat: 'xs' | 'xb' | 'l8' | 'ob';
+  side: 'BUY' | 'SELL';
+  level: number;
+  trigger: number;
+  sl: number;
+  tp: number;
+  atr: number;
+  note: string;
+  stage?: 'near' | 'sqz' | 'wait_green' | 'rtx' | 'l8_gate' | 'l8_ready' | 'ob_limit' | 'ob_held';
+  at?: number;
+  zt?: number; zb?: number; zh?: number; zl?: number; zts?: number;
+  price: number | null;
+  dist: number | null;
+  status: string;
+  held?: string;
+  conf?: boolean;
+  /** dual funding gate: last settled rate, running estimate, and whether both pass (xs: both >= 0, xb: both <= 0; unread = fail) */
+  fundSet?: number | null;
+  fundCur?: number | null;
+  fundOk?: boolean;
+  /** SQZ-A, last closed H1: volume vs the 168 h average, and taker-buy share of the quote volume */
+  vs1?: number | null;
+  tbr1?: number | null;
+}
+/** live regime filters: BTC top-trader L/S (P12S, with confirm_live), BTC 4 h return (SQZ-A) */
+export interface RadarConfirmView {
+  on: boolean;
+  top: number | null;
+  btcRet4?: number | null;
+  retail?: number | null;
+  retailMean?: number | null;
+}
 export interface RadarL8View { on: boolean; br2: number | null; div: number | null; ready: boolean }
-export interface RadarView { bar: number; builtAt: number; items: RadarItemView[]; btcUp: boolean; btcDrop: number | null; confirm?: RadarConfirmView | null; l8?: RadarL8View | null; building?: boolean }
+export interface RadarView {
+  bar: number;
+  builtAt: number;
+  items: RadarItemView[];
+  btcUp: boolean;
+  btcDrop: number | null;
+  btcRet4?: number | null;
+  confirm?: RadarConfirmView | null;
+  l8?: RadarL8View | null;
+  building?: boolean;
+}
 export interface RadarState { view: RadarView | null; err: boolean }
 
-const KEY = 'radar-view-v7', MAX_AGE = 12 * 3_600_000;
+const KEY = 'radar-view-v8', MAX_AGE = 12 * 3_600_000;
 let state: RadarState = { view: null, err: false };
-if (typeof window !== 'undefined') try { const s = localStorage.getItem(KEY); const v = s ? JSON.parse(s) as RadarView & { savedAt?: number } : null; if (v && Date.now() - (v.savedAt ?? 0) < MAX_AGE) state = { view: v, err: false }; } catch { /* private mode / no storage */ }
+if (typeof window !== 'undefined') try { localStorage.removeItem('radar-view-v7'); const s = localStorage.getItem(KEY); const v = s ? JSON.parse(s) as RadarView & { savedAt?: number } : null; if (v && Date.now() - (v.savedAt ?? 0) < MAX_AGE) state = { view: v, err: false }; } catch { /* private mode / no storage */ }
 const subs = new Set<(s: RadarState) => void>();
 let timer = 0, busy = false, started = false, asked = 0;
 

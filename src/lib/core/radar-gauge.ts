@@ -2,8 +2,10 @@ export type RadarGaugeTone = 'far' | 'near' | 'lime' | 'go';
 
 export interface RadarGaugeInput {
   strat: 'xs' | 'xb' | 'l8' | 'ob';
-  stage?: 'near' | 'wait_green' | 'rtx' | 'l8_gate' | 'l8_ready' | 'ob_limit' | 'ob_held';
+  stage?: 'near' | 'sqz' | 'wait_green' | 'rtx' | 'l8_gate' | 'l8_ready' | 'ob_limit' | 'ob_held';
   dist: number | null;
+  /** dual funding gate passed (xs: both >= 0, xb: both <= 0); false holds the gauge at red/far */
+  fundOk?: boolean;
   /** OB only: zone edges and the SL distance (dist is in SL units) */
   zt?: number;
   zb?: number;
@@ -20,13 +22,13 @@ export interface RadarGaugeState {
 }
 
 /**
- * Progress bar for Radar items:
- * - P12S (xs) only turns green ('go') during active H1 RTx when live price breaks below the green H1 low.
- *   Early stages (near H4 support, or waiting for the first green H1 candle) stay red/yellow so the bar never
- *   signals "ready to enter" hours before entry is actually possible.
- * - P12B (xb) enters immediately on the next H1 close above the BTC +1.8% trigger, so dist <= 0 is green ('go').
- * - L8 (l8) stays red while its BTC trigger (BTC +1% / 2h, above EMA20 M15, smart money >= 0.55) is incomplete; with the
- *   trigger ready the coin is yellow until the live price is above its 4h high (green: buy if the M5 candle closes there).
+ * Progress bar for Radar items (bot 2026.12.14.2: P12S Direct SELL + SQZ-A Direct BUY):
+ * - P12S (xs): Direct Market SELL at H1 close below the 10-candle rolling H4 low (no H1 retest).
+ *   Stays red ('far') if dual funding gate fails; yellow ('near') while approaching the 10-candle low;
+ *   green ('go') once live price breaks below the 10-candle low with funding >= 0 (waiting for H1 close).
+ * - SQZ-A (xb): Direct Market BUY at H1 close above the prior 24h high with vol >= 1.5x, TBR >= 53%, funding <= 0.
+ *   Stays red ('far') if dual funding gate fails or far from 24h high; yellow ('near') within 0.5 ATR of 24h high;
+ *   green ('go') once live price breaks above the 24h high with funding <= 0 (waiting for H1 close).
  */
 export function radarGauge(it: RadarGaugeInput): RadarGaugeState {
   const d = it.dist;
@@ -40,8 +42,7 @@ export function radarGauge(it: RadarGaugeInput): RadarGaugeState {
     return { fill: d != null && d <= 0.33 ? 0.75 : 0.5, tone: 'near', label: 'Pemicu L8 siap, menuju high 4 jam' };
   }
   if (it.strat === 'xs') {
-    // owner 12 Dec 2026: red 25% until the H4 breakdown closes · yellow 50% broken, waiting for the green H1 ·
-    // yellow-green 75% green H1 formed · green 100% price below the green low, waiting for the H1 close
+    // Legacy stage fallback in case a cached pre-v11 item is rendered before refresh
     if (it.stage === 'rtx') {
       if (d != null && d <= 0) return { fill: 1, tone: 'go', label: 'Di bawah low hijau, tunggu H1 tutup lalu SELL' };
       return { fill: 0.75, tone: 'lime', label: 'H1 hijau sudah terbentuk, tunggu H1 tutup di bawah low hijau' };
@@ -49,13 +50,29 @@ export function radarGauge(it: RadarGaugeInput): RadarGaugeState {
     if (it.stage === 'wait_green') {
       return { fill: 0.5, tone: 'near', label: 'Low 10 candle H4 sudah jebol kuat, tunggu 1 candle H1 hijau' };
     }
-    return { fill: 0.25, tone: 'far', label: d != null && d <= 0 ? 'Sudah tembus low 10 candle H4, tapi candle H4 belum close'
-      : d != null && d <= 0.33 ? 'Sangat dekat low 10 candle H4, belum tembus' : 'Menuju low 10 candle H4' };
+    if (it.fundOk === false) {
+      return { fill: 0.25, tone: 'far', label: 'Ditahan: funding belum ≥ 0 (dual funding fail-closed)' };
+    }
+    if (d != null && d <= 0) {
+      return { fill: 1, tone: 'go', label: 'Tembus low 10 candle H4, tunggu H4 bergulir tutup merah ≥ 1,2 ATR untuk SELL langsung' };
+    }
+    if (d != null && d <= 0.35) {
+      return { fill: 0.55, tone: 'near', label: 'Sangat dekat low 10 candle H4, belum tembus' };
+    }
+    return { fill: 0.25, tone: 'far', label: 'Menuju low 10 candle H4' };
   }
-  if (d != null && d <= 0) return { fill: 1, tone: 'go', label: 'sudah lolos level, tunggu candle tutup' };
-  const fill = d == null ? 0.25 : d <= 0.33 ? 0.75 : d <= 0.66 ? 0.5 : 0.25;
-  const pct = d == null ? 0 : Math.round(Math.min(1, Math.max(0, 1 - d)) * 100);
-  return { fill, tone: fill >= 0.5 ? 'near' : 'far', label: `${pct}% menuju level` };
+  // xb = SQZ-A Direct BUY
+  if (it.fundOk === false) {
+    return { fill: 0.25, tone: 'far', label: 'Ditahan: funding positif (SQZ-A butuh funding ≤ 0)' };
+  }
+  if (d != null && d <= 0) {
+    return { fill: 1, tone: 'go', label: 'Tembus high 24 jam, tunggu H1 tutup dengan vol ≥ 1,5× & TBR ≥ 53%' };
+  }
+  if (d != null && d <= 0.5) {
+    return { fill: 0.75, tone: 'near', label: 'Dekat high 24 jam, bersiap breakout SQZ-A' };
+  }
+  const pct = d == null ? 0 : Math.round(Math.min(1, Math.max(0, 1 - d / 1.2)) * 100);
+  return { fill: 0.25, tone: 'far', label: `${pct}% menuju high 24 jam` };
 }
 
 /** distance of a price to the item's level in ATRs (same as /api/radar), so the browser can redo it on live ticks */
@@ -73,10 +90,13 @@ export function radarDist(it: { strat: 'xs' | 'xb' | 'l8' | 'ob'; side?: 'BUY' |
   return (it.trigger - price) / it.atr;
 }
 
-/** P12S coins are listed only once the live price has broken below the 10-candle H4 low (the H4 candle may still be open);
- *  coins that are merely close stay hidden (owner 12 Dec 2026). Other parts are always listed. */
+/** Visibility filter for Radar items:
+ *  - P12S Direct (xs): listed once live price is within 0.35 ATR of (or below) the 10-candle H4 low.
+ *  - SQZ-A (xb): listed once live price is within 1.2 ATR of (or above) the 24h high.
+ *  - OB (retired): limit resting AND price very close. */
 export function radarShow(it: { strat: string; stage?: string; dist: number | null }): boolean {
-  if (it.strat === 'xs' && (it.stage ?? 'near') === 'near') return it.dist != null && it.dist <= 0;
-  if (it.strat === 'ob') return it.stage === 'ob_limit' && it.dist != null && it.dist <= OB_NEAR;   // OB: limit resting AND price very close
+  if (it.strat === 'xs' && (it.stage ?? 'near') === 'near') return it.dist != null && it.dist <= 0.35;
+  if (it.strat === 'xb') return it.dist != null && it.dist <= 1.2;
+  if (it.strat === 'ob') return it.stage === 'ob_limit' && it.dist != null && it.dist <= OB_NEAR;
   return true;
 }

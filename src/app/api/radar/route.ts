@@ -8,8 +8,8 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 const H1 = 3_600_000;
 
-/** Coins close to a bot signal (P12S + P12B, plus the bot's own OB setups, public Binance data, bot rules), plus the live confirmation filters.
- *  Levels rebuilt once per H1 candle; live prices & P12B BTC trigger on every call.
+/** Coins close to a bot signal (P12S Direct + SQZ-A, public Binance data, bot rules), plus the live orderflow/regime filters.
+ *  Levels rebuilt once per H1 candle; live prices, funding & BTC 24h/4h updated on every call.
  *  The rebuild runs AFTER the response, so the page never waits on it:
  *  callers get the last levels (or an empty "being prepared" answer) and see the new ones on the next poll. */
 export async function GET() {
@@ -32,7 +32,7 @@ export async function GET() {
             const on = (k: string) => ctl?.set?.[k] !== false;
             const cap = (k: string, dflt: number) => Number(ctl?.set?.[k] ?? dflt);
             const fresh = await buildRadar(Date.now(), {
-              xs: on('xs_enabled') && cap('max_xs_positions', 8) > 0,
+              xs: on('xs_enabled') && cap('max_xs_positions', 6) > 0,
               xb: on('xb_enabled') && cap('max_xb_positions', 6) > 0,
               l8: false,                                  // L8 removed from the bot (2026.12.12.3)
               cf: on('confirm_live'),

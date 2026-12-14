@@ -1336,7 +1336,7 @@ input.bx-slider { background: linear-gradient(90deg, var(--up) 0%, var(--up) 25%
 /* Radar: a short line (owner's design): ¼ red, ½ ¾ yellow, full bright green = level broken */
 .rd-eye { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--sunk); color: var(--ink); }
 .rd-name-row { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-.rd-held-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--down); flex: none; }
+.rd-held-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); flex: none; }   /* a hold is a warning: amber (DESIGN.md) */
 /* owner's choice (10 Dec 2026): a radar coin whose confirmation passed is shown green, no text; held coins keep the red dot */
 .hcard.opencard.rd-ok { background: var(--up-tint); border-color: color-mix(in srgb, var(--up) 55%, transparent); }
 .hcard.opencard.rd-ok:hover { background: color-mix(in srgb, var(--up) 16%, var(--surface)); }
@@ -1438,6 +1438,19 @@ input.bx-slider { background: linear-gradient(90deg, var(--up) 0%, var(--up) 25%
 .rd-stat-st { font-weight: 600; color: var(--ink-2); white-space: nowrap; }
 .rd-stat-st.hold { color: var(--warn); }
 .rd-stat-note { margin: 0; font-size: 12px; line-height: 1.45; color: var(--mute); }
+.rd-stat-tag.hold { color: var(--warn); }
+/* Radar BTC regime strip (bot 2026.12.14.2): three equal cells, monochrome; amber only while a filter holds a strategy.
+   The status word under the value says the same thing, so the state never depends on colour alone. */
+.rd-reg { list-style: none; margin: 0 0 10px; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.rd-reg li { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 8px 10px; border-radius: 12px; background: var(--sunk); }
+.rd-reg small, .rd-reg i { font-size: 12px; font-style: normal; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rd-reg b { font-size: 16px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.rd-reg li.held { background: var(--warn-tint); }
+.rd-reg li.held b, .rd-reg li.held i { color: var(--warn); }
+.rd-live .rd-reg { margin: 10px 0 8px; }
+/* Bot sheet hero: no estimate above the last audited risk, and the source line */
+.bx-none { margin: 8px 0 4px; font-size: 13.5px; line-height: 1.4; color: var(--inv-ink); }
+.bx-src { margin: 10px 0 0; font-size: 12px; line-height: 1.4; color: var(--inv-mute); }
 /* coin sheet: steps toward the entry (12 Dec 2026). Monochrome; amber only for 'Ditahan' */
 /* candle countdown: in the empty corner under the price axis */
 .cv-countdown { position: absolute; right: 0; bottom: 0; z-index: 3; pointer-events: none; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; letter-spacing: .01em; }

@@ -49,7 +49,7 @@ export default function OfficeDock({ full = false, onSwipe }: { full?: boolean; 
   // Shared with the Trade page card (radarStore): the last list shows at once, then refreshes every minute
   // the very same live list as the Trade page radar (radarLive), so the wall board and the card never disagree
   const { items: radarItems } = useRadarItems();
-  const radar = useMemo<OfficeData['radar']>(() => radarItems.map((i) => ({ sym: i.sym, strat: i.strat, side: i.side, dist: i.dist, stage: i.stage, at: i.at, zt: i.zt, zb: i.zb, atr: i.atr })), [radarItems]);
+  const radar = useMemo<OfficeData['radar']>(() => radarItems.map((i) => ({ sym: i.sym, strat: i.strat, side: i.side, dist: i.dist, stage: i.stage, at: i.at, zt: i.zt, zb: i.zb, atr: i.atr, fundOk: i.fundOk })), [radarItems]);
   // big US news coming up (CPI, FOMC, NFP…) for the countdown board in the lobby (every 30 minutes)
   const [cal, setCal] = useState<Array<{ title: string; at: number }>>([]);
   useEffect(() => {

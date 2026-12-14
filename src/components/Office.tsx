@@ -26,7 +26,7 @@ export interface OfficeData {
   cal?: Array<{ title: string; at: number; impact?: 'high' | 'medium'; name?: string }>;               // big US news coming up (CPI, FOMC, NFP…)
   btc?: number | null;                                       // Bitcoin % change today (from the 00:00 UTC daily open), realtime
   cashflow?: { crypto?: CashMove[]; forex?: CashMove[] };    // deposits / withdrawals / transfers reported by the bot and the EA
-  radar?: Array<{ sym: string; strat: string; side: string; dist: number | null; stage?: 'near' | 'wait_green' | 'rtx' | 'l8_gate' | 'l8_ready' | 'ob_limit' | 'ob_held'; at?: number; zt?: number; zb?: number; atr?: number }>;   // coins close to a bot signal (the Trade page radar)
+  radar?: Array<{ sym: string; strat: string; side: string; dist: number | null; stage?: 'near' | 'sqz' | 'wait_green' | 'rtx' | 'l8_gate' | 'l8_ready' | 'ob_limit' | 'ob_held'; at?: number; zt?: number; zb?: number; atr?: number; fundOk?: boolean }>;   // coins close to a bot signal (the Trade page radar)
 }
 export type ScreenLine = { k: string; v: string; color?: string; sub?: string; subColor?: string };
 
@@ -246,10 +246,11 @@ function sfx(kind: 'clap' | 'whip' | 'ding' | 'fanfare' | 'chirp') {
     if (kind === 'chirp') for (let i = 0; i < 3; i++) { const o = ac.createOscillator(), g = ac.createGain(), st = t0 + i * 0.16; o.frequency.setValueAtTime(3200, st); o.frequency.exponentialRampToValueAtTime(4800, st + 0.07); g.gain.setValueAtTime(0.0001, st); g.gain.exponentialRampToValueAtTime(0.06, st + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, st + 0.09); o.connect(g); g.connect(out); o.start(st); o.stop(st + 0.1); }
   } catch { /* no audio on this device */ }
 }
-/** Radar (29 Nov 2026): coins close to a signal, from the Trade page radar. ALT watches the altcoins, BIG the big coins */
+/** Radar (bot 2026.12.14.2): coins close to a signal, from the Trade page radar. ALT watches P12S (SELL), BIG watches SQZ-A (BUY).
+ *  A coin held by its dual funding gate (fundOk false) stays red ('far') in radarGauge, so it never raises an alert here. */
 let RADAR: NonNullable<OfficeData['radar']> = [];
-const radarGaugeOf = (x: NonNullable<OfficeData['radar']>[number]) => radarGauge({ strat: x.strat === 'xb' || x.strat === 'l8' || x.strat === 'ob' ? x.strat : 'xs', stage: x.stage, dist: x.dist, zt: x.zt, zb: x.zb, atr: x.atr });
-const radarFor = (id: string) => RADAR.filter((x) => (id === 'big' ? x.strat === 'xb' || (x.strat === 'ob' && x.side === 'BUY') : id === 'alt' ? x.strat === 'xs' || (x.strat === 'ob' && x.side === 'SELL') : false) && radarGaugeOf(x).fill >= 0.65)
+const radarGaugeOf = (x: NonNullable<OfficeData['radar']>[number]) => radarGauge({ strat: x.strat === 'xb' || x.strat === 'l8' || x.strat === 'ob' ? x.strat : 'xs', stage: x.stage, dist: x.dist, zt: x.zt, zb: x.zb, atr: x.atr, fundOk: x.fundOk });
+const radarFor = (id: string) => RADAR.filter((x) => (id === 'big' ? x.strat === 'xb' || (x.strat === 'ob' && x.side === 'BUY') : id === 'alt' ? x.strat === 'xs' || (x.strat === 'ob' && x.side === 'SELL') : false) && radarGaugeOf(x).tone !== 'far')
   .sort((a, b) => radarGaugeOf(b).fill - radarGaugeOf(a).fill || (a.dist ?? 9) - (b.dist ?? 9) || (a.at ?? 0) - (b.at ?? 0));
 const REKOR = { at: 0 };
 /** take-profit parties (29 Nov 2026): where, the profit text, and for how long */
@@ -3457,7 +3458,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
         const tps = mine.filter((t) => t.result === 'tp'), sls = mine.filter((t) => t.result === 'sl'), openN = mine.filter((t) => t.result === 'open').length;
         const all = mine.filter((t) => t.result !== 'open').reduce((a, t) => a + Number(t.pnl ?? 0), 0);
         const money = (n: number) => `${n < 0 ? '−' : '+'}$${Math.abs(n).toFixed(2)}`;
-        const JOB: Record<string, string> = { ojol: 'Driver ojek online', acman: 'Teknisi AC', galon: 'Tukang galon', bos: 'Owner', vet: 'Big Bos', alt: 'Trader SELL: P12S ALTV2 H1-Retest Pure 1:2 (Binance)', big: 'Trader BUY: P12B BIGB-RS8 Market Pure 1:2 (Binance)', xau: 'Trader emas XAU (MT5)', nas: 'Trader NASDAQ (MT5)', tg: 'Kirim sinyal ke Telegram', risk: 'Manajer risiko', akun: 'Akuntan', it: 'Teknisi: jaga bot Binance & VPS', jaga: 'Satpam', ob: 'Office boy', kurir: 'Kurir', tamu: 'Tamu' };
+        const JOB: Record<string, string> = { ojol: 'Driver ojek online', acman: 'Teknisi AC', galon: 'Tukang galon', bos: 'Owner', vet: 'Big Bos', alt: 'Trader SELL: P12S Direct B-F2 Pure 1:2 (Binance)', big: 'Trader BUY: SQZ-A Squeeze Pure 1:2 (Binance)', xau: 'Trader emas XAU (MT5)', nas: 'Trader NASDAQ (MT5)', tg: 'Kirim sinyal ke Telegram', risk: 'Manajer risiko', akun: 'Akuntan', it: 'Teknisi: jaga bot Binance & VPS', jaga: 'Satpam', ob: 'Office boy', kurir: 'Kurir', tamu: 'Tamu' };
         return (
           <div className="office-card-bg" onClick={() => setCard(null)} data-noswipe>
             <div className="office-card" onClick={(e) => e.stopPropagation()}>

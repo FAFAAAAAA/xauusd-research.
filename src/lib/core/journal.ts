@@ -85,12 +85,10 @@ export function liveSignalFrom(extra: Record<string, unknown> | null | undefined
 /** Drift check (research 28 Nov 2026): sum of R of the last 20 closed live trades of a bot part vs the backtest.
  *  limit = 5th percentile of 20 trades in a row in the backtest (crypto_final, 2021–Oct 2026, the lower of rolling and bootstrap).
  *  Below the limit = live is worse than 95% of the backtest stretches: look for the cause. Report only, the bot is never paused by this. */
-// 8 Dec 2026: active PAIR A FINAL portfolio (P12S + P12B, Pure 1:2 TP/SL, M30 155 coins Jan 2021 - Oct 2026,
-// 20-trade rolling / bootstrap 5th pct & median R)
+// 14 Dec 2026: active PAIR A portfolio (P12S Direct B-F2-live + SQZ-A-live, Pure 1:2 TP/SL, M30 154 coins Jan 2023 - Nov 2026,
+// 20-trade rolling 5th pct & median R)
 export const DRIFT_LIMIT: Record<string, { limit: number; median: number }> = {
-  xs: { limit: -9.4, median: 6.1 }, xb: { limit: -10.0, median: 2.8 },   // xs: bot 2026.12.12.1 SELL (M30-155 2023 - Oct 2026)
-  l8: { limit: -3.5, median: 11.3 },
-  ob: { limit: -9.2, median: 4.7 },    // OB bot 2026.12.12.8 SL 1.0 ATR (ob_wick.py B10); was 2026.12.12.3 (order block H1, limit OB middle, no time stop), 404 coins 5m 2023 – Nov 2026   // L8 bot 2026.12.12.1 (burst >= 3, SuperTrend+ H4), 5m-31 2023 – Oct 2026
+  xs: { limit: -11.9, median: 6.2 }, xb: { limit: -5.5, median: 5.8 },
 };
 export interface DriftRow { strategy: string; n: number; sumR: number | null; limit: number; median: number; status: 'ok' | 'waspada' | 'alarm' | 'kurang' }
 export function driftReport(trades: readonly JournalTrade[]): DriftRow[] {
@@ -102,7 +100,7 @@ export function driftReport(trades: readonly JournalTrade[]): DriftRow[] {
     return { strategy: k, n: rs.length, sumR, limit: d.limit, median: d.median, status };
   });
 }
-const DRIFT_NAME: Record<string, string> = { xs: 'P12S', xb: 'P12B', l8: 'L8', ob: 'OB', iv: 'IFVG', sq: 'SQZ', bh: 'BIGB', a2: 'ALTS' };
+const DRIFT_NAME: Record<string, string> = { xs: 'P12S', xb: 'SQZ-A', l8: 'L8', ob: 'OB', iv: 'IFVG', sq: 'SQZ', bh: 'BIGB', a2: 'ALTS' };
 export function driftText(rows: readonly DriftRow[]): string {
   const f = (x: number) => { const v = Math.round(x * 10) / 10; return `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}R`; };
   const icon = { ok: '🟢', waspada: '🟡', alarm: '🔴', kurang: '⚪' } as const;

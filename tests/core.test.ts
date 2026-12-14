@@ -300,11 +300,12 @@ test('bot control: values are clamped, missing means "use the VPS config"', asyn
   assert.deepEqual(cleanBotControl({ riskPercent: '0.754', maxSell: null, paused: true }, 7), { set: { risk_mode: "percent", risk_percent: 0.75, ...off }, paused: true, resetAt: 0, closeAllAt: 0, updatedAt: 7 });
 });
 
-test('radar P12S helpers (bot 2026.12.12.1): radarBar on H1 close, xsCandidate (10-candle low, SLmax 5%, H1 RTx)', async () => {
-  const { radarBar, donLevel, xsCandidate, xsRecentBreakdown, supertrendPlus, RADAR_VERSION } = await import('../src/lib/server/radar');
+test('radar P12S Direct + SQZ-A helpers (bot 2026.12.14.2): radarBar, xsCandidate (SL 1.4 ATR, Direct), sqzCandidate (24h high, vs1, tbr1)', async () => {
+  const { radarBar, donLevel, xsCandidate, xsRecentBreakdown, sqzCandidate, supertrendPlus, RADAR_VERSION } = await import('../src/lib/server/radar');
   type K = [number, number, number, number, number, number];
+  type K7 = [number, number, number, number, number, number, number];
   const H = 3_600_000, H4 = 4 * H;
-  assert.equal(RADAR_VERSION, 10);
+  assert.equal(RADAR_VERSION, 11);
   assert.equal(radarBar(Date.UTC(2026, 11, 8, 4, 5)), Date.UTC(2026, 11, 8, 4, 0));
   assert.equal(radarBar(Date.UTC(2026, 11, 8, 5, 59)), Date.UTC(2026, 11, 8, 5, 0));
   // 150 H4 candles drifting sideways around 100 (range ~1.0), lowest low of the last 10 candles = 99.0 at bar 145
@@ -322,19 +323,19 @@ test('radar P12S helpers (bot 2026.12.12.1): radarBar on H1 close, xsCandidate (
   const h4 = mk(1.0, false);
   assert.equal(donLevel(h4, h4.length), 99.0, 'level = lowest low of the previous 10 candles');
   const near = xsCandidate(h4);
-  assert.ok(near && near.stage === 'near' && near.level === 99.0, 'near the 10-candle low');
+  assert.ok(near && near.stage === 'near' && near.level === 99.0, 'near the 10-candle low (Direct, no retest)');
+  assert.ok(Math.abs((near!.sl - near!.level) - 1.4 * near!.atr) < 1e-6, 'SL = 1.4 ATR(H4)');
   assert.ok(Math.abs((near!.level - near!.tp) - 2 * (near!.sl - near!.level)) < 1e-6, 'Pure 1:2 TP/SL');
   assert.equal(xsCandidate(mk(10.0, false)), null, 'SL > 5% is rejected');
   const h4Brk = mk(1.0, true);
   const brk = xsRecentBreakdown(h4Brk);
-  assert.ok(brk && brk.level === 99.0, 'strong red candle closing below the 10-candle low is a signal');
-  const brkCloseMs = 149 * H4 + H4;
-  const wg = xsCandidate(h4Brk, [[brkCloseMs, 97.6, 97.8, 97.2, 97.3, 10]], brkCloseMs + H);
-  assert.ok(wg && wg.stage === 'wait_green', 'wait_green before the first green H1');
-  const h1Rtx: K[] = [[brkCloseMs, 97.6, 97.8, 97.2, 97.3, 10], [brkCloseMs + H, 97.3, 98.0, 97.25, 97.9, 10]];
-  const rtx = xsCandidate(h4Brk, h1Rtx, brkCloseMs + 2 * H);
-  assert.ok(rtx && rtx.stage === 'rtx' && rtx.trigger === 97.25, 'rtx trigger = green H1 low');
-  assert.equal(xsCandidate(h4Brk, [...h1Rtx, [brkCloseMs + 2 * H, 97.9, 97.9, 97.0, 97.1, 10]], brkCloseMs + 3 * H), null, 'fired RTx is suppressed');
+  assert.ok(brk && brk.level === 99.0, 'strong red candle closing below the 10-candle low is a direct signal');
+  // SQZ-A candidate: 170 H1 bars near 24h high 101.0
+  const h1Sqz: K7[] = Array.from({ length: 170 }, (_, i) => [i * H, 100.0, i === 160 ? 101.0 : 100.6, 99.4, 100.5, 1_000_000, 580_000] as K7);
+  const sqz = sqzCandidate(h1Sqz);
+  assert.ok(sqz && sqz.stage === 'sqz' && sqz.level === 101.0, 'SQZ-A tracks prior 24h high');
+  assert.ok(Math.abs((sqz!.tp - sqz!.level) - 2 * (sqz!.level - sqz!.sl)) < 1e-6, 'SQZ-A Pure 1:2 TP/SL');
+  assert.ok(sqz!.tbr1 != null && Math.abs(sqz!.tbr1 - 0.58) < 1e-6, 'SQZ-A computes TBR1');
   // SuperTrend+: steady rise -> up, steady fall -> down
   const trend = (dir: number): K[] => Array.from({ length: 300 }, (_, i) => { const c = 100 + dir * i * 0.5; return [i * H4, c - dir * 0.2, c + 0.6, c - 0.6, c, 1] as K; });
   assert.equal(supertrendPlus(trend(1)), 1);
@@ -366,42 +367,25 @@ test('crypto strategy eras: active PAIR A is isolated from archived Alt Sell era
   assert.equal(flowInEra(after, CRYPTO_ACTIVE), true);
 });
 
-test('radar gauge: P12S only turns green (go) when H1 RTx breaks green low, never on early near/wait_green', async () => {
+test('radar gauge: P12S Direct & SQZ-A respect level breakout and dual funding fail-closed gate', async () => {
   const { radarGauge } = await import('../src/lib/core/radar-gauge');
-  // Early near stage: even when live price dips below H4 support (dist <= 0), still needs H4 close >= 1.2 ATR + H1 RTx -> NOT green
-  const nearFar = radarGauge({ strat: 'xs', stage: 'near', dist: 0.7 });
-  assert.equal(nearFar.tone, 'far');
-  assert.equal(nearFar.fill, 0.25);
+  // P12S Direct: approaching -> yellow (0.55), broken + funding ok -> green (1.0), funding fail -> red (0.25)
+  assert.equal(radarGauge({ strat: 'xs', stage: 'near', dist: 0.7, fundOk: true }).tone, 'far');
+  assert.equal(radarGauge({ strat: 'xs', stage: 'near', dist: 0.2, fundOk: true }).tone, 'near');
+  assert.equal(radarGauge({ strat: 'xs', stage: 'near', dist: -0.05, fundOk: true }).tone, 'go');
+  assert.equal(radarGauge({ strat: 'xs', stage: 'near', dist: -0.05, fundOk: true }).fill, 1);
+  assert.equal(radarGauge({ strat: 'xs', stage: 'near', dist: -0.05, fundOk: false }).tone, 'far');
 
-  // owner 12 Dec 2026: red 25% until the H4 breakdown has really closed, even right at / below the line
-  const nearAtSup = radarGauge({ strat: 'xs', stage: 'near', dist: -0.05 });
-  assert.equal(nearAtSup.tone, 'far');
-  assert.equal(nearAtSup.fill, 0.25);
+  // SQZ-A Direct BUY: broken 24h high + funding <= 0 -> green (1.0), funding positive -> red (0.25)
+  assert.equal(radarGauge({ strat: 'xb', stage: 'sqz', dist: -0.1, fundOk: true }).tone, 'go');
+  assert.equal(radarGauge({ strat: 'xb', stage: 'sqz', dist: -0.1, fundOk: true }).fill, 1);
+  assert.equal(radarGauge({ strat: 'xb', stage: 'sqz', dist: -0.1, fundOk: false }).tone, 'far');
+  assert.equal(radarGauge({ strat: 'xb', stage: 'sqz', dist: 0.2, fundOk: true }).tone, 'near');
+  assert.equal(radarGauge({ strat: 'xb', stage: 'sqz', dist: 0.2, fundOk: true }).fill, 0.75);
+  assert.equal(radarGauge({ strat: 'xb', stage: 'sqz', dist: 0.8, fundOk: true }).tone, 'far');
+  assert.equal(radarGauge({ strat: 'xb', stage: 'sqz', dist: 0.8, fundOk: true }).fill, 0.25);
 
-  // wait_green: H4 breakdown happened, still waiting for 1 green H1 candle -> yellow (not green)
-  const waitGreen = radarGauge({ strat: 'xs', stage: 'wait_green', dist: 0 });
-  assert.equal(waitGreen.tone, 'near');
-  assert.equal(waitGreen.fill, 0.5);
-
-  // rtx (green H1 formed) waiting above greenLow -> yellow-green 75%
-  const rtxWait = radarGauge({ strat: 'xs', stage: 'rtx', dist: 0.2 });
-  assert.equal(rtxWait.tone, 'lime');
-  assert.equal(rtxWait.fill, 0.75);
-
-  // rtx breaking below greenLow (dist <= 0) -> green 100% (ready on next H1 close)
-  const rtxGo = radarGauge({ strat: 'xs', stage: 'rtx', dist: -0.02 });
-  assert.equal(rtxGo.tone, 'go');
-  assert.equal(rtxGo.fill, 1);
-
-  // P12B (immediate Market BUY on H1 close above trigger) -> green 100% when dist <= 0
-  assert.equal(radarGauge({ strat: 'xb', dist: -0.1 }).tone, 'go');
-  assert.equal(radarGauge({ strat: 'xb', dist: -0.1 }).fill, 1);
-  assert.equal(radarGauge({ strat: 'xb', dist: 0.2 }).tone, 'near');
-  assert.equal(radarGauge({ strat: 'xb', dist: 0.2 }).fill, 0.75);
-  assert.equal(radarGauge({ strat: 'xb', dist: 0.8 }).tone, 'far');
-  assert.equal(radarGauge({ strat: 'xb', dist: 0.8 }).fill, 0.25);
-
-  // L8: red while the BTC trigger is incomplete (even above the 4h high), yellow when ready, green only ready AND above the 4h high
+  // L8 legacy: red while incomplete, yellow when ready, green when ready + above high
   assert.equal(radarGauge({ strat: 'l8', stage: 'l8_gate', dist: -0.2 }).tone, 'far');
   assert.equal(radarGauge({ strat: 'l8', stage: 'l8_ready', dist: 0.5 }).tone, 'near');
   assert.equal(radarGauge({ strat: 'l8', stage: 'l8_ready', dist: 0.2 }).fill, 0.75);
@@ -436,11 +420,12 @@ test('radar OB: distance to the whole OB candle in SL units; yellow 50% very clo
   assert.equal(radarShow({ strat: 'ob', stage: 'ob_limit', dist: -0.3 }), true);
 });
 
-test('radar P12S shows a coin only once the live price has broken the 10-candle low (owner 12 Dec 2026)', async () => {
+test('radar visibility: P12S Direct within 0.35 ATR, SQZ-A within 1.2 ATR', async () => {
   const { radarShow } = await import('../src/lib/core/radar-gauge');
-  assert.equal(radarShow({ strat: 'xs', stage: 'near', dist: 0.1 }), false);    // only close: hidden
-  assert.equal(radarShow({ strat: 'xs', stage: 'near', dist: null }), false);   // no live price: hidden
-  assert.equal(radarShow({ strat: 'xs', stage: 'near', dist: -0.01 }), true);   // broken, H4 not closed yet: shown (red 25%)
-  assert.equal(radarShow({ strat: 'xs', stage: 'wait_green', dist: 0.2 }), true);
-  assert.equal(radarShow({ strat: 'xb', dist: 0.5 }), true);
+  assert.equal(radarShow({ strat: 'xs', stage: 'near', dist: 0.5 }), false);
+  assert.equal(radarShow({ strat: 'xs', stage: 'near', dist: null }), false);
+  assert.equal(radarShow({ strat: 'xs', stage: 'near', dist: 0.25 }), true);
+  assert.equal(radarShow({ strat: 'xs', stage: 'near', dist: -0.01 }), true);
+  assert.equal(radarShow({ strat: 'xb', stage: 'sqz', dist: 0.5 }), true);
+  assert.equal(radarShow({ strat: 'xb', stage: 'sqz', dist: 1.5 }), false);
 });

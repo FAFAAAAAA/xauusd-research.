@@ -1,7 +1,8 @@
 'use client';
-/* The radar list exactly as the owner sees it (12 Dec 2026): the shared feed (radarStore) + live Binance prices each second,
- * with the display rules applied (P12S only after the live price broke the 10-candle low, OB only very close to its candle).
- * Used by the Trade page radar AND the office wall board, so both always show the same coins. */
+/* The radar list exactly as the owner sees it (bot 2026.12.14.2): the shared feed (radarStore) + live Binance prices each second,
+ * with the display rules of radar-gauge applied (P12S within 0.35 ATR of the 10-candle H4 low, SQZ-A within 1.2 ATR of the 24 h high;
+ * OB only very close to its candle, kept for old cached lists). Each item keeps fundOk, so radarGauge holds a coin whose dual
+ * funding gate fails. Used by the Trade page radar AND the office wall board, so both always show the same coins. */
 import { useEffect, useMemo, useState } from 'react';
 import { radarDist, radarShow } from '@/lib/core/radar-gauge';
 import { useLivePrices } from './liveTicks';
