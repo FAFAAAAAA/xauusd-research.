@@ -1435,10 +1435,10 @@ input.bx-slider { background: linear-gradient(90deg, var(--up) 0%, var(--up) 25%
 .rd-stat-tag.hold { color: var(--warn); }
 /* Radar coin sheet + Info radar (14 Dec 2026): one status vocabulary. Flat hairlines on the sheet surface, no boxes inside boxes.
    Colour only marks state (--up met, --warn holds the entry, ink waits, --mute no data) and every state also has its own icon shape. */
-/* TF bar + right-side checklist icon button */
-.rd-tf-bar { display: flex; align-items: center; gap: 8px; }
+/* TF bar + right-side checklist icon button (exact height & radius match to .seg on desktop and touch) */
+.rd-tf-bar { display: flex; align-items: stretch; gap: 8px; }
 .rd-tf-bar > .seg { flex: 1; min-width: 0; }
-.rd-chk-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 36px; padding: 0 11px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--sunk); color: var(--ink); font: inherit; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; transition: background .15s ease, border-color .15s ease, transform .12s ease; }
+.rd-chk-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--sunk); color: var(--ink); font: inherit; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; transition: background .15s ease, border-color .15s ease, transform .12s ease; }
 .rd-chk-btn svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .rd-chk-btn:hover { background: var(--surface); border-color: var(--line-2); }
 .rd-chk-btn:active { transform: scale(.96); }
