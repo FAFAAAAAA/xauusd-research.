@@ -100,15 +100,24 @@ function RadarChart({ it, live, view, tz }: { it: Item; live: Item; view: RadarV
           title={`Syarat ${NAME[live.strat]} (${ok}/${n})`}
           onClick={() => setShowGates((s) => !s)}
         >
-          <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
-            <path d="M3.5 6.5l1.8 1.8 3.2-3.3M11 6.5h5.5M3.5 13.5l1.8 1.8 3.2-3.3M11 13.5h5.5" />
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <line x1="4" y1="7" x2="20" y2="7" />
+            <circle cx="9" cy="7" r="2.2" className="knob" />
+            <line x1="4" y1="12" x2="20" y2="12" />
+            <circle cx="15" cy="12" r="2.2" className="knob" />
+            <line x1="4" y1="17" x2="20" y2="17" />
+            <circle cx="10" cy="17" r="2.2" className="knob" />
           </svg>
-          <span>{ok}/{n}</span>
+          {tone === 'pass' || tone === 'hold' ? <i className={`rd-chk-dot ${tone}`} aria-hidden="true" /> : null}
         </button>
       ) : null}
     </div>
     {showGates && rows ? (
       <div className="rd-gates-panel">
+        <div className="rd-gates-top">
+          <span>Syarat {NAME[live.strat]}</span>
+          <strong className={tone}>{ok}/{n}</strong>
+        </div>
         <span className={`rd-gates-bar ${tone}`} aria-hidden="true"><i style={{ transform: `scaleX(${ok / n})` }} /></span>
         <ul className="rd-gates-list">{rows.map((c) => <GateRow key={c.k} c={c} />)}</ul>
       </div>
