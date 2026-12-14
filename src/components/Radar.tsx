@@ -170,20 +170,26 @@ function coinChecks(it: Item, v: RadarView | null): Check[] | null {
   return null;
 }
 
-/** Syarat entry: a counter + 3px bar, then one hairline row per gate */
+/** Syarat entry: compact 1-line summary bar above the chart (status dots + counter), tap to expand full live checklist */
 function CoinChecklist({ it, v }: { it: Item; v: RadarView | null }) {
   const rows = coinChecks(it, v);
   if (!rows) return null;
   const ok = rows.filter((r) => r.st === 'pass').length, n = rows.length;
   const tone = rows.some((r) => r.st === 'hold') ? 'hold' : ok === n ? 'pass' : 'wait';
-  return <section className="rd-gates" aria-labelledby="rd-gates-h">
-    <div className="rd-gates-head">
-      <h3 id="rd-gates-h">Syarat {NAME[it.strat]}</h3>
-      <span className={`rd-gates-n ${tone}`}>{ok}/{n} terpenuhi{tone === 'hold' ? <span className="sr-only">, ada yang menahan entry</span> : null}</span>
+  return <details className="rd-gates rd-gates-mini">
+    <summary className="rd-gates-sum">
+      <span className="rd-gates-t">Syarat {NAME[it.strat]}</span>
+      <span className="rd-gates-dots" aria-hidden="true">
+        {rows.map((r) => <i key={r.k} className={r.st} />)}
+      </span>
+      <span className={`rd-gates-n ${tone}`}>{ok}/{n}{tone === 'hold' ? <span className="sr-only">, ada yang menahan entry</span> : null}</span>
+      <svg className="rd-gates-chv" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4.5 6.2 8 9.8l3.5-3.6" /></svg>
+    </summary>
+    <div className="rd-gates-body">
+      <span className={`rd-gates-bar ${tone}`} aria-hidden="true"><i style={{ transform: `scaleX(${ok / n})` }} /></span>
+      <ul className="rd-gates-list">{rows.map((c) => <GateRow key={c.k} c={c} />)}</ul>
     </div>
-    <span className={`rd-gates-bar ${tone}`} aria-hidden="true"><i style={{ transform: `scaleX(${ok / n})` }} /></span>
-    <ul className="rd-gates-list">{rows.map((c) => <GateRow key={c.k} c={c} />)}</ul>
-  </section>;
+  </details>;
 }
 
 /** level · SL · TP under the chart: three tabular columns split by hairlines; % from the level (the bot's planned entry) */
@@ -272,7 +278,7 @@ export default function Radar({ tz }: { tz: string }) {
         })}
       </div>}
     {/* the sheet lives outside the card (portal): a chart inside the card switched the card's :has() styles on and off -> a laggy flash on close */}
-    {open && live ? createPortal(<Sheet title={`${coin(open.sym)} · ${NAME[open.strat]} ${open.side === 'BUY' ? 'Buy' : 'Sell'}`} onClose={() => setOpen(null)}><div className="dt-sheet"><div className="stack" style={{ gap: 14 }}><RadarChart it={open} tz={tz} /><CoinLevels it={live} /><CoinChecklist it={live} v={v} /></div></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
+    {open && live ? createPortal(<Sheet title={`${coin(open.sym)} · ${NAME[open.strat]} ${open.side === 'BUY' ? 'Buy' : 'Sell'}`} onClose={() => setOpen(null)}><div className="dt-sheet"><div className="stack" style={{ gap: 10 }}><div className="rd-top-info"><CoinLevels it={live} /><CoinChecklist it={live} v={v} /></div><RadarChart it={open} tz={tz} /></div></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
     {guideOpen ? createPortal(<Sheet title="Info radar" onClose={() => setGuideOpen(false)}><div className="dt-sheet"><div className="stack rd-guide">{v ? <RadarStatus v={v} checkedAt={checkedAt} /> : null}<RadarGuide /></div></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
   </section>;
 }
