@@ -1351,7 +1351,7 @@ input.bx-slider { background: linear-gradient(90deg, var(--up) 0%, var(--up) 25%
 .rd-line.near i { background: #e09400; }
 .rd-line.lime i { background: #cdd21f; }   /* yellow-green: P12S green H1 formed (owner 12 Dec 2026) */
 .rd-line.go i { background: var(--up); }
-.dt-sheet .trade-review-chart.rd-chart { height: min(62svh, 580px); min-height: 360px; }
+.dt-sheet .trade-review-chart.rd-chart { height: min(66svh, 600px); min-height: 380px; }
 
 /* Radar header info button + illustrated guide sheet */
 .rd-head-right { display: inline-flex; align-items: center; gap: 8px; }
@@ -1435,25 +1435,21 @@ input.bx-slider { background: linear-gradient(90deg, var(--up) 0%, var(--up) 25%
 .rd-stat-tag.hold { color: var(--warn); }
 /* Radar coin sheet + Info radar (14 Dec 2026): one status vocabulary. Flat hairlines on the sheet surface, no boxes inside boxes.
    Colour only marks state (--up met, --warn holds the entry, ink waits, --mute no data) and every state also has its own icon shape. */
-/* Syarat entry: compact 1-line trigger above chart, expands on tap */
-.rd-gates { display: flex; flex-direction: column; }
-.rd-gates-mini { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.rd-gates-sum { display: flex; align-items: center; gap: 8px; padding: 8px 0; list-style: none; cursor: pointer; user-select: none; }
-.rd-gates-sum::-webkit-details-marker { display: none; }
-.rd-gates-sum:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 6px; }
-.rd-gates-t { font-size: 12px; font-weight: 650; color: var(--ink-2); white-space: nowrap; }
-.rd-gates-dots { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
-.rd-gates-dots i { display: block; width: 6px; height: 6px; border-radius: 50%; background: var(--line-2); }
-.rd-gates-dots i.pass { background: var(--up); }
-.rd-gates-dots i.hold { background: var(--warn); }
-.rd-gates-dots i.wait { background: transparent; border: 1.5px solid var(--mute); }
-.rd-gates-n { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink-2); white-space: nowrap; }
-.rd-gates-n.pass { color: var(--up); }
-.rd-gates-n.hold { color: var(--warn); }
-.rd-gates-chv { flex: none; fill: none; stroke: var(--mute); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: transform var(--d-2) var(--ease-out); }
-.rd-gates-mini[open] .rd-gates-chv { transform: rotate(180deg); }
-.rd-gates-body { padding-bottom: 6px; }
-.rd-gates-bar { display: block; height: 2.5px; margin: 2px 0 4px; border-radius: 3px; background: var(--line); overflow: hidden; }
+/* TF bar + right-side checklist icon button */
+.rd-tf-bar { display: flex; align-items: center; gap: 8px; }
+.rd-tf-bar > .seg { flex: 1; min-width: 0; }
+.rd-chk-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 36px; padding: 0 11px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--sunk); color: var(--ink); font: inherit; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; transition: background .15s ease, border-color .15s ease, transform .12s ease; }
+.rd-chk-btn svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.rd-chk-btn:hover { background: var(--surface); border-color: var(--line-2); }
+.rd-chk-btn:active { transform: scale(.96); }
+.rd-chk-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.rd-chk-btn.pass { color: var(--up); border-color: color-mix(in srgb, var(--up) 35%, var(--line)); }
+.rd-chk-btn.hold { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
+.rd-chk-btn.on { background: var(--surface); border-color: var(--ink); }
+.rd-chk-btn.pass.on { border-color: var(--up); }
+.rd-chk-btn.hold.on { border-color: var(--warn); }
+.rd-gates-panel { padding: 2px 0 6px; border-bottom: 1px solid var(--line); }
+.rd-gates-bar { display: block; height: 2.5px; margin: 0 0 4px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .rd-gates-bar i { display: block; height: 100%; border-radius: 3px; background: var(--ink); transform-origin: left; transition: transform var(--d-3) var(--ease-out); }
 .rd-gates-bar.pass i { background: var(--up); }
 .rd-gates-bar.hold i { background: var(--warn); }

@@ -35,10 +35,11 @@ function Gauge({ it }: { it: Item }) {
   return <span className={`rd-line ${g.tone}`} role="img" aria-label={g.label} title={g.label}><i style={{ transform: `scaleX(${g.fill})` }} /></span>;
 }
 
-function RadarChart({ it, tz }: { it: Item; tz: string }) {
+function RadarChart({ it, live, view, tz }: { it: Item; live: Item; view: RadarView | null; tz: string }) {
   const [iv, setIv] = useState<Iv>(it.strat === 'l8' ? '15m' : it.strat === 'xs' && it.stage !== 'rtx' ? '4h' : '1h');
   const [data, setData] = useState<{ iv: Iv; candles: Candle[] } | null>(null);
   const [err, setErr] = useState(false);
+  const [showGates, setShowGates] = useState(false);
   // the chart is built after the sheet has slid up (building it during the slide made the animation stutter on iPhone)
   const [ready, setReady] = useState(false);
   useEffect(() => { const t = window.setTimeout(() => setReady(true), 300); return () => window.clearTimeout(t); }, []);
@@ -83,8 +84,35 @@ function RadarChart({ it, tz }: { it: Item; tz: string }) {
     const color = '#e0b400';   // yellow, no outline (owner, 12 Dec 2026)
     return [{ from: it.zts ?? (it.at ?? 0) - 36e5, hi: it.zh ?? it.zt, lo: it.zl ?? it.zb, color, label: `OB ${it.side}` }];
   }, [it]);
+  const rows = coinChecks(live, view);
+  const ok = rows ? rows.filter((r) => r.st === 'pass').length : 0;
+  const n = rows ? rows.length : 0;
+  const tone: Gate = rows ? (rows.some((r) => r.st === 'hold') ? 'hold' : ok === n ? 'pass' : 'wait') : 'wait';
   return <div className="stack" style={{ gap: 10 }}>
-    <Seg scroll label="Timeframe" options={TFS} value={iv} onChange={(v) => setIv(v)} />
+    <div className="rd-tf-bar">
+      <Seg scroll label="Timeframe" options={TFS} value={iv} onChange={(v) => setIv(v)} />
+      {rows ? (
+        <button
+          type="button"
+          className={`rd-chk-btn ${tone}${showGates ? ' on' : ''}`}
+          aria-expanded={showGates}
+          aria-label={`Syarat ${NAME[live.strat]}: ${ok} dari ${n} terpenuhi`}
+          title={`Syarat ${NAME[live.strat]} (${ok}/${n})`}
+          onClick={() => setShowGates((s) => !s)}
+        >
+          <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
+            <path d="M3.5 6.5l1.8 1.8 3.2-3.3M11 6.5h5.5M3.5 13.5l1.8 1.8 3.2-3.3M11 13.5h5.5" />
+          </svg>
+          <span>{ok}/{n}</span>
+        </button>
+      ) : null}
+    </div>
+    {showGates && rows ? (
+      <div className="rd-gates-panel">
+        <span className={`rd-gates-bar ${tone}`} aria-hidden="true"><i style={{ transform: `scaleX(${ok / n})` }} /></span>
+        <ul className="rd-gates-list">{rows.map((c) => <GateRow key={c.k} c={c} />)}</ul>
+      </div>
+    ) : null}
     <div className="chartbox trade-review-chart rd-chart">
       {data && ready ? <CandleChart candles={data.candles} timezone={tz} fitKey={`radar-${it.sym}-${data.iv}`} drawKey={it.sym} initialBars={90} levels={levels} boxes={boxes} tf={{ options: TFS, value: iv, onChange: setIv }} />
         : err ? <div className="empty"><Quiet center icon="error" title="Chart gagal dimuat" /></div> : <div className="empty">{ready ? <Spinner /> : null}</div>}
@@ -161,28 +189,6 @@ function coinChecks(it: Item, v: RadarView | null): Check[] | null {
     ];
   }
   return null;
-}
-
-/** Syarat entry: compact 1-line summary bar above the chart (status dots + counter), tap to expand full live checklist */
-function CoinChecklist({ it, v }: { it: Item; v: RadarView | null }) {
-  const rows = coinChecks(it, v);
-  if (!rows) return null;
-  const ok = rows.filter((r) => r.st === 'pass').length, n = rows.length;
-  const tone = rows.some((r) => r.st === 'hold') ? 'hold' : ok === n ? 'pass' : 'wait';
-  return <details className="rd-gates rd-gates-mini">
-    <summary className="rd-gates-sum">
-      <span className="rd-gates-t">Syarat {NAME[it.strat]}</span>
-      <span className="rd-gates-dots" aria-hidden="true">
-        {rows.map((r) => <i key={r.k} className={r.st} />)}
-      </span>
-      <span className={`rd-gates-n ${tone}`}>{ok}/{n}{tone === 'hold' ? <span className="sr-only">, ada yang menahan entry</span> : null}</span>
-      <svg className="rd-gates-chv" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4.5 6.2 8 9.8l3.5-3.6" /></svg>
-    </summary>
-    <div className="rd-gates-body">
-      <span className={`rd-gates-bar ${tone}`} aria-hidden="true"><i style={{ transform: `scaleX(${ok / n})` }} /></span>
-      <ul className="rd-gates-list">{rows.map((c) => <GateRow key={c.k} c={c} />)}</ul>
-    </div>
-  </details>;
 }
 
 /** Live BTC regime rows inside Info radar: the same icons and rows as the coin checklist */
@@ -273,7 +279,7 @@ export default function Radar({ tz }: { tz: string }) {
         })}
       </div>}
     {/* the sheet lives outside the card (portal): a chart inside the card switched the card's :has() styles on and off -> a laggy flash on close */}
-    {open && live ? createPortal(<Sheet title={`${coin(open.sym)} · ${NAME[open.strat]} ${open.side === 'BUY' ? 'Buy' : 'Sell'}`} onClose={() => setOpen(null)}><div className="dt-sheet"><div className="stack" style={{ gap: 10 }}><CoinChecklist it={live} v={v} /><RadarChart it={open} tz={tz} /></div></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
+    {open && live ? createPortal(<Sheet title={`${coin(open.sym)} · ${NAME[open.strat]} ${open.side === 'BUY' ? 'Buy' : 'Sell'}`} onClose={() => setOpen(null)}><div className="dt-sheet"><RadarChart it={open} live={live} view={v} tz={tz} /></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
     {guideOpen ? createPortal(<Sheet title="Info radar" onClose={() => setGuideOpen(false)}><div className="dt-sheet"><div className="stack rd-guide">{v ? <RadarStatus v={v} checkedAt={checkedAt} /> : null}<RadarGuide /></div></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
   </section>;
 }
