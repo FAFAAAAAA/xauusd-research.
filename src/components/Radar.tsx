@@ -142,12 +142,12 @@ function Gates({ it }: { it: Item }) {
   </div>;
 }
 
-/** live status at the top of Info radar: the same BTC filters as the strip on the card */
+/** live status at the top of Info radar: live BTC regime filters */
 function RadarStatus({ v, checkedAt }: { v: RadarView; checkedAt?: string }) {
   return <section className="si-card rd-live" aria-label="Status live">
     <div className="rd-live-head"><h3>Status live</h3><span>diperbarui tiap menit{checkedAt ? ` · radar ${checkedAt}` : ''}</span></div>
     <Regime v={v} />
-    <p className="rd-stat-note">Funding dicek per koin: ketuk koin di radar untuk melihatnya.</p>
+    <p className="rd-stat-note">Funding dicek per koin: ketuk koin di radar untuk melihat chart dan syaratnya.</p>
   </section>;
 }
 
@@ -177,9 +177,8 @@ export default function Radar({ tz }: { tz: string }) {
         </button>
       </span>
     </SecHead>
-    {v ? <Regime v={v} /> : null}
     {!v ? (err ? <Quiet icon="error" title="Radar gagal dimuat" /> : <div style={{ padding: 12 }}><Spinner /></div>)
-      : !items.length ? (v.building && !v.builtAt ? <div style={{ padding: 12 }}><Spinner /></div> : <Quiet title="Belum ada koin dekat sinyal" sub="P12S dan SQZ-A dicek tiap H1 tutup." />)
+      : !items.length ? (v.building && !v.builtAt ? <div style={{ padding: 12 }}><Spinner /></div> : <Quiet title="Belum ada koin dekat sinyal" />)
       : <div className="hcards">
         {[...items].sort((a, b) => radarGauge(b).fill - radarGauge(a).fill || (a.dist ?? 9) - (b.dist ?? 9) || (a.at ?? 0) - (b.at ?? 0)).map((it) => {
           const held = it.held ?? (it.fundOk === false ? 'Ditahan: funding belum sesuai' : undefined);
@@ -191,7 +190,7 @@ export default function Radar({ tz }: { tz: string }) {
                   <strong className="hc-name">{coin(it.sym)}</strong>
                   {held ? <i className="rd-held-dot" role="img" aria-label={held} title={held} /> : null}
                 </span>
-                <span className="op-strat">{NAME[it.strat]}{it.fundOk === false ? ' · ditahan funding' : ''}</span>
+                <span className="op-strat">{NAME[it.strat]}</span>
               </span>
               <span className="op-pnl"><Gauge it={it} /></span>
             </button>
@@ -199,7 +198,7 @@ export default function Radar({ tz }: { tz: string }) {
         })}
       </div>}
     {/* the sheet lives outside the card (portal): a chart inside the card switched the card's :has() styles on and off -> a laggy flash on close */}
-    {open ? createPortal(<Sheet title={`${coin(open.sym)} · ${NAME[open.strat]} ${open.side === 'BUY' ? 'Buy' : 'Sell'}`} onClose={() => setOpen(null)}><div className="dt-sheet"><div className="stack" style={{ gap: 12 }}><Gates it={open} /><RadarChart it={open} tz={tz} /></div></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
+    {open ? createPortal(<Sheet title={`${coin(open.sym)} · ${NAME[open.strat]} ${open.side === 'BUY' ? 'Buy' : 'Sell'}`} onClose={() => setOpen(null)}><div className="dt-sheet"><div className="stack" style={{ gap: 12 }}><RadarChart it={open} tz={tz} /><Gates it={open} /></div></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
     {guideOpen ? createPortal(<Sheet title="Info radar" onClose={() => setGuideOpen(false)}><div className="dt-sheet"><div className="stack rd-guide">{v ? <RadarStatus v={v} checkedAt={checkedAt} /> : null}<RadarGuide /></div></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
   </section>;
 }
