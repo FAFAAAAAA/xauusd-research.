@@ -102,13 +102,6 @@ const fund = (x: number | null | undefined) => (x == null ? '–' : `${sgn(x * 1
 /** taker-buy share: a fraction from the server; a value above 1 is already a percent */
 const share = (x: number) => (x > 1 ? x / 100 : x);
 const atrs = (d: number) => `${d.toFixed(2).replace('.', ',')} ATR`;
-/** price by magnitude (as ea-service): >= 100 two decimals, >= 1 four, below 1 five significant digits; Indonesian separators */
-const fp = (x: number) => {
-  const a = Math.abs(x);
-  return a >= 100 ? x.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-    : a >= 1 ? x.toLocaleString('id-ID', { minimumFractionDigits: 4, maximumFractionDigits: 4 })
-    : x.toLocaleString('id-ID', { minimumSignificantDigits: 5, maximumSignificantDigits: 5 });
-};
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 
 /* one status vocabulary for the coin sheet and Info radar:
@@ -192,22 +185,6 @@ function CoinChecklist({ it, v }: { it: Item; v: RadarView | null }) {
   </details>;
 }
 
-/** level · SL · TP under the chart: three tabular columns split by hairlines; % from the level (the bot's planned entry) */
-function CoinLevels({ it }: { it: Item }) {
-  const ref = it.trigger, d = it.dist;
-  const pct = (x: number) => `${sgn(((x - ref) / ref) * 100, 1)}%`;
-  const risk = Math.abs(ref - it.sl), rr = risk > 0 ? Math.abs(it.tp - ref) / risk : null;
-  const rrs = rr == null ? '' : ` · 1:${Number.isInteger(Math.round(rr * 10) / 10) ? Math.round(rr) : rr.toFixed(1).replace('.', ',')}`;
-  const cols = [
-    { k: it.strat === 'xs' ? 'Level jebol' : it.strat === 'xb' ? 'High 24 jam' : 'Level', v: fp(ref), sub: d == null ? '–' : d <= 0 ? 'tembus' : atrs(d), tone: d != null && d <= 0 ? 'up' : '' },
-    { k: 'Stop Loss', v: fp(it.sl), sub: pct(it.sl), tone: 'down' },
-    { k: 'Take Profit', v: fp(it.tp), sub: `${pct(it.tp)}${rrs}`, tone: 'up' },
-  ];
-  return <dl className="rd-lv">
-    {cols.map((c) => <div key={c.k}><dt>{c.k}</dt><dd><strong>{c.v}</strong><small className={c.tone}>{c.sub}</small></dd></div>)}
-  </dl>;
-}
-
 /** Live BTC regime rows inside Info radar: the same icons and rows as the coin checklist */
 function RegimeList({ v }: { v: RadarView }) {
   const r24 = v.btcDrop, r4 = v.btcRet4 ?? v.confirm?.btcRet4 ?? null, cf = v.confirm, top = cf?.top ?? null;
@@ -278,7 +255,7 @@ export default function Radar({ tz }: { tz: string }) {
         })}
       </div>}
     {/* the sheet lives outside the card (portal): a chart inside the card switched the card's :has() styles on and off -> a laggy flash on close */}
-    {open && live ? createPortal(<Sheet title={`${coin(open.sym)} · ${NAME[open.strat]} ${open.side === 'BUY' ? 'Buy' : 'Sell'}`} onClose={() => setOpen(null)}><div className="dt-sheet"><div className="stack" style={{ gap: 10 }}><div className="rd-top-info"><CoinLevels it={live} /><CoinChecklist it={live} v={v} /></div><RadarChart it={open} tz={tz} /></div></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
+    {open && live ? createPortal(<Sheet title={`${coin(open.sym)} · ${NAME[open.strat]} ${open.side === 'BUY' ? 'Buy' : 'Sell'}`} onClose={() => setOpen(null)}><div className="dt-sheet"><div className="stack" style={{ gap: 10 }}><CoinChecklist it={live} v={v} /><RadarChart it={open} tz={tz} /></div></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
     {guideOpen ? createPortal(<Sheet title="Info radar" onClose={() => setGuideOpen(false)}><div className="dt-sheet"><div className="stack rd-guide">{v ? <RadarStatus v={v} checkedAt={checkedAt} /> : null}<RadarGuide /></div></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
   </section>;
 }
