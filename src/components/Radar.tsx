@@ -102,52 +102,62 @@ const fund = (x: number | null | undefined) => (x == null ? '–' : `${sgn(x * 1
 /** taker-buy share: a fraction from the server; a value above 1 is already a percent */
 const share = (x: number) => (x > 1 ? x / 100 : x);
 
-/** the three BTC regime filters, live. Amber only when the filter holds a strategy now. */
-function Regime({ v }: { v: RadarView }) {
+/** Live BTC regime rows inside Info radar (clean hairline list, no card-in-card boxes). */
+function RegimeList({ v }: { v: RadarView }) {
   const r24 = v.btcDrop, r4 = v.btcRet4 ?? v.confirm?.btcRet4 ?? null, cf = v.confirm, top = cf?.top ?? null;
   if (r24 == null && r4 == null && top == null) return null;
-  const cells: Array<{ k: string; val: string; st: string; hold: boolean }> = [
-    { k: 'BTC 24 jam', val: ret(r24), hold: r24 != null && r24 < -0.03, st: r24 == null ? 'belum ada data' : r24 < -0.03 ? 'P12S ditahan' : 'P12S boleh' },
-    { k: 'BTC 4 jam', val: ret(r4), hold: r4 != null && r4 <= 0, st: r4 == null ? 'belum ada data' : r4 <= 0 ? 'SQZ-A ditahan' : 'SQZ-A boleh' },
-    { k: 'L/S top trader', val: top == null ? '–' : dec(top), hold: !!cf?.on && top != null && top < 1.15,
-      st: !cf?.on ? 'saklar mati' : top == null ? 'belum ada data' : top < 1.15 ? 'P12S ditahan' : 'P12S boleh' },
+  const rows: Array<{ k: string; val: string; st: string; hold: boolean }> = [
+    { k: 'BTC 24 jam', val: ret(r24), hold: r24 != null && r24 < -0.03, st: r24 == null ? '–' : r24 < -0.03 ? 'P12S ditahan' : '≥ −3%' },
+    { k: 'BTC 4 jam', val: ret(r4), hold: r4 != null && r4 <= 0, st: r4 == null ? '–' : r4 <= 0 ? 'SQZ-A ditahan' : '> 0%' },
+    { k: 'Top trader L/S', val: top == null ? '–' : dec(top), hold: !!cf?.on && top != null && top < 1.15,
+      st: !cf?.on ? 'mati' : top == null ? '–' : top < 1.15 ? 'P12S ditahan' : '≥ 1,15' },
   ];
-  return <ul className="rd-reg" aria-label="Filter BTC saat ini">
-    {cells.map((c) => <li key={c.k} className={c.hold ? 'held' : ''}><small>{c.k}</small><b>{c.val}</b><i>{c.st}</i></li>)}
+  return <ul className="rd-kv" aria-label="Filter BTC saat ini">
+    {rows.map((r) => (
+      <li key={r.k} className={r.hold ? 'held' : ''}>
+        <span className="rd-kv-k">{r.k}</span>
+        <span className="rd-kv-v"><strong>{r.val}</strong><small>{r.st}</small></span>
+      </li>
+    ))}
   </ul>;
 }
 
-/** the gates of one coin: dual funding (both strategies), and for SQZ-A the volume surge and aggressive buyers of the last closed H1 */
-function Gates({ it }: { it: Item }) {
+/** Compact hairline metrics below the coin chart: pure numbers + subtle pass/hold indicator, zero boilerplate. */
+function CoinMetrics({ it }: { it: Item }) {
   const sell = it.strat === 'xs', buy = it.strat === 'xb';
   if (!sell && !buy) return null;
-  const g = radarGauge(it), need = sell ? '≥ 0' : '≤ 0';
   const fOk = (x: number | null | undefined) => (x == null ? null : sell ? x >= 0 : x <= 0);
-  const noData = it.fundSet == null || it.fundCur == null;
-  const tag = it.fundOk === false ? (noData ? 'Data funding belum terbaca' : 'Ditahan funding') : it.fundOk ? 'Funding lolos' : null;
-  const fRow = (k: string, x: number | null | undefined) => {
-    const ok = fOk(x);
-    return <li key={k}><span className="k">{k}</span><span className={`rd-stat-st${ok === false ? ' hold' : ''}`}>{ok == null ? 'belum terbaca' : ok ? 'lolos' : 'ditahan'}</span><strong>{fund(x)}<span className="mute"> / perlu {need}</span></strong></li>;
-  };
   const tb = it.tbr1 == null ? null : share(it.tbr1);
-  return <div className="rd-stat-block">
-    <div className="rd-stat-head"><strong>{sell ? 'Syarat SELL' : 'Syarat BUY'}</strong>{tag ? <span className={`rd-stat-tag${it.fundOk === false ? ' hold' : ''}`}>{tag}</span> : null}</div>
-    <p className="rd-stat-note">{it.held ?? g.label}</p>
-    <ul className="rd-stat-list cf">
-      {fRow('Funding terakhir (sudah dibayar)', it.fundSet)}
-      {fRow('Funding berjalan (perkiraan)', it.fundCur)}
-      {buy && it.vs1 != null ? <li><span className="k">Volume H1 terakhir vs rata-rata 7 hari</span><span className="rd-stat-st">{it.vs1 >= 1.5 ? 'cukup' : 'kurang'}</span><strong>{it.vs1.toFixed(1).replace('.', ',')}×<span className="mute"> / perlu ≥ 1,5×</span></strong></li> : null}
-      {buy && tb != null ? <li><span className="k">Pembeli agresif H1 terakhir</span><span className="rd-stat-st">{tb >= 0.53 ? 'cukup' : 'kurang'}</span><strong>{Math.round(tb * 100)}%<span className="mute"> / perlu ≥ 53%</span></strong></li> : null}
-    </ul>
-  </div>;
+  const items: Array<{ k: string; val: string; ok: boolean | null }> = [
+    { k: 'Funding lalu', val: fund(it.fundSet), ok: fOk(it.fundSet) },
+    { k: 'Funding kini', val: fund(it.fundCur), ok: fOk(it.fundCur) },
+  ];
+  if (buy) {
+    items.push(
+      { k: 'Vol H1', val: it.vs1 == null ? '–' : `${it.vs1.toFixed(1).replace('.', ',')}×`, ok: it.vs1 == null ? null : it.vs1 >= 1.5 },
+      { k: 'Taker Buy', val: tb == null ? '–' : `${Math.round(tb * 100)}%`, ok: tb == null ? null : tb >= 0.53 },
+    );
+  }
+  return (
+    <div className="rd-metrics" aria-label="Metrik orderflow">
+      <div className={`rd-mgrid ${buy ? 'four' : 'two'}`}>
+        {items.map((m) => (
+          <div key={m.k} className={`rd-mcell${m.ok === false ? ' held' : m.ok === true ? ' ok' : ''}`}>
+            <span>{m.k}</span>
+            <strong>{m.val}</strong>
+          </div>
+        ))}
+      </div>
+      {it.held ? <p className="rd-mhold">{it.held}</p> : null}
+    </div>
+  );
 }
 
-/** live status at the top of Info radar: live BTC regime filters */
+/** live status at the top of Info radar */
 function RadarStatus({ v, checkedAt }: { v: RadarView; checkedAt?: string }) {
   return <section className="si-card rd-live" aria-label="Status live">
-    <div className="rd-live-head"><h3>Status live</h3><span>diperbarui tiap menit{checkedAt ? ` · radar ${checkedAt}` : ''}</span></div>
-    <Regime v={v} />
-    <p className="rd-stat-note">Funding dicek per koin: ketuk koin di radar untuk melihat chart dan syaratnya.</p>
+    <div className="rd-live-head"><h3>Status live</h3><span>{checkedAt ? `radar ${checkedAt}` : 'tiap menit'}</span></div>
+    <RegimeList v={v} />
   </section>;
 }
 
@@ -178,7 +188,7 @@ export default function Radar({ tz }: { tz: string }) {
       </span>
     </SecHead>
     {!v ? (err ? <Quiet icon="error" title="Radar gagal dimuat" /> : <div style={{ padding: 12 }}><Spinner /></div>)
-      : !items.length ? (v.building && !v.builtAt ? <div style={{ padding: 12 }}><Spinner /></div> : <Quiet title="Belum ada koin dekat sinyal" />)
+      : !items.length ? (v.building && !v.builtAt ? <div style={{ padding: 12 }}><Spinner /></div> : null)
       : <div className="hcards">
         {[...items].sort((a, b) => radarGauge(b).fill - radarGauge(a).fill || (a.dist ?? 9) - (b.dist ?? 9) || (a.at ?? 0) - (b.at ?? 0)).map((it) => {
           const held = it.held ?? (it.fundOk === false ? 'Ditahan: funding belum sesuai' : undefined);
@@ -198,7 +208,7 @@ export default function Radar({ tz }: { tz: string }) {
         })}
       </div>}
     {/* the sheet lives outside the card (portal): a chart inside the card switched the card's :has() styles on and off -> a laggy flash on close */}
-    {open ? createPortal(<Sheet title={`${coin(open.sym)} · ${NAME[open.strat]} ${open.side === 'BUY' ? 'Buy' : 'Sell'}`} onClose={() => setOpen(null)}><div className="dt-sheet"><div className="stack" style={{ gap: 12 }}><RadarChart it={open} tz={tz} /><Gates it={open} /></div></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
+    {open ? createPortal(<Sheet title={`${coin(open.sym)} · ${NAME[open.strat]} ${open.side === 'BUY' ? 'Buy' : 'Sell'}`} onClose={() => setOpen(null)}><div className="dt-sheet"><div className="stack" style={{ gap: 14 }}><RadarChart it={open} tz={tz} /><CoinMetrics it={open} /></div></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
     {guideOpen ? createPortal(<Sheet title="Info radar" onClose={() => setGuideOpen(false)}><div className="dt-sheet"><div className="stack rd-guide">{v ? <RadarStatus v={v} checkedAt={checkedAt} /> : null}<RadarGuide /></div></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
   </section>;
 }
