@@ -9,7 +9,7 @@ import type { ChartBox } from './ChartBoxes';
 import { type RadarItemView, type RadarView } from './radarStore';
 import { useRadarItems } from './radarLive';
 import { radarGauge } from '@/lib/core/radar-gauge';
-import { useLiveKline } from './liveTicks';
+import { useLiveCoinFlow, useLiveKline } from './liveTicks';
 import RadarGuide from './RadarGuide';
 
 const CandleChart = dynamic(() => import('./CandleChart'), { ssr: false });
@@ -212,8 +212,26 @@ export default function Radar({ tz }: { tz: string }) {
   const { view: v, err, items } = useRadarItems();
   const [open, setOpen] = useState<Item | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
-  // the chart keeps the item it opened with (new levels each tick would redraw it); the numbers below it follow the live list
-  const live = open ? items.find((x) => x.strat === open.strat && x.sym === open.sym) ?? open : null;
+  // the chart keeps the item it opened with (new levels each tick would redraw it); the checklist follows live WebSocket ticks every second
+  const liveFlow = useLiveCoinFlow(open?.sym ?? null);
+  const live = useMemo<Item | null>(() => {
+    if (!open) return null;
+    const base = items.find((x) => x.strat === open.strat && x.sym === open.sym) ?? open;
+    const fundCur = liveFlow.fundCur ?? base.fundCur ?? null;
+    const fundSet = base.fundSet ?? null;
+    const fundOk = base.strat === 'xs'
+      ? (fundSet != null && fundCur != null ? fundSet >= 0 && fundCur >= 0 : base.fundOk)
+      : base.strat === 'xb'
+        ? (fundSet != null && fundCur != null ? fundSet <= 0 && fundCur <= 0 : base.fundOk)
+        : base.fundOk;
+    const vs1 = base.strat === 'xb' && liveFlow.qv1 != null && base.avgQv168 && base.avgQv168 > 0
+      ? liveFlow.qv1 / base.avgQv168
+      : base.vs1;
+    const tbr1 = base.strat === 'xb' && liveFlow.qv1 != null && liveFlow.qv1 > 0 && liveFlow.tbq1 != null
+      ? liveFlow.tbq1 / liveFlow.qv1
+      : base.tbr1;
+    return { ...base, fundCur, fundOk, vs1, tbr1 };
+  }, [open, items, liveFlow]);
   const checkedAt = v?.builtAt ? new Date(v.builtAt).toLocaleTimeString('id-ID', { timeZone: tz, hour: '2-digit', minute: '2-digit' }) : undefined;
   return <section className="group">
     <SecHead title={<span className="rd-eye" role="img" aria-label="Radar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3.2" /><circle cx="13.2" cy="10.8" r="0.9" fill="currentColor" stroke="none" /></svg></span>}>

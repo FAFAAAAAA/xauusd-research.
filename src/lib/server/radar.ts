@@ -54,6 +54,7 @@ export interface RadarBase {
   fundOk?: boolean;
   vs1?: number | null;
   tbr1?: number | null;
+  avgQv168?: number | null;
 }
 
 export interface RadarItem extends RadarBase {
@@ -203,7 +204,7 @@ export function xsCandidate(h4: K[]): { stage: RadarStage; level: number; trigge
 }
 
 /** SQZ-A Direct BUY candidate (bot 2026.12.14.2): approaching the prior 24h H1 high (SL = 2.0 ATR H1, 0.4%..12%, Pure 1:2). */
-export function sqzCandidate(h1: K7[]): { stage: RadarStage; level: number; trigger: number; sl: number; tp: number; atr: number; vs1: number | null; tbr1: number | null } | null {
+export function sqzCandidate(h1: K7[]): { stage: RadarStage; level: number; trigger: number; sl: number; tp: number; atr: number; vs1: number | null; tbr1: number | null; avgQv168: number | null } | null {
   const n = h1.length;
   if (n < 168) return null;
   const atr = wilderSeries(h1, 14)[n - 1], last = h1[n - 1], close = last[4];
@@ -219,7 +220,7 @@ export function sqzCandidate(h1: K7[]): { stage: RadarStage; level: number; trig
   const avgQv = sumQv / 168;
   const vs1 = avgQv > 0 ? last[5] / avgQv : null;
   const tbr1 = last[5] > 0 ? last[6] / last[5] : null;
-  return { stage: 'sqz', level: hi24, trigger: hi24, sl: hi24 - sd, tp: hi24 + 2 * sd, atr, vs1, tbr1 };
+  return { stage: 'sqz', level: hi24, trigger: hi24, sl: hi24 - sd, tp: hi24 + 2 * sd, atr, vs1, tbr1, avgQv168: avgQv > 0 ? avgQv : null };
 }
 
 /** Latest settled funding rate for one symbol (fail-closed: null if unavailable or older than 12h). */
@@ -313,7 +314,7 @@ export async function buildRadar(now: number, enabled: { xs: boolean; xb: boolea
       items.push({
         sym, strat: 'xb', side: 'BUY', level: c.level, trigger: c.trigger, sl: c.sl, tp: c.tp, atr: c.atr,
         note: 'Direct BUY break high 24 jam · vol ≥ 1,5× · TBR ≥ 53% · funding ≤ 0 · SL 2,0 ATR · Pure 1:2',
-        stage: 'sqz', fundSet, fundCur, fundOk, vs1: c.vs1, tbr1: c.tbr1,
+        stage: 'sqz', fundSet, fundCur, fundOk, vs1: c.vs1, tbr1: c.tbr1, avgQv168: c.avgQv168,
       });
     });
   }
@@ -345,10 +346,10 @@ export function supertrendPlus(k: K[], per = 120, mult = 3, need = 2): number {
   return trend;
 }
 
-/** BTC top-trader position L/S (kept 60 s) */
+/** BTC top-trader position L/S (kept 30 s) */
 let CF: { at: number; top: number | null } = { at: 0, top: null };
 async function confirmLive(now: number): Promise<{ top: number | null }> {
-  if (CF.at && now - CF.at < 60_000) return { top: CF.top };
+  if (CF.at && now - CF.at < 30_000) return { top: CF.top };
   let top = CF.top;
   try {
     const rows: any[] = await get(`${FD}/topLongShortPositionRatio?symbol=BTCUSDT&period=5m&limit=2`);
@@ -368,7 +369,7 @@ export async function radarView(data: RadarData, now: number, ob?: ObRadar | nul
   let px: Record<string, number> = PX.px;
   let prem: Record<string, number> = PREM.map;
   const needPx = !PX.at || now - PX.at >= 15_000;
-  const needPrem = !PREM.at || now - PREM.at >= 30_000;
+  const needPrem = !PREM.at || now - PREM.at >= 15_000;
 
   const [pxRes, premRes, cf] = await Promise.all([
     needPx ? fetch(`${FAPI}/ticker/price`, { cache: 'no-store', signal: AbortSignal.timeout(4000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null) : Promise.resolve(null),
@@ -449,5 +450,5 @@ export async function radarView(data: RadarData, now: number, ob?: ObRadar | nul
 
   const confirm: RadarConfirm = { on: cfOn, top: cf.top, btcRet4 };
   const obInfo = ob ? { at: ob.at, n: ob.items.length, resting: ob.items.filter((s) => s.st === 'l').length, err: ob.err || undefined } : null;
-  return { bar: data.bar, builtAt: data.builtAt, items: out, btcUp, btcDrop, btcRet4, confirm, l8: null, obInfo, building: false };
+  return { bar: data.bar, builtAt: data.builtAt, items: out, btcUp, btcDrop, btcRet4, btcRef24: data.btcRef24 ?? null, btcRef4: data.btcRef4 ?? null, confirm, l8: null, obInfo, building: false };
 }

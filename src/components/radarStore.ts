@@ -31,6 +31,7 @@ export interface RadarItemView {
   /** SQZ-A, last closed H1: volume vs the 168 h average, and taker-buy share of the quote volume */
   vs1?: number | null;
   tbr1?: number | null;
+  avgQv168?: number | null;
 }
 /** live regime filters: BTC top-trader L/S (P12S, with confirm_live), BTC 4 h return (SQZ-A) */
 export interface RadarConfirmView {
@@ -48,6 +49,8 @@ export interface RadarView {
   btcUp: boolean;
   btcDrop: number | null;
   btcRet4?: number | null;
+  btcRef24?: number | null;
+  btcRef4?: number | null;
   confirm?: RadarConfirmView | null;
   l8?: RadarL8View | null;
   building?: boolean;
@@ -70,7 +73,7 @@ async function load() {
   if (document.visibilityState !== 'visible') return;           // the visibilitychange listener loads again on return
   if (busy) return;
   busy = true; asked = Date.now();
-  let next = 60_000;
+  let next = 30_000;
   try {
     const r = await fetch('/api/radar', { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
     const j = r.ok ? await r.json() : null;

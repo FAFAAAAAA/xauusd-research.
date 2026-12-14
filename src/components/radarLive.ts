@@ -27,7 +27,12 @@ async function fetchObCandle(x: RadarItemView): Promise<ObCandle | null> {
 
 export function useRadarItems(): { view: RadarView | null; err: boolean; items: RadarItemView[] } {
   const { view, err } = useRadar();
-  const live = useLivePrices(view?.items.map((x) => x.sym) ?? []);
+  const syms = useMemo(() => {
+    const list = (view?.items ?? []).map((x) => x.sym);
+    if (view && !list.includes('BTCUSDT')) list.push('BTCUSDT');
+    return list;
+  }, [view]);
+  const live = useLivePrices(syms);
   const [obTick, setObTick] = useState(0);
   useEffect(() => {
     const todo = (view?.items ?? []).filter((x) => x.strat === 'ob' && !obCache.has(obKey(x)));
@@ -37,11 +42,43 @@ export function useRadarItems(): { view: RadarView | null; err: boolean; items: 
     Promise.all(todo.map(async (x) => { obCache.set(obKey(x), await fetchObCandle(x)); })).then(() => { if (!off) setObTick((n) => n + 1); });
     return () => { off = true; };
   }, [view]);
-  const items = useMemo(() => (view?.items ?? []).map((x0) => {
-    const ob = x0.strat === 'ob' ? obCache.get(obKey(x0)) : null;
-    const x = ob ? { ...x0, zh: ob.hi, zl: ob.lo, zts: ob.t } : x0;
-    const p = live[x.sym];
-    return p == null ? (ob ? { ...x, dist: radarDist(x, x.price) } : x) : { ...x, price: p, dist: radarDist(x, p) };
-  }).filter(radarShow), [view, live, obTick]);   // eslint-disable-line react-hooks/exhaustive-deps
-  return { view, err, items };
+  // Recompute BTC 24h & 4h returns every second from the live BTCUSDT WebSocket ticker
+  const liveView = useMemo<RadarView | null>(() => {
+    if (!view) return null;
+    const bp = live['BTCUSDT'];
+    if (bp == null || !(bp > 0)) return view;
+    const btcDrop = view.btcRef24 && view.btcRef24 > 0 ? bp / view.btcRef24 - 1 : view.btcDrop;
+    const btcRet4 = view.btcRef4 && view.btcRef4 > 0 ? bp / view.btcRef4 - 1 : view.btcRet4;
+    const btcUp = btcRet4 != null ? btcRet4 > 0 : view.btcUp;
+    const confirm = view.confirm ? { ...view.confirm, btcRet4: btcRet4 ?? view.confirm.btcRet4 } : view.confirm;
+    return { ...view, btcDrop, btcRet4, btcUp, confirm };
+  }, [view, live]);
+  const items = useMemo(() => {
+    const btcDrop = liveView?.btcDrop ?? null;
+    const btcRet4 = liveView?.btcRet4 ?? null;
+    const cf = liveView?.confirm;
+    const cfOn = cf?.on !== false;
+    const topHeld = cfOn && cf?.top != null && cf.top < 1.15;
+    const topOk = !cfOn || (cf?.top != null && cf.top >= 1.15);
+    return (view?.items ?? []).map((x0) => {
+      const ob = x0.strat === 'ob' ? obCache.get(obKey(x0)) : null;
+      const x = ob ? { ...x0, zh: ob.hi, zl: ob.lo, zts: ob.t } : x0;
+      const p = live[x.sym];
+      const price = p ?? x.price;
+      const dist = p == null ? (ob ? radarDist(x, x.price) : x.dist) : radarDist(x, p);
+      if (x.strat === 'xs') {
+        const held = btcDrop != null && btcDrop < -0.03 ? 'Ditahan: BTC turun lebih dari 3% dalam 24 jam'
+          : topHeld ? `Ditahan: L/S top trader BTC ${(cf!.top as number).toFixed(2).replace('.', ',')} di bawah 1,15`
+          : x.fundOk === false ? 'Ditahan: funding negatif (P12S butuh settled & berjalan ≥ 0)' : undefined;
+        return { ...x, price, dist, held, conf: !held && x.fundOk === true && topOk };
+      }
+      if (x.strat === 'xb') {
+        const held = btcRet4 != null && btcRet4 <= 0 ? `Ditahan: BTC 4 jam ${(btcRet4 * 100).toFixed(2).replace('.', ',')}% (butuh > 0%)`
+          : x.fundOk === false ? 'Ditahan: funding positif (SQZ-A butuh settled & berjalan ≤ 0)' : undefined;
+        return { ...x, price, dist, held, conf: !held && x.fundOk === true && (btcRet4 != null && btcRet4 > 0) };
+      }
+      return { ...x, price, dist };
+    }).filter(radarShow);
+  }, [view, liveView, live, obTick]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return { view: liveView, err, items };
 }
