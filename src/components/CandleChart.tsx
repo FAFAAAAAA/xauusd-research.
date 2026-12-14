@@ -78,7 +78,7 @@ export default function CandleChart({ candles, zones = NO_ZONES, markers = NO_MA
       upColor: up, borderUpColor: up, wickUpColor: up,
       downColor: dn, borderDownColor: dn, wickDownColor: dn,
       priceFormat: { type: 'price', precision: 2, minMove: 0.01 },
-      priceLineVisible: !position, lastValueVisible: true, priceLineStyle: LineStyle.Solid,   // solid live-price line (owner, 12 Dec 2026)
+      priceLineVisible: !position || position.exit == null, lastValueVisible: true, priceLineStyle: LineStyle.Solid,   // solid live-price line on radar & open positions
     });
     chart.current = c;
     return () => { c.remove(); chart.current = null; series.current = null; lines.current = []; };
@@ -129,6 +129,11 @@ export default function CandleChart({ candles, zones = NO_ZONES, markers = NO_MA
       return { ...r, priceRange: { minValue: Math.min(r.priceRange.minValue, ...ps), maxValue: Math.max(r.priceRange.maxValue, ...ps) } };
     } : undefined });
   }, [levels]);
+
+  const showLiveLine = !position || position.exit == null;
+  useEffect(() => {
+    series.current?.applyOptions({ priceLineVisible: showLiveLine });
+  }, [showLiveLine]);
 
   useEffect(() => {
     const c = chart.current, s = series.current;

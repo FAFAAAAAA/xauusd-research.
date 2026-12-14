@@ -1,9 +1,11 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { Quiet, Seg, Spinner } from './Status';
 import type { Candle } from '@/lib/core/types';
+import type { ChartLevel } from './CandleChart';
 import type { JournalTrade } from '@/lib/core/journal';
+import { useLiveKline } from './liveTicks';
 
 const CandleChart = dynamic(() => import('./CandleChart'), { ssr: false });
 
@@ -54,9 +56,17 @@ export default function LiveTradeChart({ symbol, t, tz }: { symbol: string; t: J
     })();
     return () => { off = true; };
   }, [symbol, t.openedAt, t.closedAt, iv]);
-  // open trade: refresh the newest candles every 10 s while the page is visible (realtime price, boxes grow with it)
+  const isOpen = t.result === 'open' && !t.closedAt;
+  // open trade: real-time WebSocket candle updates (500 ms) identical to Radar, plus 30 s REST fallback
+  useLiveKline(symbol, iv, (c) => setData((cur) => {
+    if (!cur || cur.iv !== iv || !cur.candles.length) return cur;
+    const L = cur.candles, last = L[L.length - 1];
+    if (c.time === last.time) return { iv, candles: [...L.slice(0, -1), c] };
+    if (c.time > last.time) return { iv, candles: [...L, c] };
+    return cur;
+  }), isOpen);
   useEffect(() => {
-    if (t.closedAt) return;
+    if (!isOpen) return;
     const tick = async () => {
       if (document.visibilityState !== 'visible') return;
       const now = Date.now(), q = `symbol=${encodeURIComponent(symbol)}&interval=${iv}&startTime=${now - 3 * TF[iv]}&endTime=${now}&limit=3`;
@@ -73,14 +83,23 @@ export default function LiveTradeChart({ symbol, t, tz }: { symbol: string; t: J
         return { iv, candles: [...m.values()].sort((a, b) => a.time - b.time) };
       });
     };
-    const id = window.setInterval(tick, 10_000);
+    const id = window.setInterval(tick, 30_000);
     return () => window.clearInterval(id);
-  }, [symbol, iv, t.closedAt]);
+  }, [symbol, iv, isOpen]);
+  // open position: full-width Entry / SL / TP price lines with right-axis labels (same colour language as Radar)
+  const levels = useMemo<ChartLevel[] | undefined>(() => {
+    if (!isOpen) return undefined;
+    return [
+      { price: t.entry, title: '', color: '#5f6873', width: 1 },
+      { price: t.sl, title: '', color: '#cf6674', width: 1 },
+      { price: t.tp, title: '', color: '#389b78', width: 1 },
+    ];
+  }, [isOpen, t.entry, t.sl, t.tp]);
   return (
     <div className="stack" style={{ gap: 10 }}>
     <Seg scroll label="Timeframe" options={TFS} value={iv} onChange={(v) => setIv(v)} />
     <div className="chartbox trade-review-chart">
-      {candles && data ? <CandleChart candles={candles} timezone={tz} fitKey={`${t.id}-${data.iv}`} drawKey={symbol} tf={{ options: TFS, value: iv, onChange: setIv }} position={{ side: t.side === 'BUY' ? 'long' : 'short', entry: t.openedAt, exit: t.closedAt ?? null, entryPrice: t.entry, stopLoss: t.sl, takeProfit: t.tp, exitPrice: t.exit ?? null } as any} />
+      {candles && data ? <CandleChart candles={candles} timezone={tz} fitKey={`${t.id}-${data.iv}`} drawKey={symbol} levels={levels} tf={{ options: TFS, value: iv, onChange: setIv }} position={{ side: t.side === 'BUY' ? 'long' : 'short', entry: t.openedAt, exit: t.closedAt ?? null, entryPrice: t.entry, stopLoss: t.sl, takeProfit: t.tp, exitPrice: t.exit ?? null } as any} />
         : err ? <div className="empty"><Quiet center icon="error" title="Chart gagal dimuat" /></div> : <div className="empty"><Spinner /></div>}
       {data && data.iv !== iv && !err ? <div className="cv-loading" aria-live="polite"><Spinner /></div> : null}
     </div>

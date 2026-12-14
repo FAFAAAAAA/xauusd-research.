@@ -3,7 +3,7 @@
  * component. The radar list and the coin chart move each second instead of waiting for the 1-minute /api/radar poll.
  * The streams are public market data, so no key and no server hop. If the socket drops it reconnects; the REST polls
  * stay running as a fallback. */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Candle } from '@/lib/core/types';
 
 // market streams moved to /market/ (the old /stream path still connects but sends nothing)
@@ -51,15 +51,17 @@ export function useLivePrices(syms: string[]): Record<string, number> {
 }
 
 /** the forming candle of one symbol and interval, live; onBar gets each update (at most every 500 ms) */
-export function useLiveKline(sym: string, iv: string, onBar: (c: Candle) => void) {
+export function useLiveKline(sym: string, iv: string, onBar: (c: Candle) => void, enabled = true) {
+  const cb = useRef(onBar);
+  cb.current = onBar;
   useEffect(() => {
+    if (!enabled || !sym) return;
     const pending = new Map<number, Candle>();   // keyed by open time, so a candle's final tick is not lost when the next one starts
     const stop = binanceStream([`${sym.toLowerCase()}@kline_${iv}`], (_s, d) => {
       const k = d?.k; if (!k) return;
       pending.set(Number(k.t), { time: Number(k.t), open: Number(k.o), high: Number(k.h), low: Number(k.l), close: Number(k.c), volume: Number(k.v) });
     });
-    const id = window.setInterval(() => { for (const c of pending.values()) onBar(c); pending.clear(); }, 500);
+    const id = window.setInterval(() => { for (const c of pending.values()) cb.current(c); pending.clear(); }, 500);
     return () => { stop(); window.clearInterval(id); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sym, iv]);
+  }, [sym, iv, enabled]);
 }
