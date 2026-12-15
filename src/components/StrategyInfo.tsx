@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Seg } from './Status';
 
 /* Modern visual strategy dossier (opened when tapping any strategy card on the Trade page).
- * Active crypto pair (bot 2026.12.14.2): P12S Direct SELL (xs) + SQZ-A BUY (xb), 2-Lab audit 14 Dec 2026, 154 coins 2023 to Nov 2026,
+ * Active crypto pair (bot 2026.12.15.1): P12S Direct SELL (xs, shape-cooldown) + SQZ-A BUY (xb), 2-Lab forensic audit 15 Dec 2026, 154 coins 2023 to Nov 2026,
  * M30 + VIP0 fees + real funding + settlement-hour live proxy, Pure 1:2. Older crypto dossiers keep the numbers of their own tests:
  * 155 Binance coins Jan 2021 – Oct 2026, fee + slippage + real funding, 4-strategy portfolio (max 3/strat, cap 10, equal risk 1R).
  * Forex numbers: Exness Raw Spread + swap (2004–2026 gold, 2018–2026 Nasdaq). Backtest results are not a promise. */
@@ -64,15 +64,15 @@ export const STRATEGY_INFO: Record<string, StrategyDossier> = {
       { title: 'Koin likuid & tren turun', desc: 'Volume 30 hari ≥ $50 juta/hari dan candle D1 tutup di bawah EMA50 D1. BTC 24 jam tidak turun lebih dari 3%.' },
       { title: 'Jebol low 10 candle H4', desc: 'Candle H4 berjalan (4 jam terakhir) merah kuat: body ≥ 1,2 × ATR14 H4 dan ≥ 45% panjang candle, tutup di bawah low 10 candle H4 sebelumnya.' },
       { title: 'Orderflow searah', desc: 'L/S posisi top trader BTC ≥ 1,15 (saklar Konfirmasi), dan funding ganda ≥ 0: funding terakhir yang sudah dibayar dan perkiraan funding berjalan. Data tidak terbaca berarti dilewati.' },
-      { title: 'Market SELL langsung', desc: 'Masuk saat H1 tutup, tanpa menunggu pantulan. Jeda 4 jam sebelum koin yang sama boleh masuk lagi.' },
+      { title: 'Market SELL langsung', desc: 'Masuk saat H1 tutup, tanpa menunggu pantulan. Jeda 4 jam per koin dimulai sejak sinyal bentuk H4 valid (termasuk saat ditahan funding) agar tidak telat kejar harga.' },
     ],
-    facts: [['Win Rate', '46,7%'], ['Trade / bln', '17,5'], ['Profit Factor', '1,64'], ['Total', '+280,1R'], ['Max DD', '24,5R'], ['SL beruntun maks', '17']],
-    extra: [['Jumlah trade', '783'], ['Median SL', '3,60%'], ['Median tahan', '22,5 jam'], ['Tahun hijau', '4/4']],
-    years: [['2023', 63], ['2024', 104], ['2025', 95], ['2026', 19]],
-    period: '2023 sampai Nov 2026 · 154 koin · M30 · biaya VIP0 + funding nyata · audit 2 lab',
-    strengths: 'Hijau di keempat tahun uji (PF 1,64 dari 783 trade). Entry langsung saat H1 tutup, jadi sinyal tidak hilang karena menunggu pantulan.',
-    risks: 'Deret SL terpanjang di backtest 17 kali, turun maks 24,5R. Short squeeze tajam bisa memicu beberapa SL berurutan.',
-    note: 'Kaki SELL bot 2026.12.14.2 (Pure 1:2, 100% Market, tanpa tutup otomatis). Hasil live biasanya di bawah backtest.',
+    facts: [['Win Rate', '46,5%'], ['Trade / bln', '17,2'], ['Profit Factor', '1,63'], ['Total', '+275R'], ['Max DD', '33,6R'], ['SL beruntun maks', '17']],
+    extra: [['Jumlah trade', '787'], ['Median SL', '3,60%'], ['Median tahan', '22,5 jam'], ['Tahun hijau', '4/4']],
+    years: [['2023', 61], ['2024', 98], ['2025', 94], ['2026', 23]],
+    period: '2023 sampai Nov 2026 · 154 koin · M30 · biaya VIP0 + funding nyata · audit forensik 2 lab',
+    strengths: 'Hijau di keempat tahun uji (PF 1,63, IS 1,64 / OOS 1,61). Entry langsung saat H1 tutup dan cooldown dari sinyal bentuk mencegah kejar harga susulan.',
+    risks: 'Deret SL terpanjang di backtest 17 kali, turun maks 33,6R. Risiko aman standalone ≤ 0,30% per trade.',
+    note: 'Kaki SELL bot 2026.12.15.1 (Pure 1:2, 100% Market, tanpa tutup otomatis). Hasil live biasanya di bawah backtest.',
   },
   xb: {
     name: 'SQZ-A',
@@ -106,8 +106,8 @@ export const STRATEGY_INFO: Record<string, StrategyDossier> = {
     years: [['2023', 45], ['2024', 28], ['2025', 27], ['2026', 24]],
     period: '2023 sampai Nov 2026 · 154 koin · M30 · biaya VIP0 + funding nyata · audit 2 lab',
     strengths: 'Hijau di keempat tahun uji, turun maks hanya 15,0R. Bergerak berlawanan dengan P12S: korelasi bulanan SELL dan BUY −0,08 sampai −0,17.',
-    risks: 'PF di luar sampel lebih rendah (1,33 vs 1,45). Breakout bisa gagal dan balik ke bawah level; deret SL terpanjang 10 kali.',
-    note: 'Kaki BUY bot 2026.12.14.2. Bersama P12S (6 SELL, 6 BUY, maks 10 bersamaan): 1.253 trade, 27,2/bulan, PF 1,57, +404,5R, turun maks 24,3R, Calmar 4,26.',
+    risks: 'PF di luar sampel lebih rendah (1,33 vs 1,45) dan sensitif di ambang pembeli agresif 53%. Risiko aman standalone ≤ 0,50%; deret SL terpanjang 10 kali.',
+    note: 'Kaki BUY bot 2026.12.15.1 (Pure 1:2, 100% Market, tanpa tutup otomatis). Korelasi negatif terhadap P12S membantu meredam DD gabungan.',
   },
   l8: {
     name: 'L8',

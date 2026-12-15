@@ -52,7 +52,8 @@ export default function LiveTradeChart({ symbol, t, tz }: { symbol: string; t: J
       const all: Candle[] = [];
       for (const rows of res) if (rows) for (const k of rows) all.push(toCandle(k));
       const seen = new Set<number>(), out = all.filter((c) => (seen.has(c.time) ? false : (seen.add(c.time), true))).sort((x, y) => x.time - y.time);
-      if (out.length) setData({ iv, candles: out }); else if (!data) setErr(true);
+      if (out.length) setData({ iv, candles: out });
+      else setData((cur) => { if (!cur) setErr(true); return cur; });
     })();
     return () => { off = true; };
   }, [symbol, t.openedAt, t.closedAt, iv]);
@@ -67,14 +68,15 @@ export default function LiveTradeChart({ symbol, t, tz }: { symbol: string; t: J
   }), isOpen);
   useEffect(() => {
     if (!isOpen) return;
+    let off = false;
     const tick = async () => {
-      if (document.visibilityState !== 'visible') return;
+      if (off || document.visibilityState !== 'visible') return;
       const now = Date.now(), q = `symbol=${encodeURIComponent(symbol)}&interval=${iv}&startTime=${now - 3 * TF[iv]}&endTime=${now}&limit=3`;
       const rows = await Promise.any([
         fetch(`https://fapi.binance.com/fapi/v1/klines?${q}`).then((r) => (r.ok ? r.json() : Promise.reject())),
         fetch(`/api/klines?${q}`).then((r) => (r.ok ? r.json() : Promise.reject())).then((j) => j?.candles ?? Promise.reject()),
       ]).catch(() => null);
-      if (!Array.isArray(rows) || !rows.length) return;
+      if (off || !Array.isArray(rows) || !rows.length) return;
       const fresh = rows.map((k: any[]) => ({ time: Number(k[0]), open: Number(k[1]), high: Number(k[2]), low: Number(k[3]), close: Number(k[4]), volume: k[5] != null ? Number(k[5]) : null } as Candle));
       setData((cur) => {
         if (!cur || cur.iv !== iv || !cur.candles.length) return cur;
@@ -84,7 +86,7 @@ export default function LiveTradeChart({ symbol, t, tz }: { symbol: string; t: J
       });
     };
     const id = window.setInterval(tick, 30_000);
-    return () => window.clearInterval(id);
+    return () => { off = true; window.clearInterval(id); };
   }, [symbol, iv, isOpen]);
   // open position: full-width Entry / SL / TP price lines with right-axis labels (same colour language as Radar)
   const levels = useMemo<ChartLevel[] | undefined>(() => {

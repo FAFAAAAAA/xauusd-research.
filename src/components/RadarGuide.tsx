@@ -1,14 +1,14 @@
 'use client';
 import type { RadarGaugeTone } from '@/lib/core/radar-gauge';
 
-/* Info radar (bot 2026.12.14.2): P12S Direct SELL + SQZ-A BUY, both Market at the H1 close, no retest, Pure 1:2.
+/* Info radar (bot 2026.12.15.1): P12S Direct SELL + SQZ-A BUY, both Market at the H1 close, no retest, Pure 1:2.
  * The gauge steps mirror radarGauge in src/lib/core/radar-gauge.ts (3 colours: red, yellow, green). Rules = 2-Lab audit, 14 Dec 2026. */
 interface Stage { fill: number; tone: RadarGaugeTone; title: string; desc: string }
 
 const P12S_RULES: Array<[string, string]> = [
   ['Koin', 'altcoin USDT perpetual (bukan BTC), volume 30 hari ≥ $50 juta/hari, candle D1 tutup di bawah EMA50.'],
   ['Jebol kuat', 'candle H4 berjalan (4 jam terakhir) merah kuat: body ≥ 1,2 × ATR14 H4 dan ≥ 45% panjang candle, tutup di bawah low 10 candle H4 sebelumnya.'],
-  ['SELL langsung', 'Market SELL saat H1 tutup, tanpa menunggu pantulan. Jeda 4 jam per koin.'],
+  ['SELL langsung', 'Market SELL saat H1 tutup, tanpa menunggu pantulan. Jeda 4 jam per koin dimulai sejak sinyal bentuk H4 valid (termasuk saat ditahan funding).'],
   ['Keluar', 'SL 1,4 × ATR14 H4 (0,4% sampai 5%), TP 2 × SL. Tanpa partial, BE, atau tutup otomatis.'],
 ];
 const P12S_STAGES: Stage[] = [

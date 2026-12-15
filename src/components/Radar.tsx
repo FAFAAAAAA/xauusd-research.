@@ -8,13 +8,13 @@ import type { ChartLevel } from './CandleChart';
 import type { ChartBox } from './ChartBoxes';
 import { type RadarItemView, type RadarView } from './radarStore';
 import { useRadarItems } from './radarLive';
-import { radarGauge } from '@/lib/core/radar-gauge';
+import { radarDist, radarGauge } from '@/lib/core/radar-gauge';
 import { useLiveCoinFlow, useLiveKline } from './liveTicks';
 import RadarGuide from './RadarGuide';
 
 const CandleChart = dynamic(() => import('./CandleChart'), { ssr: false });
 
-/* Radar (bot 2026.12.14.2): coins close to a P12S Direct SELL or SQZ-A BUY signal (bot rules on public Binance data, levels rebuilt
+/* Radar (bot 2026.12.15.1): coins close to a P12S Direct SELL or SQZ-A BUY signal (bot rules on public Binance data, levels rebuilt
  * every H1 close, live price each second). Both enter at Market on the H1 close, no retest. The BTC regime filters live in Info radar;
  * the coin sheet lists every entry gate of its strategy (funding, BTC, volume) with live numbers. 'l8' / 'ob' and the stages 'wait_green' / 'rtx' are retired and
  * only render if an old cached list still holds them. Read only. */
@@ -71,7 +71,10 @@ function RadarChart({ it, live, view, tz }: { it: Item; live: Item; view: RadarV
         L.push({ price: it.level, title: '', color: '#5f6873', width: 1 });
       }
     }
-    if (it.strat === 'xb') { L.push({ price: it.level, title: '', color: '#87909c', width: 1 }); L.push({ price: it.trigger, title: '', color: '#5f6873', width: 1 }); }
+    if (it.strat === 'xb') {
+      L.push({ price: it.level, title: '', color: '#5f6873', width: 1 });
+      if (it.trigger !== it.level) L.push({ price: it.trigger, title: '', color: '#87909c', width: 1 });
+    }
     if (it.strat === 'l8') L.push({ price: it.trigger, title: '', color: '#5f6873', width: 1 });
     if (it.strat === 'ob') L.push({ price: it.trigger, title: '', color: '#5f6873', width: 1 });   // the limit (zone middle); the zone is a box
 
@@ -169,7 +172,7 @@ function GateRow({ c }: { c: Check }) {
   </li>;
 }
 
-/** every real entry gate of the coin's strategy, with the live numbers from the radar (bot 2026.12.14.2) */
+/** every real entry gate of the coin's strategy, with the live numbers from the radar (bot 2026.12.15.1) */
 function coinChecks(it: Item, v: RadarView | null): Check[] | null {
   const d = it.dist;
   const brk = (k: string, sub: string): Check => ({ k, sub, val: d == null ? '–' : d <= 0 ? 'Tembus' : atrs(d), st: d == null ? 'unknown' : d <= 0 ? 'pass' : 'wait' });
@@ -232,6 +235,8 @@ export default function Radar({ tz }: { tz: string }) {
   const live = useMemo<Item | null>(() => {
     if (!open) return null;
     const base = items.find((x) => x.strat === open.strat && x.sym === open.sym) ?? open;
+    const price = liveFlow.price ?? base.price;
+    const dist = liveFlow.price != null ? radarDist(base, liveFlow.price) : base.dist;
     const fundCur = liveFlow.fundCur ?? base.fundCur ?? null;
     const fundSet = base.fundSet ?? null;
     const fundOk = base.strat === 'xs'
@@ -245,7 +250,7 @@ export default function Radar({ tz }: { tz: string }) {
     const tbr1 = base.strat === 'xb' && liveFlow.qv1 != null && liveFlow.qv1 > 0 && liveFlow.tbq1 != null
       ? liveFlow.tbq1 / liveFlow.qv1
       : base.tbr1;
-    return { ...base, fundCur, fundOk, vs1, tbr1 };
+    return { ...base, price, dist, fundCur, fundOk, vs1, tbr1 };
   }, [open, items, liveFlow]);
   const checkedAt = v?.builtAt ? new Date(v.builtAt).toLocaleTimeString('id-ID', { timeZone: tz, hour: '2-digit', minute: '2-digit' }) : undefined;
   return <section className="group">

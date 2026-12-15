@@ -66,23 +66,24 @@ export function useLiveKline(sym: string, iv: string, onBar: (c: Candle) => void
   }, [sym, iv, enabled]);
 }
 
-export interface LiveCoinFlow { fundCur: number | null; qv1: number | null; tbq1: number | null }
+export interface LiveCoinFlow { price: number | null; fundCur: number | null; qv1: number | null; tbq1: number | null }
 
-/** Real-time per-second orderflow for one coin sheet: markPrice@1s (live funding rate) + kline_1h (live quote volume & taker-buy quote volume). */
+/** Real-time per-second orderflow for one coin sheet: markPrice@1s (live funding rate) + kline_1h (live price, quote volume & taker-buy quote volume). */
 export function useLiveCoinFlow(sym: string | null): LiveCoinFlow {
-  const [flow, setFlow] = useState<LiveCoinFlow>({ fundCur: null, qv1: null, tbq1: null });
+  const [flow, setFlow] = useState<LiveCoinFlow>({ price: null, fundCur: null, qv1: null, tbq1: null });
   useEffect(() => {
-    setFlow({ fundCur: null, qv1: null, tbq1: null });
+    setFlow({ price: null, fundCur: null, qv1: null, tbq1: null });
     if (!sym) return;
     const s = sym.toLowerCase();
-    const buf: LiveCoinFlow = { fundCur: null, qv1: null, tbq1: null };
+    const buf: LiveCoinFlow = { price: null, fundCur: null, qv1: null, tbq1: null };
     let dirty = false;
     const stop = binanceStream([`${s}@markPrice@1s`, `${s}@kline_1h`], (stream, d) => {
       if (stream.includes('@markPrice')) {
         const r = Number(d?.r);
         if (Number.isFinite(r)) { buf.fundCur = r; dirty = true; }
       } else if (d?.k) {
-        const q = Number(d.k.q), Q = Number(d.k.Q);
+        const c = Number(d.k.c), q = Number(d.k.q), Q = Number(d.k.Q);
+        if (Number.isFinite(c) && c > 0) { buf.price = c; dirty = true; }
         if (Number.isFinite(q) && q >= 0) { buf.qv1 = q; dirty = true; }
         if (Number.isFinite(Q) && Q >= 0) { buf.tbq1 = Q; dirty = true; }
       }
