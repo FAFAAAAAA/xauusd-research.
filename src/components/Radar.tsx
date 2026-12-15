@@ -3,6 +3,9 @@ import { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { createPortal } from 'react-dom';
 import { Quiet, SecHead, Seg, Sheet, Spinner } from './Status';
+import { call, usePeek } from './client';
+import type { JournalTrade } from '@/lib/core/journal';
+import { coinOf } from './TradeMeta';
 import type { Candle } from '@/lib/core/types';
 import type { ChartLevel } from './CandleChart';
 import type { ChartBox } from './ChartBoxes';
@@ -29,13 +32,17 @@ const fetchK = (sym: string, iv: string, limit: number) => Promise.any([
 ]).then((rows) => (Array.isArray(rows) ? rows.map(toCandle) : null)).catch(() => null);
 
 const coin = (s: string) => s.replace(/USDT$/, '');
+const fmtCd = (ms: number) => {
+  const m = Math.max(1, Math.ceil(ms / 60_000));
+  return m >= 60 ? `${Math.floor(m / 60)}j ${m % 60}m` : `${m}m`;
+};
 /** a short line (owner's design): red = far or held by funding, yellow = close, full green = level broken, entry on the H1 close */
 function Gauge({ it }: { it: Item }) {
   const g = radarGauge(it);
   return <span className={`rd-line ${g.tone}`} role="img" aria-label={g.label} title={g.label}><i style={{ transform: `scaleX(${g.fill})` }} /></span>;
 }
 
-function RadarChart({ it, live, view, tz }: { it: Item; live: Item; view: RadarView | null; tz: string }) {
+function RadarChart({ it, live, view, tz, cdMs }: { it: Item; live: Item; view: RadarView | null; tz: string; cdMs?: number }) {
   const [iv, setIv] = useState<Iv>(it.strat === 'l8' ? '15m' : it.strat === 'xs' && it.stage !== 'rtx' ? '4h' : '1h');
   const [data, setData] = useState<{ iv: Iv; candles: Candle[] } | null>(null);
   const [err, setErr] = useState(false);
@@ -87,7 +94,7 @@ function RadarChart({ it, live, view, tz }: { it: Item; live: Item; view: RadarV
     const color = '#e0b400';   // yellow, no outline (owner, 12 Dec 2026)
     return [{ from: it.zts ?? (it.at ?? 0) - 36e5, hi: it.zh ?? it.zt, lo: it.zl ?? it.zb, color, label: `OB ${it.side}` }];
   }, [it]);
-  const rows = coinChecks(live, view);
+  const rows = coinChecks(live, view, cdMs);
   const ok = rows ? rows.filter((r) => r.st === 'pass').length : 0;
   const n = rows ? rows.length : 0;
   const tone: Gate = rows ? (rows.some((r) => r.st === 'hold') ? 'hold' : ok === n ? 'pass' : 'wait') : 'wait';
@@ -173,9 +180,10 @@ function GateRow({ c }: { c: Check }) {
 }
 
 /** every real entry gate of the coin's strategy, with the live numbers from the radar (bot 2026.12.15.1) */
-function coinChecks(it: Item, v: RadarView | null): Check[] | null {
+function coinChecks(it: Item, v: RadarView | null, cdMs?: number): Check[] | null {
   const d = it.dist;
   const brk = (k: string, sub: string): Check => ({ k, sub, val: d == null ? '–' : d <= 0 ? 'Tembus' : atrs(d), st: d == null ? 'unknown' : d <= 0 ? 'pass' : 'wait' });
+  const cdRow = cdMs && cdMs > 0 ? [{ k: 'Cooldown koin', sub: it.strat === 'xs' ? 'jeda 4 jam' : 'jeda 8 jam', val: `Sisa ${fmtCd(cdMs)}`, st: 'hold' as Gate }] : [];
   if (it.strat === 'xs') {
     const cf = v?.confirm ?? null, top = cf?.top ?? null, r24 = v?.btcDrop ?? null;
     return [
@@ -185,6 +193,7 @@ function coinChecks(it: Item, v: RadarView | null): Check[] | null {
       { k: 'BTC 24 jam', sub: 'perlu ≥ −3%', val: ret(r24), st: gate(r24, (x) => x >= -0.03) },
       { k: 'Top trader L/S', sub: cf && !cf.on ? 'saklar mati' : 'perlu ≥ 1,15', val: top == null ? '–' : dec(top),
         st: !cf ? 'unknown' : !cf.on ? 'pass' : gate(top, (x) => x >= 1.15) },
+      ...cdRow,
     ];
   }
   if (it.strat === 'xb') {
@@ -198,6 +207,7 @@ function coinChecks(it: Item, v: RadarView | null): Check[] | null {
       { k: 'Pembeli agresif', sub: 'perlu ≥ 53%', val: tb == null ? '–' : `${(tb * 100).toFixed(1).replace('.', ',')}%`,
         st: gate(tb, (x) => x >= 0.53, 'wait'), meter: tb == null ? undefined : (tb - 0.4) / 0.26 },
       { k: 'BTC 4 jam', sub: 'perlu > 0%', val: ret(r4), st: gate(r4, (x) => x > 0) },
+      ...cdRow,
     ];
   }
   return null;
@@ -228,6 +238,30 @@ export default function Radar({ tz }: { tz: string }) {
   useEffect(() => { import('./CandleChart').catch(() => undefined); }, []);   // chart code ready before the first tap
   // the same live list as the office board (radarLive): live prices each second + the display rules
   const { view: v, err, items } = useRadarItems();
+  const [j, setJ] = usePeek<{ trades?: JournalTrade[] }>('/api/journal');
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    let off = false;
+    const load = () => call<{ trades?: JournalTrade[] }>('/api/journal').then((d) => { if (!off) setJ(d); }).catch(() => {});
+    if (!j) load();
+    const id = window.setInterval(() => { setNowMs(Date.now()); if (document.visibilityState === 'visible') load(); }, 60_000);
+    return () => { off = true; window.clearInterval(id); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Active coin cooldown map from recent journal entries (4h for P12S 'xs', 8h for SQZ-A 'xb')
+  const cdMap = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const t of j?.trades ?? []) {
+      if (t.strategy !== 'xs' && t.strategy !== 'xb') continue;
+      const c = coinOf(t); if (!c || !t.openedAt) continue;
+      const cdDur = t.strategy === 'xs' ? 4 * 3_600_000 : 8 * 3_600_000;
+      const rem = t.openedAt + cdDur - nowMs;
+      if (rem > 0) {
+        const k = `${t.strategy}:${c}USDT`;
+        if (!out[k] || rem > out[k]) out[k] = rem;
+      }
+    }
+    return out;
+  }, [j, nowMs]);
   const [open, setOpen] = useState<Item | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
   // the chart keeps the item it opened with (new levels each tick would redraw it); the checklist follows live WebSocket ticks every second
@@ -276,9 +310,10 @@ export default function Radar({ tz }: { tz: string }) {
       : !items.length ? (v.building && !v.builtAt ? <div style={{ padding: 12 }}><Spinner /></div> : null)
       : <div className="hcards">
         {[...items].sort((a, b) => radarGauge(b).fill - radarGauge(a).fill || (a.dist ?? 9) - (b.dist ?? 9) || (a.at ?? 0) - (b.at ?? 0)).map((it) => {
-          const held = it.held ?? (it.fundOk === false ? 'Ditahan: funding belum sesuai' : undefined);
+          const cdMs = cdMap[`${it.strat}:${it.sym}`];
+          const held = it.held ?? (cdMs ? `Cooldown aktif (sisa ${fmtCd(cdMs)})` : it.fundOk === false ? 'Ditahan: funding belum sesuai' : undefined);
           return (
-            <button key={`${it.strat}-${it.sym}`} className={`hcard opencard${it.conf ? ' rd-ok' : ''}`} onClick={() => setOpen(it)} aria-label={`${coin(it.sym)} ${NAME[it.strat]}${it.conf ? ', konfirmasi lolos' : held ? `, ${held}` : ''}`}>
+            <button key={`${it.strat}-${it.sym}`} className={`hcard opencard${it.conf && !cdMs ? ' rd-ok' : ''}`} onClick={() => setOpen(it)} aria-label={`${coin(it.sym)} ${NAME[it.strat]}${it.conf && !cdMs ? ', konfirmasi lolos' : held ? `, ${held}` : ''}`}>
               <span className={`hc-side op-badge ${it.side === 'BUY' ? 'b' : 's'}`}>{it.side === 'BUY' ? 'B' : 'S'}</span>
               <span className="op-left">
                 <span className="rd-name-row">
@@ -293,7 +328,7 @@ export default function Radar({ tz }: { tz: string }) {
         })}
       </div>}
     {/* the sheet lives outside the card (portal): a chart inside the card switched the card's :has() styles on and off -> a laggy flash on close */}
-    {open && live ? createPortal(<Sheet title={`${coin(open.sym)} · ${NAME[open.strat]} ${open.side === 'BUY' ? 'Buy' : 'Sell'}`} onClose={() => setOpen(null)}><div className="dt-sheet"><RadarChart it={open} live={live} view={v} tz={tz} /></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
+    {open && live ? createPortal(<Sheet title={`${coin(open.sym)} · ${NAME[open.strat]} ${open.side === 'BUY' ? 'Buy' : 'Sell'}`} onClose={() => setOpen(null)}><div className="dt-sheet"><RadarChart it={open} live={live} view={v} tz={tz} cdMs={cdMap[`${open.strat}:${open.sym}`]} /></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
     {guideOpen ? createPortal(<Sheet title="Info radar" onClose={() => setGuideOpen(false)}><div className="dt-sheet"><div className="stack rd-guide">{v ? <RadarStatus v={v} checkedAt={checkedAt} /> : null}<RadarGuide /></div></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
   </section>;
 }

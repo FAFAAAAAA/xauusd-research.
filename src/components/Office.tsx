@@ -963,7 +963,9 @@ const money = (n: number) => `${n < 0 ? '−' : '+'}$${Math.abs(n).toFixed(2)}`;
 const weekendMt5 = (t: number) => { const d = new Date(t), wd = d.getUTCDay(), h = d.getUTCHours(); return wd === 6 || (wd === 0 && h < 22) || (wd === 5 && h >= 21); };
 /* ---------- the business side: numbers Sari (accountant) and Rina (risk manager) work with, all from the journal ---------- */
 const usd2 = (n: number) => `${n < 0 ? '−' : '+'}$${Math.abs(n).toFixed(2)}`;
-export function biz(data: OfficeData, now: number) {
+export type BotRiskInfo = { riskPct: number | null; stopBal: number | null; version?: string | null; paused?: boolean };
+const fmtPctId = (x: number) => `${Number(x.toFixed(2)).toString().replace('.', ',')}%`;
+export function biz(data: OfficeData, now: number, botRisk?: BotRiskInfo | null) {
   const day0 = new Date(now); day0.setHours(0, 0, 0, 0);
   const m0 = new Date(now); m0.setHours(0, 0, 0, 0); m0.setDate(1);
   const pm0 = new Date(m0); pm0.setMonth(pm0.getMonth() - 1);
@@ -976,12 +978,27 @@ export function biz(data: OfficeData, now: number) {
   const todayAll = cr.filter((t) => (t.closedAt ?? 0) >= day0.getTime());
   const month = cr.filter((t) => (t.closedAt ?? 0) >= m0.getTime());
   const last = cr.filter((t) => (t.closedAt ?? 0) >= pm0.getTime() && (t.closedAt ?? 0) < m0.getTime());
-  const todayB = sum(today), wallet = (data.binance?.wallet ?? 0) + (data.mt5?.wallet ?? 0);
+  const todayB = sum(today), bWallet = data.binance?.wallet ?? 0, wallet = bWallet + (data.mt5?.wallet ?? 0);
   const todayPct = wallet - todayB > 0 ? (todayB / (wallet - todayB)) * 100 : 0;          // today's result vs the balance at the start of the day
   const openN = data.trades.filter((t) => t.result === 'open').length;
-  const level: 'RISIKO AMAN' | 'WASPADA' | 'BAHAYA' = streak >= 5 || todayPct <= -10 ? 'BAHAYA' : streak >= 3 || todayPct <= -5 ? 'WASPADA' : 'RISIKO AMAN';
-  const why = streak >= 3 ? `SL ${streak}× beruntun` : todayPct <= -5 ? `Hari ini ${todayPct.toFixed(1)}%` : '';
-  return { streak, todayB, todayPct, todayAll, openN, level, why, wallet, month, monthPnl: sum(month), last, lastPnl: sum(last), pmName: pm0.toLocaleString('id-ID', { month: 'long' }), mName: m0.toLocaleString('id-ID', { month: 'long' }) };
+  const riskPct = botRisk?.riskPct ?? null;
+  const stopBal = botRisk?.stopBal ?? null;
+  const brakeHit = stopBal != null && stopBal > 0 && bWallet > 0 && bWallet <= stopBal;
+  const brakeNear = !brakeHit && stopBal != null && stopBal > 0 && bWallet > 0 && (bWallet - stopBal) / bWallet <= 0.15;
+  const riskDanger = riskPct != null && riskPct > 1.0;
+  const riskWarn = !riskDanger && riskPct != null && riskPct > 0.5;
+  const level: 'RISIKO AMAN' | 'WASPADA' | 'BAHAYA' =
+    streak >= 5 || todayPct <= -10 || brakeHit || riskDanger ? 'BAHAYA'
+      : streak >= 3 || todayPct <= -5 || brakeNear || riskWarn ? 'WASPADA'
+      : 'RISIKO AMAN';
+  const why = brakeHit ? `Rem saldo $${Math.round(stopBal!)} tersentuh`
+    : riskDanger ? `Risiko ${fmtPctId(riskPct!)} (aman ≤0,3%)`
+    : streak >= 3 ? `SL ${streak}× beruntun`
+    : todayPct <= -5 ? `Hari ini ${todayPct.toFixed(1).replace('.', ',')}%`
+    : brakeNear ? `Saldo dekat rem $${Math.round(stopBal!)}`
+    : riskWarn ? `Risiko ${fmtPctId(riskPct!)} di atas aman`
+    : '';
+  return { streak, todayB, todayPct, todayAll, openN, level, why, wallet, riskPct, stopBal, month, monthPnl: sum(month), last, lastPnl: sum(last), pmName: pm0.toLocaleString('id-ID', { month: 'long' }), mName: m0.toLocaleString('id-ID', { month: 'long' }) };
 }
 /** a deposit / withdrawal from the last 3 hours that the office has not celebrated yet */
 function newCash(data: OfficeData, now: number): CashMove | null {
@@ -989,7 +1006,7 @@ function newCash(data: OfficeData, now: number): CashMove | null {
   const all = [...(data.cashflow?.crypto ?? []), ...(data.cashflow?.forex ?? [])].filter((c) => c && now - c.at < 3 * 3_600_000 && now >= c.at && Math.abs(c.amount) >= 1 && !EV.seen.includes(c.id));
   return all.sort((a, b) => a.at - b.at)[0] ?? null;
 }
-export function statuses(data: OfficeData, now: number): Record<string, Status> {
+export function statuses(data: OfficeData, now: number, botRisk?: BotRiskInfo | null): Record<string, Status> {
   const open = data.trades.filter((t) => t.result === 'open');
   const coin = (t: JournalTrade) => (/Bot Binance ([0-9A-Z]+)/.exec(t.note ?? '')?.[1] ?? '').replace(/USDT$/, '');
   const bOn = !!data.binance && now - data.binance.at < SILENT, mOn = !!data.mt5 && now - data.mt5.at < SILENT;
@@ -1020,9 +1037,9 @@ export function statuses(data: OfficeData, now: number): Record<string, Status> 
   const silent = (data.binance && !bOn) || (data.mt5 && !mOn && !wk);
   const lastMsg = data.trades.map((t) => ({ t, at: Math.max(t.openedAt ?? 0, t.closedAt ?? 0) })).filter((x) => now - x.at < 3 * 60_000).sort((a, b) => b.at - a.at)[0];
   return {
-    // one character per market (owner, 29 Nov 2026): ALT = SELL (IFVG + SQZ since 6 Dec 2026; older parts only for their history), BIG = the big coins (BIGB)
-    alt: one('iv|sq|a2|snr|mb|lst|bz|z7', bOn, data.binance, false, (t) => `${coin(t)}USDT`),
-    big: one('bh|btc', bOn, data.binance, false, (t) => `${coin(t)}USDT`),
+    // one character per market: ALT = SELL (P12S Direct 'xs' + legacy history), BIG = BUY (SQZ-A 'xb' + legacy history)
+    alt: one('xs|iv|sq|a2|snr|mb|lst|bz|z7', bOn, data.binance, false, (t) => `${coin(t)}USDT`),
+    big: one('xb|bh|btc', bOn, data.binance, false, (t) => `${coin(t)}USDT`),
     xau: one('v2|v1', mOn, data.mt5, wk, () => 'xau'),
     nas: one('nas|ibs|n2|n1', mOn, data.mt5, wk, () => 'nas'),
     tg: !data.binance && !data.mt5 ? { label: 'BELUM AKTIF', color: '#8a8f98', sleep: false, tag: null }
@@ -1034,7 +1051,7 @@ export function statuses(data: OfficeData, now: number): Record<string, Status> 
     ob: { label: 'SIAGA', color: '#58a6ff', sleep: false, tag: null },
     ...(() => {
       if (!data.binance && !data.mt5) return {};
-      const b = biz(data, now);
+      const b = biz(data, now, botRisk);
       const tp = b.todayAll.filter((t) => t.result === 'tp').length, sl = b.todayAll.filter((t) => t.result === 'sl').length;
       const pnl = b.todayAll.reduce((a, t) => a + Number(t.pnl ?? 0), 0);
       return {
@@ -2809,26 +2826,42 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
   const wrap = useRef<HTMLDivElement>(null);
   const ref = useRef<HTMLCanvasElement>(null);
   // the technician's status = the bot's heartbeat (Kontrol bot: the bot checks the website every ~60 s)
-  const [bot, setBot] = useState<{ at: number; paused: boolean } | null>(null);
+  const [bot, setBot] = useState<{ at: number; paused: boolean; cfg?: Record<string, unknown>; version?: string | null } | null>(null);
   const [ctl, setCtl] = useState<Record<string, unknown> | null>(null);       // saved Kontrol bot (for the news chip's pause button)
   const [newsBusy, setNewsBusy] = useState(false);
   const getBot = useRef<() => void>(() => {});
   useEffect(() => {
     let dead = false;
-    const get = () => call<{ control: Record<string, unknown>; seen: { at: number; applied: { paused: boolean } | null } | null }>('/api/bot-control')
-      .then((x) => { if (!dead) { setBot(x.seen ? { at: x.seen.at, paused: !!x.seen.applied?.paused } : null); setCtl(x.control ?? null); } }).catch(() => {});
+    const get = () => call<{ control: Record<string, unknown>; seen: { at: number; applied: { paused: boolean; cfg?: Record<string, unknown>; version?: string } | null } | null }>('/api/bot-control')
+      .then((x) => {
+        if (!dead) {
+          setBot(x.seen ? { at: x.seen.at, paused: !!x.seen.applied?.paused, cfg: x.seen.applied?.cfg, version: x.seen.applied?.version ?? null } : null);
+          setCtl(x.control ?? null);
+        }
+      }).catch(() => {});
     getBot.current = get;
     get(); const t = setInterval(get, 60_000);
     return () => { dead = true; clearInterval(t); };
   }, []);
+  const botRisk = useMemo<BotRiskInfo | null>(() => {
+    const cfg = bot?.cfg ?? ((ctl?.set as Record<string, unknown> | undefined) ?? undefined);
+    if (!cfg) return null;
+    const w = data.binance?.wallet ?? 0;
+    const mode = cfg.risk_mode === 'usdt' ? 'usdt' : 'percent';
+    const rPct = mode === 'usdt'
+      ? (w > 0 && Number(cfg.risk_usdt) > 0 ? (Number(cfg.risk_usdt) / w) * 100 : null)
+      : (Number.isFinite(Number(cfg.risk_percent)) && Number(cfg.risk_percent) > 0 ? Number(cfg.risk_percent) : null);
+    const stopBal = Number.isFinite(Number(cfg.stop_balance_usdt)) ? Number(cfg.stop_balance_usdt) : null;
+    return { riskPct: rPct, stopBal, version: bot?.version ?? null, paused: bot?.paused };
+  }, [bot, ctl, data.binance?.wallet]);
   const st = useMemo(() => {
     const b = bot, age = b ? now - b.at : Infinity;
     const it: Status = !b ? { label: 'BELUM AKTIF', color: '#8a8f98', sleep: false, tag: null }
       : age > 5 * 60_000 ? { label: 'BOT MATI', color: '#ff5a5f', sleep: false, tag: { text: `⚠ ${Math.round(age / 60_000)} mnt tanpa kabar`, color: '#ff6b6b' } }
       : b.paused ? { label: 'BOT DIJEDA', color: '#f5a524', sleep: false, tag: null }
       : { label: 'BOT AKTIF', color: '#2ee59d', sleep: false, tag: null };
-    return { ...statuses(data, now), it } as Record<string, Status>;
-  }, [data, now, bot]);
+    return { ...statuses(data, now, botRisk), it } as Record<string, Status>;
+  }, [data, now, bot, botRisk]);
   // tap a person: a small card with their face, name, job, status and results
   const [card, setCard] = useState<{ id: string; what: string; say?: string } | null>(null);
   const cardRef = useRef(setCard); cardRef.current = setCard;
@@ -3451,7 +3484,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
       {card && card.id !== 'akun' ? (() => {
         const p = PEOPLE.find((q) => q.id === card.id); if (!p) return null;
         const s0 = st[card.id];
-        const strat = ({ alt: 'iv|sq|a2|snr|mb|lst|bz|z7', big: 'bh|btc', xau: 'v2|v1', nas: 'nas|ibs|n2|n1' } as Record<string, string>)[card.id];
+        const strat = ({ alt: 'xs|iv|sq|a2|snr|mb|lst|bz|z7', big: 'xb|bh|btc', xau: 'v2|v1', nas: 'nas|ibs|n2|n1' } as Record<string, string>)[card.id];
         const mine = strat ? data.trades.filter((t) => strat.split('|').includes(t.strategy)) : [];
         const day0 = new Date(now); day0.setHours(0, 0, 0, 0);
         const today = mine.filter((t) => t.result !== 'open' && (t.closedAt ?? 0) >= day0.getTime()).reduce((a, t) => a + Number(t.pnl ?? 0), 0);
@@ -3469,11 +3502,13 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
               {card.id === 'bos' || card.id === 'vet' ? <span className="oc-job">{JOB[card.id] ?? p.role}</span> : null}
               <div className="oc-now"><i style={{ background: s0?.color ?? '#9aa' }} />{card.what || s0?.label || '—'}{s0 && s0.label !== card.what && strat ? <em> · {s0.label}</em> : null}</div>
               {card.id === 'risk' || card.id === 'akun' ? (() => {
-                const b = biz(data, now);
+                const b = biz(data, now, botRisk);
                 return card.id === 'risk' ? <div className="oc-stats">
                   <div><small>Status</small><b className={b.level === 'RISIKO AMAN' ? 'up' : 'dn'}>{b.level === 'RISIKO AMAN' ? 'Aman' : b.level === 'WASPADA' ? 'Waspada' : 'Bahaya'}</b></div>
+                  <div><small>Risiko bot</small><b className={b.riskPct != null ? (b.riskPct > 0.5 ? 'dn' : 'up') : ''}>{b.riskPct != null ? fmtPctId(b.riskPct) : '–'}</b></div>
+                  <div><small>Rem saldo</small><b>{b.stopBal && b.stopBal > 0 ? `$${Math.round(b.stopBal)}` : 'Mati'}</b></div>
                   <div><small>SL beruntun</small><b className={b.streak >= 3 ? 'dn' : ''}>{b.streak}</b></div>
-                  <div><small>Hari ini</small><b className={b.todayPct > 0 ? 'up' : b.todayPct < 0 ? 'dn' : ''}>{`${b.todayPct > 0 ? '+' : b.todayPct < 0 ? '−' : ''}${Math.abs(b.todayPct).toFixed(1)}%`}</b></div>
+                  <div><small>Hari ini</small><b className={b.todayPct > 0 ? 'up' : b.todayPct < 0 ? 'dn' : ''}>{`${b.todayPct > 0 ? '+' : b.todayPct < 0 ? '−' : ''}${Math.abs(b.todayPct).toFixed(1).replace('.', ',')}%`}</b></div>
                   <div><small>Posisi</small><b>{b.openN}</b></div>
                 </div> : <div className="oc-stats">
                   <div><small>Hari ini</small><b className={b.todayAll.length ? (b.todayAll.reduce((a, t) => a + Number(t.pnl ?? 0), 0) >= 0 ? 'up' : 'dn') : ''}>{money(b.todayAll.reduce((a, t) => a + Number(t.pnl ?? 0), 0))}</b></div>
