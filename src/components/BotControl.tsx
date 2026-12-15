@@ -107,12 +107,12 @@ export function BotControlCard() {
   };
 
   const bal = typeof d.balance === 'number' && d.balance > 0 ? d.balance : null;
-  const riskPct = mode === 'usdt' ? (bal ? (v<number>('risk_usdt', 2) / bal) * 100 : 0) : v<number>('risk_percent', 0.35);
+  const riskPct = mode === 'usdt' ? (bal ? (v<number>('risk_usdt', 2) / bal) * 100 : 0) : v<number>('risk_percent', 0.3);
   const riskUsd = mode === 'usdt' ? v<number>('risk_usdt', 2) : bal ? (bal * riskPct) / 100 : 0;
   const ex = expect(riskPct);
-  // 14 Dec 2026 (bot 2026.12.14.2): P12S Direct + SQZ-A, 0.35%/position (MC 95% max DD 11%), loss-streak brake 30
+  // 15 Dec 2026 (bot 2026.12.15.1): P12S Direct (shape-cooldown) + SQZ-A, 0.30%/position (2-Lab forensic safe risk <= 0.30%), loss-streak brake 30
   // (longest combined SL streak in the audit: 13). Small accounts keep fewer positions open.
-  const tier = bal == null ? null : bal < 200 ? { risk: 0.35, xs: 4, xb: 4, gross: 8, keep: 0.55 } : { risk: 0.35, xs: 6, xb: 6, gross: 10, keep: 0.6 };
+  const tier = bal == null ? null : bal < 200 ? { risk: 0.3, xs: 4, xb: 4, gross: 8, keep: 0.55 } : { risk: 0.3, xs: 6, xb: 6, gross: 10, keep: 0.6 };
   const safe: Partial<Record<BotKey, BotVal>> | null = tier && bal ? { risk_mode: 'percent', risk_percent: tier.risk, xs_enabled: true, max_xs_positions: tier.xs, xb_enabled: true, max_xb_positions: tier.xb, gross_r_max: tier.gross,
     stop_balance_usdt: Math.max(10, Math.floor((bal * tier.keep) / 10) * 10), max_loss_streak: 30, leverage_auto: true, margin_isolated: true } : null;
   const isSafe = !!safe && Object.entries(safe).every(([k, x]) => same(v(k as BotKey, null as unknown as BotVal), x));
@@ -141,7 +141,7 @@ export function BotControlCard() {
   ];
 
   const ver = ap?.version || '';
-  const latest = ver >= '2026.12.14.2';
+  const latest = ver >= '2026.12.15.1';
   const riskTxt = mode === 'usdt' ? `$${nf(v<number>('risk_usdt', 3))}` : `${nf(riskPct)}%`;
   return (
     <>

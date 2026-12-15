@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Bot Binance USDⓈ-M Futures — Pure 1:2 TP/SL, ZERO Auto-Close. Versi 2026.12.14.2 (Audit 2-Lab: P12S Direct B-F2 + SQZ-A):
+Bot Binance USDⓈ-M Futures — Pure 1:2 TP/SL, ZERO Auto-Close. Versi 2026.12.15.1 (Audit 2-Lab: P12S Direct B-F2 + SQZ-A):
   Hanya 1 SELL + 1 BUY (bersih tanpa tumpuk strategi, 100% Market Order langsung saat H1 tutup, TANPA retest):
   P12S Direct SELL (jebol low 10 candle H4 bergulir + Dual Funding ≥ 0 + TopLS BTC ≥ 1,15, koin ≥ $50 jt/hari, SL 1,4 ATR maks 5%)
   + SQZ-A BUY (break high 24 jam + Volume ≥ 1,5× + TBR ≥ 53% + Dual Funding ≤ 0 + BTC 4j > 0%, koin ≥ $20 jt/hari, SL 2,0 ATR H1).
@@ -62,7 +62,7 @@ STOP_FILE = os.path.join(HERE, 'stop.flag')
 RESET_FILE = os.path.join(HERE, 'reset.flag')
 BAT_FILE = os.path.join(HERE, 'start_bot.bat')
 TASK = 'SNR Bot'
-BOT_VERSION = '2026.12.14.2'
+BOT_VERSION = '2026.12.15.1'
 LOCK_PORT = 47219
 
 DEFAULT_CONFIG = {
@@ -71,7 +71,7 @@ DEFAULT_CONFIG = {
     "api_secret": "",
     "dry_run": True,                 # true = hanya tulis sinyal ke log, tidak pasang order
     "risk_mode": "percent",          # "percent" = % dari saldo USDT, "usdt" = jumlah tetap (diatur dari website)
-    "risk_percent": 0.35,            # risiko per trade (% saldo): 0,35% (hist DD 8%, MC P95 DD 11%); 0,40% (DD 9%, P95 13%)
+    "risk_percent": 0.30,            # risiko per trade (% saldo): 0,30% (aman DD ≤20% utk MC P95 P12S 61,5R / gabungan)
     "risk_usdt": 2.0,                # risiko per trade (USDT) bila risk_mode = usdt
     "xs_enabled": True,              # P12S Direct: SELL altcoin ≥$50jt H4 bergulir + Dual Funding ≥ 0 · SL 1,4 ATR (maks 5%) · Pure TP 1:2
     "max_xs_positions": 6,           # maks posisi P12S (default 6, bisa diatur 0..8 di website; tetap dibatasi gross_r_max)
@@ -874,14 +874,17 @@ class Bot:
             if not same_day:
                 d1 = closed_klines(self.api, sym, '1d', D1_LIMIT, now_s)
                 if len(d1) < 60 or not (d1[-1][4] < ema_last([r[4] for r in d1], 50)): return None
+            # Start 4h coin cooldown on every shape-valid breakdown (even if rejected by dual funding)
+            # to prevent late chase re-entries 1-3h later (2-Lab audit: PF 1.58 -> 1.63, DD 40.0R -> 33.6R, IS & OOS both improved).
             f_set, f_cur = dual_funding_check(sym, h1_close_ts * 1000, iv_map)
             if f_set is None or f_cur is None or f_set < 0 or f_cur < 0:
-                log.info('P12S %s dilewati dual funding (settled=%s, cur=%s)', sym,
+                log.info('P12S %s dilewati dual funding (settled=%s, cur=%s) · jeda 4 jam dimulai', sym,
                          'None' if f_set is None else f'{f_set*100:+.4f}%', 'None' if f_cur is None else f'{f_cur*100:+.4f}%')
-                return None
+                return 'cd_only', sym, None
             return body_atr, sym, (sym, 'SELL', sl, cl, piv_lvl, 'xs', {'rr': X1S_RR, 'f_set': f_set, 'f_cur': f_cur})
 
         cands = []
+        cd_syms = []
         if targets:
             with ThreadPoolExecutor(max_workers=SCAN_WORKERS) as ex:
                 futs = {ex.submit(_check_xs, sym): sym for sym in targets}
@@ -889,13 +892,18 @@ class Bot:
                     sym = futs[f]
                     try:
                         res = f.result()
-                        if res: cands.append(res)
+                        if not res: continue
+                        if res[0] == 'cd_only':
+                            cd_syms.append(res[1])
+                        else:
+                            cands.append(res)
+                            cd_syms.append(res[1])
                     except Exception as e:
                         log.warning('P12S scan %s: %s', sym, e)
         cands.sort(key=lambda x: (-x[0], x[1]))
-        for _, sym, _ in cands:
+        for sym in cd_syms:
             xs_cd[sym] = h1_close_ts
-        if cands: save_state(self.st)
+        if cd_syms: save_state(self.st)
         return [x[2] for x in cands]
 
     def scan_x1b(self, now_s, h1_close_ts):

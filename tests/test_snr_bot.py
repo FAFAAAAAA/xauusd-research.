@@ -262,11 +262,11 @@ class ObSwitchOffTest(unittest.TestCase):
 
 class V20261214UpgradeTest(unittest.TestCase):
     def test_defaults_and_remote_bounds_for_direct_p12s_and_sqza(self):
-        self.assertEqual(snr_bot.BOT_VERSION, '2026.12.14.2')
+        self.assertEqual(snr_bot.BOT_VERSION, '2026.12.15.1')
         self.assertEqual(snr_bot.X1S_MIN_VOL, 50_000_000)
         self.assertAlmostEqual(snr_bot.X1S_SLK, 1.4, places=6)
         self.assertEqual(snr_bot.DEFAULT_CONFIG['min_volume_usdt'], 20_000_000)
-        self.assertAlmostEqual(snr_bot.DEFAULT_CONFIG['risk_percent'], 0.35, places=6)
+        self.assertAlmostEqual(snr_bot.DEFAULT_CONFIG['risk_percent'], 0.30, places=6)
         self.assertEqual(snr_bot.DEFAULT_CONFIG['max_xs_positions'], 6)
         self.assertEqual(snr_bot.DEFAULT_CONFIG['max_xb_positions'], 6)
         self.assertEqual(snr_bot.DEFAULT_CONFIG['gross_r_max'], 10.0)
@@ -389,6 +389,61 @@ class V20261214UpgradeTest(unittest.TestCase):
             snr_bot.closed_klines = orig_ck
             snr_bot.save_state = orig_save
         self.assertEqual(checked, ['HIGHVOLUSDT'])
+
+    def test_scan_x1s_starts_cooldown_even_when_dual_funding_rejects(self):
+        # 2-Lab audit (2026.12.15.1): shape-valid P12S breakdowns start the 4h cooldown even if rejected by funding,
+        # preventing late chase re-entries 1-3h later.
+        hb = 1_700_611_200
+        start_s = hb - 160 * 3600
+        # Build 160 closed H1 bars (40 rolling H4 bars): flat ~100, then final 4 H1 bars drop strongly below 10-bar low
+        good_bars = []
+        for h4_i in range(40):
+            o, hi, lo, c = 100.5, 101.2, 100.0, 100.4
+            if h4_i == 39:
+                # Strong red H4 close below 100.0: body = 3.2 (>= 1.2 * ATR ~1.3), SL = 1.4 * ATR (~1.8%) within 0.4%..5%
+                o, hi, lo, c = 100.4, 100.5, 97.0, 97.2
+            for sub in range(4):
+                ts = start_s + (h4_i * 4 + sub) * 3600
+                so = o if sub == 0 else (o + (c - o) * (sub / 4))
+                sc = c if sub == 3 else (o + (c - o) * ((sub + 1) / 4))
+                shi = hi if sub == 0 else max(so, sc)
+                slo = lo if sub == 3 else min(so, sc)
+                good_bars.append([ts, so, shi, slo, sc, 1_000_000.0, 400_000.0])
+        flat_bars = [[start_s + i * 3600, 100.0, 100.5, 99.5, 100.1, 1_000_000.0, 500_000.0] for i in range(160)]
+
+        b = object.__new__(snr_bot.Bot)
+        b.cfg = {'xs_enabled': True, 'max_xs_positions': 6}
+        b.st = {'xs_cd': {}}
+        b.api = None
+        b.btc_24h = lambda now_s: 0.0
+        b.liq = {
+            'day': (hb + 20) // 86400,
+            'syms': ['PASSUSDT', 'NEGFUNDUSDT', 'NOSIGUSDT'],
+            'd1_dn': {'PASSUSDT': True, 'NEGFUNDUSDT': True, 'NOSIGUSDT': True},
+            'vol30': {'PASSUSDT': 80_000_000.0, 'NEGFUNDUSDT': 80_000_000.0, 'NOSIGUSDT': 80_000_000.0},
+            'iv_map': {},
+        }
+        b.liquid_coins = lambda now_s: b.liq['syms']
+        saved = []
+        orig_ck = snr_bot.closed_klines
+        orig_df = snr_bot.dual_funding_check
+        orig_save = snr_bot.save_state
+        try:
+            snr_bot.closed_klines = lambda api, sym, iv, lim, now_s: flat_bars if sym == 'NOSIGUSDT' else good_bars
+            snr_bot.dual_funding_check = lambda sym, ms, iv_map=None: (0.0001, 0.0001) if sym == 'PASSUSDT' else (-0.0002, -0.0001)
+            snr_bot.save_state = lambda st: saved.append(dict(st['xs_cd']))
+            sigs = b.scan_x1s(hb + 20, hb)
+        finally:
+            snr_bot.closed_klines = orig_ck
+            snr_bot.dual_funding_check = orig_df
+            snr_bot.save_state = orig_save
+
+        self.assertEqual([s[0] for s in sigs], ['PASSUSDT'])
+        # Both PASSUSDT and funding-rejected NEGFUNDUSDT entered the 4h cooldown; NOSIGUSDT did not
+        self.assertEqual(b.st['xs_cd'].get('PASSUSDT'), hb)
+        self.assertEqual(b.st['xs_cd'].get('NEGFUNDUSDT'), hb)
+        self.assertNotIn('NOSIGUSDT', b.st['xs_cd'])
+        self.assertEqual(len(saved), 1)
 
     def test_scan_x1b_enforces_btc_4h_green_and_dual_funding_fail_closed(self):
         hb = 1_700_611_200
