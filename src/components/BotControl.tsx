@@ -13,21 +13,21 @@ function ago(ms: number) {
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const nf = (x: number) => String(x).replace('.', ',');
 
-/** 2-Lab audit (14 Dec 2026), bot 2026.12.14.2: P12S Direct SELL (cap 6) + SQZ-A BUY (cap 6), max 10 together, Pure 1:2, 100% Market,
- *  direct entry at the H1 close, no partial, no BE, no auto-close. 154 coins 2023 to Nov 2026, M30 + VIP0 fees + real funding.
- *  12-month compounding, 4,000 paths 5-day block-bootstrap Monte Carlo.
+/** 2-Lab audit (16 Dec 2026), bot 2026.12.16.1: P12S-HF Direct SELL (n6, >=$30M, cap 8) + SQZ-A BUY (CD 4h, body >=45%, cap 6),
+ *  max 12 together, Pure 1:2, 100% Market, direct entry at the H1 close, no partial, no BE, no auto-close.
+ *  154 coins 2023 to Nov 2026, M30 + VIP0 fees + real funding. 12-month compounding, 4,000 paths 5-day block-bootstrap Monte Carlo.
  *  [risk %, median ×, P10 ×, P90 ×, historical max DD %, MC 95% max DD %]. The 0 row is the trivial anchor (no risk = no change). */
 const EXP: Array<[number, number, number, number, number, number]> = [
   [0, 1, 1, 1, 0, 0],
-  [0.25, 1.29, 1.12, 1.51, 6, 9],
-  [0.35, 1.43, 1.17, 1.79, 8, 11],
-  [0.4, 1.50, 1.20, 1.94, 9, 13],
-  [0.5, 1.65, 1.25, 2.26, 11, 16],
-  [0.75, 2.11, 1.38, 3.43, 17, 24],
-  [1.0, 2.66, 1.54, 4.85, 22, 30],
-  [1.5, 4.30, 1.88, 11.23, 31, 41],
-  [2.0, 6.82, 2.26, 24.33, 39, 51],
-  [3.0, 15.65, 2.95, 93.41, 53, 67],
+  [0.25, 1.41, 1.17, 1.74, 8, 11],
+  [0.35, 1.61, 1.24, 2.16, 11, 15],
+  [0.4, 1.72, 1.28, 2.40, 13, 17],
+  [0.5, 1.96, 1.35, 2.95, 16, 21],
+  [0.75, 2.66, 1.54, 4.87, 23, 30],
+  [1.0, 3.54, 1.72, 7.87, 30, 38],
+  [1.5, 5.95, 2.07, 19.24, 42, 52],
+  [2.0, 9.41, 2.36, 43.30, 52, 63],
+  [3.0, 19.58, 2.66, 176.51, 68, 80],
 ];
 const EXP_MAX = EXP[EXP.length - 1][0];
 /** linear between audited rows; null above the last audited risk (no number is shown there) */
@@ -107,12 +107,12 @@ export function BotControlCard() {
   };
 
   const bal = typeof d.balance === 'number' && d.balance > 0 ? d.balance : null;
-  const riskPct = mode === 'usdt' ? (bal ? (v<number>('risk_usdt', 2) / bal) * 100 : 0) : v<number>('risk_percent', 0.3);
+  const riskPct = mode === 'usdt' ? (bal ? (v<number>('risk_usdt', 2) / bal) * 100 : 0) : v<number>('risk_percent', 0.35);
   const riskUsd = mode === 'usdt' ? v<number>('risk_usdt', 2) : bal ? (bal * riskPct) / 100 : 0;
   const ex = expect(riskPct);
-  // 15 Dec 2026 (bot 2026.12.15.1): P12S Direct (shape-cooldown) + SQZ-A, 0.30%/position (2-Lab forensic safe risk <= 0.30%), loss-streak brake 30
-  // (longest combined SL streak in the audit: 13). Small accounts keep fewer positions open.
-  const tier = bal == null ? null : bal < 200 ? { risk: 0.3, xs: 4, xb: 4, gross: 8, keep: 0.55 } : { risk: 0.3, xs: 6, xb: 6, gross: 10, keep: 0.6 };
+  // 16 Dec 2026 (bot 2026.12.16.1): P12S-HF Direct (n6, >=$30M, cap 8) + SQZ-A (CD4, BR>=45%, cap 6), gross 12,
+  // 0.35%/position (safe risk for combined Blk95 59.0R), loss-streak brake 30 (longest combined SL streak in audit: 21).
+  const tier = bal == null ? null : bal < 200 ? { risk: 0.35, xs: 4, xb: 4, gross: 8, keep: 0.55 } : { risk: 0.35, xs: 8, xb: 6, gross: 12, keep: 0.6 };
   const safe: Partial<Record<BotKey, BotVal>> | null = tier && bal ? { risk_mode: 'percent', risk_percent: tier.risk, xs_enabled: true, max_xs_positions: tier.xs, xb_enabled: true, max_xb_positions: tier.xb, gross_r_max: tier.gross,
     stop_balance_usdt: Math.max(10, Math.floor((bal * tier.keep) / 10) * 10), max_loss_streak: 30, leverage_auto: true, margin_isolated: true } : null;
   const isSafe = !!safe && Object.entries(safe).every(([k, x]) => same(v(k as BotKey, null as unknown as BotVal), x));
@@ -122,9 +122,9 @@ export function BotControlCard() {
     stop_balance_usdt: 'Rem saldo', max_loss_streak: 'Rem beruntun', leverage_auto: 'Leverage', leverage: 'Leverage', margin_isolated: 'Margin', daily_summary: 'Ringkasan', summary_hours_kst: 'Jam ringkasan', exclude: 'Koin' };
   const show = (k: BotKey, x: unknown) => (x == null ? '–' : typeof x === 'boolean' ? (x ? 'nyala' : 'mati') : Array.isArray(x) ? (x.length ? x.join(', ').replace(/USDT/g, '') : '–')
     : k === 'risk_percent' ? `${nf(x as number)}%` : k === 'risk_usdt' || k === 'stop_balance_usdt' ? `$${nf(x as number)}` : k === 'risk_mode' ? (x === 'usdt' ? 'USD' : '%') : String(x));
-  const xsN = v<boolean>('xs_enabled', true) ? v<number>('max_xs_positions', 6) : 0;
+  const xsN = v<boolean>('xs_enabled', true) ? v<number>('max_xs_positions', 8) : 0;
   const xbN = v<boolean>('xb_enabled', true) ? v<number>('max_xb_positions', 6) : 0;
-  const grossN = v<number>('gross_r_max', 10);
+  const grossN = v<number>('gross_r_max', 12);
   const posTxt = `${xsN}·${xbN}`;
   const changed = BOT_KEYS.filter((k) => !same(set[k], c.set[k]) && !same(v(k, null as unknown as BotVal), ap?.cfg?.[k]));
   const TILE_ICON: Record<string, string> = {
@@ -141,7 +141,7 @@ export function BotControlCard() {
   ];
 
   const ver = ap?.version || '';
-  const latest = ver >= '2026.12.15.1';
+  const latest = ver >= '2026.12.16.1';
   const riskTxt = mode === 'usdt' ? `$${nf(v<number>('risk_usdt', 3))}` : `${nf(riskPct)}%`;
   return (
     <>
@@ -209,11 +209,11 @@ export function BotControlCard() {
         <div className="bc-card bx-detail" key={open}>
           <div className="bx-dh"><b>{({ pos: 'Posisi', brake: 'Rem', lev: 'Leverage & margin', sum: 'Ringkasan Telegram', ex: 'Koin dikecualikan', log: 'Riwayat setelan' } as Record<string, string>)[open]}</b><button type="button" aria-label="Tutup" onClick={() => setOpen(null)}>✕</button></div>
           {open === 'pos' ? <>
-            <Toggle k="xs_enabled" label="P12S · SELL langsung" sub="Jebol low 10 candle H4 · funding ≥ 0" dflt />
-            {v<boolean>('xs_enabled', true) ? <Step k="max_xs_positions" label="Maks posisi P12S" by={1} lo={0} hi={8} dflt={6} /> : null}
-            <Toggle k="xb_enabled" label="SQZ-A · BUY squeeze" sub="Tembus high 24 jam · volume 1,5× · funding ≤ 0" dflt />
+            <Toggle k="xs_enabled" label="P12S · SELL langsung" sub="Jebol low 6 candle H4 · vol ≥ $30jt · funding ≥ 0" dflt />
+            {v<boolean>('xs_enabled', true) ? <Step k="max_xs_positions" label="Maks posisi P12S" by={1} lo={0} hi={8} dflt={8} /> : null}
+            <Toggle k="xb_enabled" label="SQZ-A · BUY squeeze" sub="Tembus high 24 jam · body ≥ 45% · vol 1,5× · funding ≤ 0" dflt />
             {v<boolean>('xb_enabled', true) ? <Step k="max_xb_positions" label="Maks posisi SQZ-A" by={1} lo={0} hi={6} dflt={6} /> : null}
-            <Step k="gross_r_max" label="Maks posisi bersamaan P12S + SQZ-A" by={1} lo={1} hi={12} dflt={10} />
+            <Step k="gross_r_max" label="Maks posisi bersamaan P12S + SQZ-A" by={1} lo={1} hi={12} dflt={12} />
             <Toggle k="confirm_live" label="Konfirmasi top trader" sub="P12S hanya SELL bila L/S top trader BTC ≥ 1,15. Filter funding tetap aktif selalu." dflt />
             <Toggle k="auto_update" label="Update otomatis" sub="Cek tiap jam" dflt />
           </> : null}

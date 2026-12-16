@@ -22,11 +22,11 @@ export interface RadarGaugeState {
 }
 
 /**
- * Progress bar for Radar items (bot 2026.12.14.2: P12S Direct SELL + SQZ-A Direct BUY):
- * - P12S (xs): Direct Market SELL at H1 close below the 10-candle rolling H4 low (no H1 retest).
- *   Stays red ('far') if dual funding gate fails; yellow ('near') while approaching the 10-candle low;
- *   green ('go') once live price breaks below the 10-candle low with funding >= 0 (waiting for H1 close).
- * - SQZ-A (xb): Direct Market BUY at H1 close above the prior 24h high with vol >= 1.5x, TBR >= 53%, funding <= 0.
+ * Progress bar for Radar items (bot 2026.12.16.1: P12S-HF Direct SELL + SQZ-A Direct BUY):
+ * - P12S-HF (xs): Direct Market SELL at H1 close below the 6-candle rolling H4 low (no H1 retest).
+ *   Stays red ('far') if dual funding gate fails; yellow ('near') while approaching the 6-candle low;
+ *   green ('go') once live price breaks below the 6-candle low with funding >= 0 (waiting for H1 close).
+ * - SQZ-A (xb): Direct Market BUY at H1 close above the prior 24h high with green body >= 45%, vol >= 1.5x, TBR >= 53%, funding <= 0.
  *   Stays red ('far') if dual funding gate fails or far from 24h high; yellow ('near') within 0.5 ATR of 24h high;
  *   green ('go') once live price breaks above the 24h high with funding <= 0 (waiting for H1 close).
  */
@@ -48,25 +48,25 @@ export function radarGauge(it: RadarGaugeInput): RadarGaugeState {
       return { fill: 0.75, tone: 'lime', label: 'H1 hijau sudah terbentuk, tunggu H1 tutup di bawah low hijau' };
     }
     if (it.stage === 'wait_green') {
-      return { fill: 0.5, tone: 'near', label: 'Low 10 candle H4 sudah jebol kuat, tunggu 1 candle H1 hijau' };
+      return { fill: 0.5, tone: 'near', label: 'Low 6 candle H4 sudah jebol kuat, tunggu 1 candle H1 hijau' };
     }
     if (it.fundOk === false) {
       return { fill: 0.25, tone: 'far', label: 'Ditahan: funding belum ≥ 0 (dual funding fail-closed)' };
     }
     if (d != null && d <= 0) {
-      return { fill: 1, tone: 'go', label: 'Tembus low 10 candle H4, tunggu H4 bergulir tutup merah ≥ 1,2 ATR untuk SELL langsung' };
+      return { fill: 1, tone: 'go', label: 'Tembus low 6 candle H4, tunggu H4 bergulir tutup merah ≥ 1,2 ATR untuk SELL langsung' };
     }
     if (d != null && d <= 0.35) {
-      return { fill: 0.55, tone: 'near', label: 'Sangat dekat low 10 candle H4, belum tembus' };
+      return { fill: 0.55, tone: 'near', label: 'Sangat dekat low 6 candle H4, belum tembus' };
     }
-    return { fill: 0.25, tone: 'far', label: 'Menuju low 10 candle H4' };
+    return { fill: 0.25, tone: 'far', label: 'Menuju low 6 candle H4' };
   }
   // xb = SQZ-A Direct BUY
   if (it.fundOk === false) {
     return { fill: 0.25, tone: 'far', label: 'Ditahan: funding positif (SQZ-A butuh funding ≤ 0)' };
   }
   if (d != null && d <= 0) {
-    return { fill: 1, tone: 'go', label: 'Tembus high 24 jam, tunggu H1 tutup dengan vol ≥ 1,5× & TBR ≥ 53%' };
+    return { fill: 1, tone: 'go', label: 'Tembus high 24 jam, tunggu H1 tutup hijau body ≥ 45%, vol ≥ 1,5× & TBR ≥ 53%' };
   }
   if (d != null && d <= 0.5) {
     return { fill: 0.75, tone: 'near', label: 'Dekat high 24 jam, bersiap breakout SQZ-A' };
@@ -91,7 +91,7 @@ export function radarDist(it: { strat: 'xs' | 'xb' | 'l8' | 'ob'; side?: 'BUY' |
 }
 
 /** Visibility filter for Radar items:
- *  - P12S Direct (xs): listed once live price is within 0.35 ATR of (or below) the 10-candle H4 low.
+ *  - P12S-HF Direct (xs): listed once live price is within 0.35 ATR of (or below) the 6-candle H4 low.
  *  - SQZ-A (xb): listed once live price is within 1.2 ATR of (or above) the 24h high.
  *  - OB (retired): limit resting AND price very close. */
 export function radarShow(it: { strat: string; stage?: string; dist: number | null }): boolean {

@@ -300,15 +300,15 @@ test('bot control: values are clamped, missing means "use the VPS config"', asyn
   assert.deepEqual(cleanBotControl({ riskPercent: '0.754', maxSell: null, paused: true }, 7), { set: { risk_mode: "percent", risk_percent: 0.75, ...off }, paused: true, resetAt: 0, closeAllAt: 0, updatedAt: 7 });
 });
 
-test('radar P12S Direct + SQZ-A helpers (bot 2026.12.14.2): radarBar, xsCandidate (SL 1.4 ATR, Direct), sqzCandidate (24h high, vs1, tbr1)', async () => {
+test('radar P12S-HF Direct + SQZ-A helpers (bot 2026.12.16.1): radarBar, xsCandidate (SL 1.4 ATR, Direct 6-bar), sqzCandidate (24h high, vs1, tbr1, br1)', async () => {
   const { radarBar, donLevel, xsCandidate, xsRecentBreakdown, sqzCandidate, supertrendPlus, RADAR_VERSION } = await import('../src/lib/server/radar');
   type K = [number, number, number, number, number, number];
   type K7 = [number, number, number, number, number, number, number];
   const H = 3_600_000, H4 = 4 * H;
-  assert.equal(RADAR_VERSION, 11);
+  assert.equal(RADAR_VERSION, 12);
   assert.equal(radarBar(Date.UTC(2026, 11, 8, 4, 5)), Date.UTC(2026, 11, 8, 4, 0));
   assert.equal(radarBar(Date.UTC(2026, 11, 8, 5, 59)), Date.UTC(2026, 11, 8, 5, 0));
-  // 150 H4 candles drifting sideways around 100 (range ~1.0), lowest low of the last 10 candles = 99.0 at bar 145
+  // 150 H4 candles drifting sideways around 100 (range ~1.0), lowest low of the last 6 candles = 99.0 at bar 145
   const mk = (rng: number, breakLast: boolean): K[] => {
     const out: K[] = [];
     for (let i = 0; i < 150; i++) {
@@ -321,21 +321,22 @@ test('radar P12S Direct + SQZ-A helpers (bot 2026.12.14.2): radarBar, xsCandidat
     return out;
   };
   const h4 = mk(1.0, false);
-  assert.equal(donLevel(h4, h4.length), 99.0, 'level = lowest low of the previous 10 candles');
+  assert.equal(donLevel(h4, h4.length), 99.0, 'level = lowest low of the previous 6 candles');
   const near = xsCandidate(h4);
-  assert.ok(near && near.stage === 'near' && near.level === 99.0, 'near the 10-candle low (Direct, no retest)');
+  assert.ok(near && near.stage === 'near' && near.level === 99.0, 'near the 6-candle low (Direct, no retest)');
   assert.ok(Math.abs((near!.sl - near!.level) - 1.4 * near!.atr) < 1e-6, 'SL = 1.4 ATR(H4)');
   assert.ok(Math.abs((near!.level - near!.tp) - 2 * (near!.sl - near!.level)) < 1e-6, 'Pure 1:2 TP/SL');
   assert.equal(xsCandidate(mk(10.0, false)), null, 'SL > 5% is rejected');
   const h4Brk = mk(1.0, true);
   const brk = xsRecentBreakdown(h4Brk);
-  assert.ok(brk && brk.level === 99.0, 'strong red candle closing below the 10-candle low is a direct signal');
+  assert.ok(brk && brk.level === 99.0, 'strong red candle closing below the 6-candle low is a direct signal');
   // SQZ-A candidate: 170 H1 bars near 24h high 101.0
   const h1Sqz: K7[] = Array.from({ length: 170 }, (_, i) => [i * H, 100.0, i === 160 ? 101.0 : 100.6, 99.4, 100.5, 1_000_000, 580_000] as K7);
   const sqz = sqzCandidate(h1Sqz);
   assert.ok(sqz && sqz.stage === 'sqz' && sqz.level === 101.0, 'SQZ-A tracks prior 24h high');
   assert.ok(Math.abs((sqz!.tp - sqz!.level) - 2 * (sqz!.level - sqz!.sl)) < 1e-6, 'SQZ-A Pure 1:2 TP/SL');
   assert.ok(sqz!.tbr1 != null && Math.abs(sqz!.tbr1 - 0.58) < 1e-6, 'SQZ-A computes TBR1');
+  assert.ok(sqz!.br1 != null && Math.abs(sqz!.br1 - (100.5 - 100.0) / (100.6 - 99.4)) < 1e-6, 'SQZ-A computes BR1');
   // SuperTrend+: steady rise -> up, steady fall -> down
   const trend = (dir: number): K[] => Array.from({ length: 300 }, (_, i) => { const c = 100 + dir * i * 0.5; return [i * H4, c - dir * 0.2, c + 0.6, c - 0.6, c, 1] as K; });
   assert.equal(supertrendPlus(trend(1)), 1);

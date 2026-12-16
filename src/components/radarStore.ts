@@ -4,7 +4,7 @@
  * first slow call came back) and both always show the same list. */
 import { useEffect, useState } from 'react';
 
-/** one radar coin (bot 2026.12.14.2). Keys stay 'xs' (P12S Direct SELL) and 'xb' (SQZ-A BUY) for the journal; 'l8' / 'ob' and the
+/** one radar coin (bot 2026.12.16.1). Keys stay 'xs' (P12S-HF Direct SELL) and 'xb' (SQZ-A BUY) for the journal; 'l8' / 'ob' and the
  *  stages 'wait_green' / 'rtx' are retired and only kept so an old cached list still renders. */
 export interface RadarItemView {
   sym: string;
@@ -28,9 +28,10 @@ export interface RadarItemView {
   fundSet?: number | null;
   fundCur?: number | null;
   fundOk?: boolean;
-  /** SQZ-A, last closed H1: volume vs the 168 h average, and taker-buy share of the quote volume */
+  /** SQZ-A, last closed H1: volume vs the 168 h average, taker-buy share of the quote volume, and green body/range ratio */
   vs1?: number | null;
   tbr1?: number | null;
+  br1?: number | null;
   avgQv168?: number | null;
 }
 /** live regime filters: BTC top-trader L/S (P12S, with confirm_live), BTC 4 h return (SQZ-A) */
@@ -57,9 +58,9 @@ export interface RadarView {
 }
 export interface RadarState { view: RadarView | null; err: boolean }
 
-const KEY = 'radar-view-v8', MAX_AGE = 12 * 3_600_000;
+const KEY = 'radar-view-v9', MAX_AGE = 12 * 3_600_000;
 let state: RadarState = { view: null, err: false };
-if (typeof window !== 'undefined') try { localStorage.removeItem('radar-view-v7'); const s = localStorage.getItem(KEY); const v = s ? JSON.parse(s) as RadarView & { savedAt?: number } : null; if (v && Date.now() - (v.savedAt ?? 0) < MAX_AGE) state = { view: v, err: false }; } catch { /* private mode / no storage */ }
+if (typeof window !== 'undefined') try { localStorage.removeItem('radar-view-v8'); const s = localStorage.getItem(KEY); const v = s ? JSON.parse(s) as RadarView & { savedAt?: number } : null; if (v && Date.now() - (v.savedAt ?? 0) < MAX_AGE) state = { view: v, err: false }; } catch { /* private mode / no storage */ }
 const subs = new Set<(s: RadarState) => void>();
 let timer = 0, busy = false, started = false, asked = 0;
 

@@ -1,31 +1,32 @@
 #!/usr/bin/env python3
 """
-Bot Binance USDⓈ-M Futures — Pure 1:2 TP/SL, ZERO Auto-Close. Versi 2026.12.15.1 (Audit 2-Lab: P12S Direct B-F2 + SQZ-A):
+Bot Binance USDⓈ-M Futures — Pure 1:2 TP/SL, ZERO Auto-Close. Versi 2026.12.16.1 (Audit 2-Lab: P12S-HF + SQZ-A):
   Hanya 1 SELL + 1 BUY (bersih tanpa tumpuk strategi, 100% Market Order langsung saat H1 tutup, TANPA retest):
-  P12S Direct SELL (jebol low 10 candle H4 bergulir + Dual Funding ≥ 0 + TopLS BTC ≥ 1,15, koin ≥ $50 jt/hari, SL 1,4 ATR maks 5%)
-  + SQZ-A BUY (break high 24 jam + Volume ≥ 1,5× + TBR ≥ 53% + Dual Funding ≤ 0 + BTC 4j > 0%, koin ≥ $20 jt/hari, SL 2,0 ATR H1).
+  P12S-HF SELL (jebol low 6 candle H4 bergulir + Dual Funding ≥ 0 + TopLS BTC ≥ 1,15, koin ≥ $30 jt/hari, SL 1,4 ATR maks 5%)
+  + SQZ-A BUY (break high 24 jam + Body ≥ 45% + Volume ≥ 1,5× + TBR ≥ 53% + Dual Funding ≤ 0 + BTC 4j > 0%, koin ≥ $20 jt/hari, SL 2,0 ATR H1).
 100% Market Order, NO Retest, NO Partial TP, NO Break-Even, ZERO Auto-Close (100% murni SL/TP di server Binance).
 Posisi lama dari versi sebelumnya (OB / P12B / IFVG / SQZ / BIGB / ALTS / dll.) tetap dipantau sampai tertutup sendiri di SL / TP.
 
-P12S Direct (SELL, journal key 'xs'), versi 2026.12.14.2, dicek tiap tutup H1 di semua altcoin USDT likuid ≥ $50 jt/hari (non-BTC):
+P12S-HF (SELL, journal key 'xs'), versi 2026.12.16.1, dicek tiap tutup H1 di semua altcoin USDT likuid ≥ $30 jt/hari (non-BTC):
   Sinyal   = candle H4 bergulir (4 fase dari H1) MERAH KUAT (body ≥ 1,2 × ATR14(H4), body/range ≥ 0,45) tutup di bawah LOW TERENDAH
-             10 candle H4 sebelumnya, D1 close < EMA50(D1), BTC 24 jam ≥ −3% (anti-flush).
+             6 candle H4 sebelumnya, D1 close < EMA50(D1), BTC 24 jam ≥ −3% (anti-flush).
   Orderflow= L/S top trader BTC ≥ 1,15 (confirm_live) DAN Dual Funding ≥ 0 (funding settled ≥ 0 & estimasi berjalan ≥ 0, fail-closed).
   Entry    = Market SELL langsung di tutup H1 (tanpa retest), jeda 4 jam per koin (tersimpan di state), urut body/ATR tertinggi.
   Exit     = SL = entry + 1,4 × ATR14(H4) (jarak 0,4%..5,0%, di luar batas dilewati) · TP = 2,0 × risiko (Pure 1:2).
 
-SQZ-A (BUY, journal key 'xb'), versi 2026.12.14.2, dicek tiap tutup H1 di semua altcoin USDT likuid ≥ $20 jt/hari (non-BTC):
-  Sinyal   = D1 close > EMA20(D1), BTC 4 jam > 0% (hijau), H1 close > high 24 jam sebelumnya, lonjakan volume H1 ≥ 1,5× rata-rata 168 jam.
+SQZ-A (BUY, journal key 'xb'), versi 2026.12.16.1, dicek tiap tutup H1 di semua altcoin USDT likuid ≥ $20 jt/hari (non-BTC):
+  Sinyal   = D1 close > EMA20(D1), BTC 4 jam > 0% (hijau), H1 close > high 24 jam sebelumnya, body hijau ≥ 45% panjang candle,
+             lonjakan volume H1 ≥ 1,5× rata-rata 168 jam.
   Orderflow= taker buy quote ratio H1 ≥ 53% DAN Dual Funding ≤ 0 (funding settled ≤ 0 & estimasi berjalan ≤ 0, fail-closed).
-  Entry    = Market BUY langsung di tutup H1, urutkan lonjakan volume tertinggi (maks 8 kandidat/jam), jeda 8 jam per koin (tersimpan).
+  Entry    = Market BUY langsung di tutup H1, urutkan lonjakan volume tertinggi (maks 8 kandidat/jam), jeda 4 jam per koin (tersimpan).
   Exit     = SL = entry − 2,0 × ATR14(H1) (jarak 0,4%..12%) · TP = 2,0 × risiko (Pure 1:2).
 
-Semua: risiko per trade sama (default 0,35% saldo), default maks 6 P12S + 6 SQZ-A dengan batas maks gross_r_max = 10 bersamaan,
+Semua: risiko per trade sama (default 0,35% saldo), default maks 8 P12S + 6 SQZ-A dengan batas maks gross_r_max = 12 bersamaan,
   rem kalah beruntun default 30, maks 1 posisi per koin (One-Way Mode), 100% murni SL/TP tanpa auto-close.
-Audit 2-Lab 2023–Nov 2026 (154 koin, M30 + VIP0 + funding nyata + settlement-hour live proxy, cap 6S/6B/gross 10):
-  P12S Direct : 783 trade (17,5/bln) · WR 46,7% · PF 1,64 · +280,1R · DD 24,5R · SL med 3,60% · Hold med 22,5 jam.
-  SQZ-A       : 470 trade (10,3/bln) · WR 43,4% · PF 1,45 · +124,4R · DD 15,0R · SL med 3,52% · Hold med 11,0 jam.
-  Gabungan    : 1.253 trade (27,2/bln) · WR 45,5% · PF 1,57 · +404,5R · DD 24,3R · Calmar 4,26 · 4/4 tahun hijau.
+Audit 2-Lab 2023–Nov 2026 (154 koin, M30 + VIP0 + funding nyata + settlement-hour live proxy, cap 8S/6B/gross 12):
+  P12S-HF     : 1.223 trade (26,0/bln) · WR 46,4% · PF 1,63 · +428,0R · DD 31,8R · Calmar 3,43 · 4/4 tahun hijau.
+  SQZ-A       :   434 trade ( 9,2/bln) · WR 44,9% · PF 1,55 · +135,6R · DD 11,4R · Calmar 3,03 · 4/4 tahun hijau.
+  Gabungan    : 1.657 trade (35,3/bln) · WR 46,0% · PF 1,61 · +563,5R · DD 34,1R · Calmar 4,22 · 4/4 tahun hijau.
   (Hasil backtest bukan janji hasil live.)
 
 Remote settings (website Atur -> Kontrol bot, dicek tiap ~60 dtk): risiko, on/off & maks posisi P12S / SQZ-A, maks bersamaan, rem, jeda.
@@ -62,7 +63,7 @@ STOP_FILE = os.path.join(HERE, 'stop.flag')
 RESET_FILE = os.path.join(HERE, 'reset.flag')
 BAT_FILE = os.path.join(HERE, 'start_bot.bat')
 TASK = 'SNR Bot'
-BOT_VERSION = '2026.12.15.1'
+BOT_VERSION = '2026.12.16.1'
 LOCK_PORT = 47219
 
 DEFAULT_CONFIG = {
@@ -71,21 +72,21 @@ DEFAULT_CONFIG = {
     "api_secret": "",
     "dry_run": True,                 # true = hanya tulis sinyal ke log, tidak pasang order
     "risk_mode": "percent",          # "percent" = % dari saldo USDT, "usdt" = jumlah tetap (diatur dari website)
-    "risk_percent": 0.30,            # risiko per trade (% saldo): 0,30% (aman DD ≤20% utk MC P95 P12S 61,5R / gabungan)
+    "risk_percent": 0.35,            # risiko per trade (% saldo): 0,35% (aman DD ≤20% utk Blk95 gabungan 59,0R)
     "risk_usdt": 2.0,                # risiko per trade (USDT) bila risk_mode = usdt
-    "xs_enabled": True,              # P12S Direct: SELL altcoin ≥$50jt H4 bergulir + Dual Funding ≥ 0 · SL 1,4 ATR (maks 5%) · Pure TP 1:2
-    "max_xs_positions": 6,           # maks posisi P12S (default 6, bisa diatur 0..8 di website; tetap dibatasi gross_r_max)
+    "xs_enabled": True,              # P12S-HF: SELL altcoin ≥$30jt H4 bergulir jebol 6 candle + Dual Funding ≥ 0 · SL 1,4 ATR (maks 5%) · Pure TP 1:2
+    "max_xs_positions": 8,           # maks posisi P12S (default 8, bisa diatur 0..8 di website; tetap dibatasi gross_r_max)
     "xs_risk_mult": 1.0,             # risiko P12S = 1,0 x risiko per trade
-    "xb_enabled": True,              # SQZ-A: BUY altcoin ≥$20jt break 24j + vol ≥1,5x + TBR ≥53% + Dual Funding ≤0 · SL 2,0 ATR(H1) · Pure TP 1:2
+    "xb_enabled": True,              # SQZ-A: BUY altcoin ≥$20jt break 24j + body ≥45% + vol ≥1,5x + TBR ≥53% + Dual Funding ≤0 · SL 2,0 ATR(H1) · Pure TP 1:2
     "max_xb_positions": 6,           # maks posisi SQZ-A (default 6, bisa diatur 0..6 di website)
     "xb_risk_mult": 1.0,             # risiko SQZ-A = 1,0 x risiko per trade
-    "ob_enabled": False,             # OB dimatikan (14 Des 2026): fokus 1 SELL (P12S Direct) + 1 BUY (SQZ-A) saja
+    "ob_enabled": False,             # OB dimatikan (14 Des 2026): fokus 1 SELL (P12S-HF) + 1 BUY (SQZ-A) saja
     "max_ob_positions": 0,           # nonaktif (posisi OB lama tetap ditutup sendiri oleh SL/TP di Binance)
     "max_ob_side": 4,                # legacy
     "ob_risk_mult": 1.0,             # legacy
     "auto_update": True,             # update otomatis (cek tiap jam): hanya file bertanda tangan digital pemilik, versi lebih baru; gagal -> kembali ke versi lama
     "confirm_live": True,            # konfirmasi: SELL dilewati bila top trader L/S BTC < 1,15 (Dual Funding gate selalu aktif fail-closed)
-    "gross_r_max": 10.0,             # maks posisi P12S + SQZ-A terbuka bersamaan (default 10, bisa diatur 1..12 di website)
+    "gross_r_max": 12.0,             # maks posisi P12S + SQZ-A terbuka bersamaan (default 12, bisa diatur 1..12 di website)
     "stop_balance_usdt": 0,          # rem: tidak buka posisi baru bila saldo Futures di bawah angka ini (0 = mati)
     "max_loss_streak": 30,           # rem kalah beruntun (default 30; lanjut: python snr_bot.py --reset)
     "leverage": 5,                   # leverage tetap per koin (dipakai hanya bila leverage_auto = false)
@@ -99,14 +100,14 @@ DEFAULT_CONFIG = {
     "report_key": ""                 # kunci EA dari website (Atur -> EA); sama dengan kunci EA MT5
 }
 PV, KEEP, RR, H4_LIMIT, D1_LIMIT = 5, 10, 2.0, 600, 120
-# P12S Direct (SELL: rolling 4-phase H4 Donchian 10, SL 1.4*ATR H4 0.4%..5.0%, Dual Funding >= 0 fail-closed, 4h coin cooldown, Pure TP 1:2)
+# P12S-HF (SELL: rolling 4-phase H4 Donchian 6, >= $30M/d, SL 1.4*ATR H4 0.4%..5.0%, Dual Funding >= 0 fail-closed, 4h coin cooldown, Pure TP 1:2)
 X1S_KEEP, X1S_BODY, X1S_BR, X1S_SLK, X1S_RR = 8, 1.2, 0.45, 1.4, 2.0
 X1S_BTC_DROP, X1S_SL_MIN, X1S_SL_MAX, X1S_H1_LONG = 0.03, 0.004, 0.05, 4500
-X1S_DON, X1S_H1_NEED, X1S_MIN_VOL, X1S_CD_H = 10, 496, 50_000_000, 4
-# SQZ-A (BUY: D1>EMA20, BTC 4h>0%, H1 close>24h high, vs1>=1.5 over 168h, tbr1>=0.53, Dual Funding<=0 fail-closed, SL 2.0*ATR H1 0.4%..12%, 8h coin cooldown, top-8 by vs1)
-SQZ_VS, SQZ_VOL_WIN, SQZ_TBR, SQZ_HI_WIN, SQZ_TOPK, SQZ_CD_H = 1.5, 168, 0.53, 24, 8, 8
+X1S_DON, X1S_H1_NEED, X1S_MIN_VOL, X1S_CD_H = 6, 496, 30_000_000, 4
+# SQZ-A (BUY: D1>EMA20, BTC 4h>0%, H1 close>24h high, green body/range>=0.45, vs1>=1.5 over 168h, tbr1>=0.53, Dual Funding<=0 fail-closed, SL 2.0*ATR H1 0.4%..12%, 4h coin cooldown, top-8 by vs1)
+SQZ_VS, SQZ_VOL_WIN, SQZ_TBR, SQZ_BR, SQZ_HI_WIN, SQZ_TOPK, SQZ_CD_H = 1.5, 168, 0.53, 0.45, 24, 8, 4
 SQZ_SLK, SQZ_RR, SQZ_SL_MIN, SQZ_SL_MAX, SQZ_H1_LIMIT = 2.0, 2.0, 0.004, 0.12, 180
-X1B_TRIG, X1B_CD_H, X1B_TOPK = 0.014, 8, 8   # legacy aliases kept for compatibility
+X1B_TRIG, X1B_CD_H, X1B_TOPK = 0.014, 4, 8   # legacy aliases kept for compatibility
 X1B_SLK, X1B_RR, X1B_SL_MIN, X1B_SL_MAX = SQZ_SLK, SQZ_RR, SQZ_SL_MIN, SQZ_SL_MAX
 SCAN_WORKERS = 8
 M5 = 300
@@ -244,7 +245,7 @@ def roll_h4_from_h1(h1):
 
 
 def x1s_quick_ok(h1_short):
-    """Fast pre-filter on the last ~120 H1 bars (~30 rolling H4 bars): red, body/range >= 0.45, close below the previous 10-candle low
+    """Fast pre-filter on the last ~120 H1 bars (~30 rolling H4 bars): red, body/range >= 0.45, close below the previous 6-candle low
     and a body near 1.2 ATR (ATR exactness needs the longer history fetched afterwards)."""
     h4 = roll_h4_from_h1(h1_short)
     if len(h4) < X1S_DON + 15: return False
@@ -258,8 +259,8 @@ def x1s_quick_ok(h1_short):
 
 
 def x1s_h4_signal(h4):
-    """P12S Direct SELL signal on the LAST closed rolling-H4 candle (14 Dec 2026):
-    red candle, body/range >= 0.45, body >= 1.2 * ATR14(H4), close below the lowest low of the previous 10 rolling-H4 candles.
+    """P12S-HF Direct SELL signal on the LAST closed rolling-H4 candle (16 Dec 2026):
+    red candle, body/range >= 0.45, body >= 1.2 * ATR14(H4), close below the lowest low of the previous 6 rolling-H4 candles.
     Returns (atr4, body_atr, level) or None."""
     n = len(h4)
     if n < 30: return None
@@ -275,16 +276,18 @@ def x1s_h4_signal(h4):
 
 
 def sqza_h1_signal(h1):
-    """SQZ-A Direct BUY signal on the LAST closed H1 candle (14 Dec 2026):
-    H1 close > highest high of prior 24 closed H1 bars (i-24..i-1), volume surge vs1 >= 1.5x (vs 168h mean incl. current bar),
-    taker buy quote ratio tbr1 >= 0.53, SL = 2.0 * ATR14(H1) within 0.4%..12%.
+    """SQZ-A Direct BUY signal on the LAST closed H1 candle (16 Dec 2026):
+    H1 close > highest high of prior 24 closed H1 bars (i-24..i-1), green body/range >= 0.45,
+    volume surge vs1 >= 1.5x (vs 168h mean incl. current bar), taker buy quote ratio tbr1 >= 0.53,
+    SL = 2.0 * ATR14(H1) within 0.4%..12%.
     Returns (atr1, vs1, tbr1, hi24, sl_px) or None."""
     n = len(h1)
     if n < SQZ_VOL_WIN: return None
     last = h1[-1]
-    cl, qv = last[4], last[5]
+    op, hi, lo, cl, qv = last[1], last[2], last[3], last[4], last[5]
     tbq = last[6] if len(last) > 6 else 0.0
-    if not (cl > 0 and qv > 0): return None
+    rng = hi - lo
+    if not (cl > 0 and qv > 0 and rng > 0 and cl > op and (cl - op) / rng >= SQZ_BR): return None
     hi24 = max(r[2] for r in h1[-(SQZ_HI_WIN + 1):-1])
     if not (cl > hi24): return None
     tbr1 = tbq / qv
@@ -804,7 +807,7 @@ class Bot:
                     log.warning('%s: %s', sym, e)
         out.sort()
         self.liq = {'day': day, 'syms': out, 'd1_dn': d1_dn, 'd1_up20': d1_up20, 'vol30': vol30, 'iv_map': iv_map}
-        log.info('%d koin likuid hari ini (%d >= $50jt utk P12S, %d D1<EMA50, %d D1>EMA20)',
+        log.info('%d koin likuid hari ini (%d >= $30jt utk P12S, %d D1<EMA50, %d D1>EMA20)',
                  len(out), sum(1 for v in vol30.values() if v >= X1S_MIN_VOL), sum(1 for v in d1_dn.values() if v), sum(1 for v in d1_up20.values() if v))
         return out
 
@@ -828,10 +831,10 @@ class Bot:
 
     # ----- signals (PAIR A: P12S Direct SELL B-F2-live + SQZ-A Direct BUY, 100% Market, Pure 1:2, ZERO auto-close) -----
     def scan_x1s(self, now_s, h1_close_ts):
-        """P12S Direct SELL (B-F2-live) at every H1 close (NO H1 retest):
+        """P12S-HF Direct SELL (2026.12.16.1) at every H1 close (NO H1 retest):
         1) BTC 24h return >= -3% (fail-closed if unreadable).
-        2) Altcoin >= $50M/day, D1 < EMA50, not in 4h persisted cooldown.
-        3) Rolling-H4 strong red candle (body >= 1.2 ATR14(H4), br >= 0.45) closing below lowest low of prior 10 rolling-H4 bars.
+        2) Altcoin >= $30M/day, D1 < EMA50, not in 4h persisted cooldown.
+        3) Rolling-H4 strong red candle (body >= 1.2 ATR14(H4), br >= 0.45) closing below lowest low of prior 6 rolling-H4 bars.
         4) Dual funding gate >= 0 (settled >= 0 AND self-computed current >= 0, FAIL-CLOSED).
         5) Direct Market SELL, SL = entry + 1.4*ATR14(H4) (0.4%..5.0%), TP = 2.0R, ranked by body/ATR descending."""
         if not self.cfg.get('xs_enabled') or int(self.cfg.get('max_xs_positions') or 0) <= 0: return []
@@ -907,10 +910,10 @@ class Bot:
         return [x[2] for x in cands]
 
     def scan_x1b(self, now_s, h1_close_ts):
-        """SQZ-A Direct BUY at every H1 close (NO retest, NO slow BTC D1 EMA50 gate):
+        """SQZ-A Direct BUY (2026.12.16.1) at every H1 close (NO retest, NO slow BTC D1 EMA50 gate):
         1) BTC 4h return > 0% (fail-closed if unreadable).
-        2) Altcoin >= $20M/day, D1 > EMA20, not in 8h persisted cooldown.
-        3) H1 close > prior 24h high, volume surge vs1 >= 1.5x (168h mean incl. current bar), taker buy ratio tbr1 >= 53%.
+        2) Altcoin >= $20M/day, D1 > EMA20, not in 4h persisted cooldown.
+        3) H1 close > prior 24h high, green body/range >= 45%, volume surge vs1 >= 1.5x (168h mean incl. current bar), taker buy ratio tbr1 >= 53%.
         4) Dual funding gate <= 0 (settled <= 0 AND self-computed current <= 0, FAIL-CLOSED).
         5) Rank by vs1 descending, take Top-8, Direct Market BUY, SL = entry - 2.0*ATR14(H1) (0.4%..12%), Pure TP 2.0R."""
         if not self.cfg.get('xb_enabled') or int(self.cfg.get('max_xb_positions') or 0) <= 0: return []
@@ -951,7 +954,8 @@ class Bot:
                 log.info('SQZ-A %s dilewati dual funding (settled=%s, cur=%s)', sym,
                          'None' if f_set is None else f'{f_set*100:+.4f}%', 'None' if f_cur is None else f'{f_cur*100:+.4f}%')
                 return None
-            return vs1, sym, (sym, 'BUY', sl, cl, hi24, 'xb', {'rr': SQZ_RR, 'vs1': vs1, 'tbr1': tbr1, 'f_set': f_set, 'f_cur': f_cur})
+            br1 = (cl - h1[-1][1]) / max(1e-12, h1[-1][2] - h1[-1][3])
+            return vs1, sym, (sym, 'BUY', sl, cl, hi24, 'xb', {'rr': SQZ_RR, 'vs1': vs1, 'tbr1': tbr1, 'br1': br1, 'f_set': f_set, 'f_cur': f_cur})
 
         ranked = []
         if targets:
@@ -1258,10 +1262,11 @@ class Bot:
                 if cw == 0:
                     shadow_write(at_ms, sym, side, strat, 'lewat_konfirmasi', cf); continue
             else:
-                vs1 = float(meta.get('vs1') or 0); tbr1 = float(meta.get('tbr1') or 0)
+                vs1 = float(meta.get('vs1') or 0); tbr1 = float(meta.get('tbr1') or 0); br1 = float(meta.get('br1') or 0)
                 f_set = meta.get('f_set'); f_cur = meta.get('f_cur')
                 f_txt = f" Fund {f_set*100:+.3f}%/{f_cur*100:+.3f}%✓" if (f_set is not None and f_cur is not None) else ''
-                cf = {'w': 1.0, 'score': 1, 'max': 1, 'text': f"Konf: Vol {vs1:.1f}× TBR {tbr1*100:.0f}%{f_txt}"}
+                b_txt = f" Body {br1*100:.0f}%" if br1 > 0 else ''
+                cf = {'w': 1.0, 'score': 1, 'max': 1, 'text': f"Konf: Vol {vs1:.1f}× TBR {tbr1*100:.0f}%{b_txt}{f_txt}"}
                 cw = 1.0
                 log.info('%s %s %s %s -> lolos', nm, side, sym, cf['text'])
             if not self.cfg['dry_run'] and len(n_side[strat]) >= cap[strat]:
@@ -1623,8 +1628,8 @@ class Bot:
         on = lambda p: self.cfg.get(f'{p}_enabled') and int(self.cfg.get(f'max_{p}_positions') or 0) > 0
         stop = float(self.cfg.get('stop_balance_usdt') or 0); mx = int(self.cfg.get('max_loss_streak') or 0)
         lines = [f"🟢 Bot 1 SELL + 1 BUY (Direct · Pure 1:2) aktif · {'TESTNET' if self.cfg['testnet'] else 'akun asli'}" + (' · DRY RUN' if self.cfg['dry_run'] else ''),
-                 f"P12S   {'SELL ≥$50jt · H4 jebol 10 candle + Dual Funding ≥0 · SL 1,4 ATR (≤5%) · Pure 1:2 · maks ' + str(self.cfg['max_xs_positions']) if on('xs') else 'mati'}",
-                 f"SQZ-A  {'BUY ≥$20jt · Break 24j + Vol ≥1,5× + TBR ≥53% + Dual Funding ≤0 · SL 2,0 ATR · Pure 1:2 · maks ' + str(self.cfg['max_xb_positions']) if on('xb') else 'mati'}",
+                 f"P12S   {'SELL ≥$30jt · H4 jebol 6 candle + Dual Funding ≥0 · SL 1,4 ATR (≤5%) · Pure 1:2 · maks ' + str(self.cfg['max_xs_positions']) if on('xs') else 'mati'}",
+                 f"SQZ-A  {'BUY ≥$20jt · Break 24j + Body ≥45% + Vol ≥1,5× + TBR ≥53% + Dual Funding ≤0 · SL 2,0 ATR · Pure 1:2 · maks ' + str(self.cfg['max_xb_positions']) if on('xb') else 'mati'}",
                  f"Exit   100% Market langsung (NO retest · NO partial · NO BE · ZERO auto-close)",
                  f"Risiko {self.risk_text()} per trade · maks {int(float(self.cfg.get('gross_r_max') or 0))} posisi P12S+SQZ-A bersamaan",
                  f"Rem    {str(mx) + ' SL beruntun' if mx > 0 else 'beruntun mati'} · saldo {'$' + usd(stop) if stop > 0 else 'mati'}"]

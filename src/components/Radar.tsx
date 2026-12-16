@@ -17,7 +17,7 @@ import RadarGuide from './RadarGuide';
 
 const CandleChart = dynamic(() => import('./CandleChart'), { ssr: false });
 
-/* Radar (bot 2026.12.15.1): coins close to a P12S Direct SELL or SQZ-A BUY signal (bot rules on public Binance data, levels rebuilt
+/* Radar (bot 2026.12.16.1): coins close to a P12S-HF Direct SELL or SQZ-A BUY signal (bot rules on public Binance data, levels rebuilt
  * every H1 close, live price each second). Both enter at Market on the H1 close, no retest. The BTC regime filters live in Info radar;
  * the coin sheet lists every entry gate of its strategy (funding, BTC, volume) with live numbers. 'l8' / 'ob' and the stages 'wait_green' / 'rtx' are retired and
  * only render if an old cached list still holds them. Read only. */
@@ -179,15 +179,15 @@ function GateRow({ c }: { c: Check }) {
   </li>;
 }
 
-/** every real entry gate of the coin's strategy, with the live numbers from the radar (bot 2026.12.15.1) */
+/** every real entry gate of the coin's strategy, with the live numbers from the radar (bot 2026.12.16.1) */
 function coinChecks(it: Item, v: RadarView | null, cdMs?: number): Check[] | null {
   const d = it.dist;
   const brk = (k: string, sub: string): Check => ({ k, sub, val: d == null ? '–' : d <= 0 ? 'Tembus' : atrs(d), st: d == null ? 'unknown' : d <= 0 ? 'pass' : 'wait' });
-  const cdRow = cdMs && cdMs > 0 ? [{ k: 'Cooldown koin', sub: it.strat === 'xs' ? 'jeda 4 jam' : 'jeda 8 jam', val: `Sisa ${fmtCd(cdMs)}`, st: 'hold' as Gate }] : [];
+  const cdRow = cdMs && cdMs > 0 ? [{ k: 'Cooldown koin', sub: 'jeda 4 jam', val: `Sisa ${fmtCd(cdMs)}`, st: 'hold' as Gate }] : [];
   if (it.strat === 'xs') {
     const cf = v?.confirm ?? null, top = cf?.top ?? null, r24 = v?.btcDrop ?? null;
     return [
-      brk('Harga tembus low 10 H4', 'H4 tutup merah ≥ 1,2 ATR'),
+      brk('Harga tembus low 6 H4', 'H4 tutup merah ≥ 1,2 ATR'),
       { k: 'Funding settled', sub: 'perlu ≥ 0', val: fund(it.fundSet), st: gate(it.fundSet, (x) => x >= 0) },
       { k: 'Funding berjalan', sub: 'perlu ≥ 0', val: fund(it.fundCur), st: gate(it.fundCur, (x) => x >= 0) },
       { k: 'BTC 24 jam', sub: 'perlu ≥ −3%', val: ret(r24), st: gate(r24, (x) => x >= -0.03) },
@@ -197,9 +197,11 @@ function coinChecks(it: Item, v: RadarView | null, cdMs?: number): Check[] | nul
     ];
   }
   if (it.strat === 'xb') {
-    const r4 = v?.btcRet4 ?? v?.confirm?.btcRet4 ?? null, vs = it.vs1 ?? null, tb = it.tbr1 == null ? null : share(it.tbr1);
+    const r4 = v?.btcRet4 ?? v?.confirm?.btcRet4 ?? null, vs = it.vs1 ?? null, tb = it.tbr1 == null ? null : share(it.tbr1), br = it.br1 ?? null;
     return [
       brk('Harga tembus high 24j', 'tutup H1 di atas level'),
+      { k: 'Body candle H1', sub: 'perlu hijau ≥ 45%', val: br == null ? '–' : `${(br * 100).toFixed(0)}%`,
+        st: gate(br, (x) => x >= 0.45, 'wait'), meter: br == null ? undefined : clamp01(br) },
       { k: 'Funding settled', sub: 'perlu ≤ 0', val: fund(it.fundSet), st: gate(it.fundSet, (x) => x <= 0) },
       { k: 'Funding berjalan', sub: 'perlu ≤ 0', val: fund(it.fundCur), st: gate(it.fundCur, (x) => x <= 0) },
       { k: 'Volume H1 (vs 7 hari)', sub: 'perlu ≥ 1,5×', val: vs == null ? '–' : `${vs.toFixed(2).replace('.', ',')}×`,
@@ -247,13 +249,13 @@ export default function Radar({ tz }: { tz: string }) {
     const id = window.setInterval(() => { setNowMs(Date.now()); if (document.visibilityState === 'visible') load(); }, 60_000);
     return () => { off = true; window.clearInterval(id); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  // Active coin cooldown map from recent journal entries (4h for P12S 'xs', 8h for SQZ-A 'xb')
+  // Active coin cooldown map from recent journal entries (4h for both P12S 'xs' and SQZ-A 'xb')
   const cdMap = useMemo(() => {
     const out: Record<string, number> = {};
     for (const t of j?.trades ?? []) {
       if (t.strategy !== 'xs' && t.strategy !== 'xb') continue;
       const c = coinOf(t); if (!c || !t.openedAt) continue;
-      const cdDur = t.strategy === 'xs' ? 4 * 3_600_000 : 8 * 3_600_000;
+      const cdDur = 4 * 3_600_000;
       const rem = t.openedAt + cdDur - nowMs;
       if (rem > 0) {
         const k = `${t.strategy}:${c}USDT`;
@@ -284,7 +286,8 @@ export default function Radar({ tz }: { tz: string }) {
     const tbr1 = base.strat === 'xb' && liveFlow.qv1 != null && liveFlow.qv1 > 0 && liveFlow.tbq1 != null
       ? liveFlow.tbq1 / liveFlow.qv1
       : base.tbr1;
-    return { ...base, price, dist, fundCur, fundOk, vs1, tbr1 };
+    const br1 = base.strat === 'xb' && liveFlow.br1 != null ? liveFlow.br1 : base.br1;
+    return { ...base, price, dist, fundCur, fundOk, vs1, tbr1, br1 };
   }, [open, items, liveFlow]);
   const checkedAt = v?.builtAt ? new Date(v.builtAt).toLocaleTimeString('id-ID', { timeZone: tz, hour: '2-digit', minute: '2-digit' }) : undefined;
   return <section className="group">

@@ -246,7 +246,7 @@ function sfx(kind: 'clap' | 'whip' | 'ding' | 'fanfare' | 'chirp') {
     if (kind === 'chirp') for (let i = 0; i < 3; i++) { const o = ac.createOscillator(), g = ac.createGain(), st = t0 + i * 0.16; o.frequency.setValueAtTime(3200, st); o.frequency.exponentialRampToValueAtTime(4800, st + 0.07); g.gain.setValueAtTime(0.0001, st); g.gain.exponentialRampToValueAtTime(0.06, st + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, st + 0.09); o.connect(g); g.connect(out); o.start(st); o.stop(st + 0.1); }
   } catch { /* no audio on this device */ }
 }
-/** Radar (bot 2026.12.14.2): coins close to a signal, from the Trade page radar. ALT watches P12S (SELL), BIG watches SQZ-A (BUY).
+/** Radar (bot 2026.12.16.1): coins close to a signal, from the Trade page radar. ALT watches P12S (SELL), BIG watches SQZ-A (BUY).
  *  A coin held by its dual funding gate (fundOk false) stays red ('far') in radarGauge, so it never raises an alert here. */
 let RADAR: NonNullable<OfficeData['radar']> = [];
 const radarGaugeOf = (x: NonNullable<OfficeData['radar']>[number]) => radarGauge({ strat: x.strat === 'xb' || x.strat === 'l8' || x.strat === 'ob' ? x.strat : 'xs', stage: x.stage, dist: x.dist, zt: x.zt, zb: x.zb, atr: x.atr, fundOk: x.fundOk });
@@ -992,7 +992,7 @@ export function biz(data: OfficeData, now: number, botRisk?: BotRiskInfo | null)
       : streak >= 3 || todayPct <= -5 || brakeNear || riskWarn ? 'WASPADA'
       : 'RISIKO AMAN';
   const why = brakeHit ? `Rem saldo $${Math.round(stopBal!)} tersentuh`
-    : riskDanger ? `Risiko ${fmtPctId(riskPct!)} (aman ≤0,3%)`
+    : riskDanger ? `Risiko ${fmtPctId(riskPct!)} (aman ≤0,35%)`
     : streak >= 3 ? `SL ${streak}× beruntun`
     : todayPct <= -5 ? `Hari ini ${todayPct.toFixed(1).replace('.', ',')}%`
     : brakeNear ? `Saldo dekat rem $${Math.round(stopBal!)}`

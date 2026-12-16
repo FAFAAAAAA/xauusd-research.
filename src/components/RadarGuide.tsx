@@ -1,26 +1,26 @@
 'use client';
 import type { RadarGaugeTone } from '@/lib/core/radar-gauge';
 
-/* Info radar (bot 2026.12.15.1): P12S Direct SELL + SQZ-A BUY, both Market at the H1 close, no retest, Pure 1:2.
- * The gauge steps mirror radarGauge in src/lib/core/radar-gauge.ts (3 colours: red, yellow, green). Rules = 2-Lab audit, 14 Dec 2026. */
+/* Info radar (bot 2026.12.16.1): P12S-HF Direct SELL + SQZ-A BUY, both Market at the H1 close, no retest, Pure 1:2.
+ * The gauge steps mirror radarGauge in src/lib/core/radar-gauge.ts (3 colours: red, yellow, green). Rules = 2-Lab audit, 16 Dec 2026. */
 interface Stage { fill: number; tone: RadarGaugeTone; title: string; desc: string }
 
 const P12S_RULES: Array<[string, string]> = [
-  ['Koin', 'altcoin USDT perpetual (bukan BTC), volume 30 hari ≥ $50 juta/hari, candle D1 tutup di bawah EMA50.'],
-  ['Jebol kuat', 'candle H4 berjalan (4 jam terakhir) merah kuat: body ≥ 1,2 × ATR14 H4 dan ≥ 45% panjang candle, tutup di bawah low 10 candle H4 sebelumnya.'],
+  ['Koin', 'altcoin USDT perpetual (bukan BTC), volume 30 hari ≥ $30 juta/hari, candle D1 tutup di bawah EMA50.'],
+  ['Jebol kuat', 'candle H4 berjalan (4 jam terakhir) merah kuat: body ≥ 1,2 × ATR14 H4 dan ≥ 45% panjang candle, tutup di bawah low 6 candle H4 sebelumnya.'],
   ['SELL langsung', 'Market SELL saat H1 tutup, tanpa menunggu pantulan. Jeda 4 jam per koin dimulai sejak sinyal bentuk H4 valid (termasuk saat ditahan funding).'],
   ['Keluar', 'SL 1,4 × ATR14 H4 (0,4% sampai 5%), TP 2 × SL. Tanpa partial, BE, atau tutup otomatis.'],
 ];
 const P12S_STAGES: Stage[] = [
   { fill: 0.25, tone: 'far', title: 'Ditahan funding', desc: 'Harga sudah dekat, tapi funding belum ≥ 0 atau datanya belum terbaca.' },
-  { fill: 0.55, tone: 'near', title: 'Dekat low 10 candle H4', desc: 'Kurang dari 0,35 ATR di atas level, belum tembus.' },
+  { fill: 0.55, tone: 'near', title: 'Dekat low 6 candle H4', desc: 'Kurang dari 0,35 ATR di atas level, belum tembus.' },
   { fill: 1, tone: 'go', title: 'Low tembus', desc: 'Harga live di bawah level. Bot SELL saat H1 tutup bila candle H4 berjalan merah kuat.' },
 ];
 const SQZ_RULES: Array<[string, string]> = [
   ['Koin', 'altcoin USDT perpetual (bukan BTC), volume 30 hari ≥ $20 juta/hari, candle D1 tutup di atas EMA20.'],
-  ['Breakout', 'candle H1 tutup di atas high 24 jam sebelumnya.'],
+  ['Breakout kuat', 'candle H1 hijau kuat (body ≥ 45% panjang candle) tutup di atas high 24 jam sebelumnya.'],
   ['Tenaga beli', 'volume H1 ≥ 1,5 × rata-rata 7 hari dan pembeli agresif (taker buy) ≥ 53%.'],
-  ['BUY langsung', 'Market BUY saat H1 tutup. Bila sinyal banyak, lonjakan volume terbesar didahulukan (maks 8 kandidat/jam). Jeda 8 jam per koin.'],
+  ['BUY langsung', 'Market BUY saat H1 tutup. Bila sinyal banyak, lonjakan volume terbesar didahulukan (maks 8 kandidat/jam). Jeda 4 jam per koin.'],
   ['Keluar', 'SL 2,0 × ATR14 H1 (0,4% sampai 12%), TP 2 × SL. Tanpa partial, BE, atau tutup otomatis.'],
 ];
 const SQZ_STAGES: Stage[] = [
@@ -106,12 +106,12 @@ export default function RadarGuide() {
       </section>
 
       <section className="si-card">
-        <Head side="S" name="P12S · SELL langsung" lead="Jebol low 10 candle H4, SELL saat H1 tutup" chip="H4 → H1" />
+        <Head side="S" name="P12S · SELL langsung" lead="Jebol low 6 candle H4, SELL saat H1 tutup" chip="H4 → H1" />
         <div className="si-viz">
-          <svg viewBox="0 0 320 166" className="si-svg" role="img" aria-label="Ilustrasi P12S: candle H4 merah kuat tutup di bawah low 10 candle, Market SELL langsung saat H1 tutup, SL 1,4 ATR di atas, TP 2R di bawah. Syarat: funding minimal 0, L/S top trader BTC minimal 1,15, BTC 24 jam tidak turun lebih dari 3%">
-            {/* the 10-candle H4 low */}
+          <svg viewBox="0 0 320 166" className="si-svg" role="img" aria-label="Ilustrasi P12S: candle H4 merah kuat tutup di bawah low 6 candle, Market SELL langsung saat H1 tutup, SL 1,4 ATR di atas, TP 2R di bawah. Syarat: funding minimal 0, L/S top trader BTC minimal 1,15, BTC 24 jam tidak turun lebih dari 3%">
+            {/* the 6-candle H4 low */}
             <line x1="10" y1="56" x2="196" y2="56" stroke="var(--ink)" strokeWidth="1.1" strokeDasharray="3 2" opacity="0.6" />
-            <text x="12" y="71" className="si-lbl m">Low 10 candle H4</text>
+            <text x="12" y="71" className="si-lbl m">Low 6 candle H4</text>
             <MiniCandle x={28} o={30} cl={40} hi={26} lo={44} bull={false} />
             <MiniCandle x={52} o={40} cl={34} hi={31} lo={47} bull />
             <MiniCandle x={76} o={34} cl={46} hi={32} lo={56} bull={false} />
@@ -135,7 +135,7 @@ export default function RadarGuide() {
         <Rules items={P12S_RULES} />
         <p className="rd-g-sec">Arti garis di radar</p>
         <Stages rows={P12S_STAGES} />
-        <p className="rd-g-foot2">Backtest: median SL 3,60% · median tahan 22,5 jam · dicek tiap H1 tutup</p>
+        <p className="rd-g-foot2">Backtest: median SL 3,68% · median tahan 24 jam · dicek tiap H1 tutup</p>
       </section>
 
       <section className="si-card">
@@ -173,7 +173,7 @@ export default function RadarGuide() {
         <Rules items={SQZ_RULES} />
         <p className="rd-g-sec">Arti garis di radar</p>
         <Stages rows={SQZ_STAGES} />
-        <p className="rd-g-foot2">Backtest: median SL 3,52% · median tahan 11 jam · dicek tiap H1 tutup</p>
+        <p className="rd-g-foot2">Backtest: median SL 3,59% · median tahan 11 jam · dicek tiap H1 tutup</p>
       </section>
 
       <section className="si-card">
@@ -195,8 +195,8 @@ export default function RadarGuide() {
             <span><strong>Funding ganda · P12S &amp; SQZ-A</strong>Funding terakhir yang sudah dibayar dan perkiraan funding berjalan harus sama arah. P12S butuh keduanya ≥ 0 (pasar ramai long), SQZ-A butuh keduanya ≤ 0 (pasar ramai short). Data tidak terbaca berarti sinyal dilewati. Selalu aktif.</span>
           </li>
           <li>
-            <span className="rd-g-key">1,5× · 53%</span>
-            <span><strong>Volume &amp; pembeli agresif · SQZ-A</strong>Candle H1 breakout harus bervolume minimal 1,5 × rata-rata 7 hari, dan minimal 53% transaksinya beli agresif (taker buy).</span>
+            <span className="rd-g-key">1,5× · 53% · 45%</span>
+            <span><strong>Volume, pembeli &amp; body · SQZ-A</strong>Candle H1 breakout harus hijau kuat (body ≥ 45% panjang candle), bervolume minimal 1,5 × rata-rata 7 hari, dan minimal 53% transaksinya beli agresif (taker buy).</span>
           </li>
           <li>
             <span className="rd-g-key">−3% · &gt; 0%</span>

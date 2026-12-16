@@ -85,10 +85,10 @@ export function liveSignalFrom(extra: Record<string, unknown> | null | undefined
 /** Drift check (research 28 Nov 2026): sum of R of the last 20 closed live trades of a bot part vs the backtest.
  *  limit = 5th percentile of 20 trades in a row in the backtest (crypto_final, 2021–Oct 2026, the lower of rolling and bootstrap).
  *  Below the limit = live is worse than 95% of the backtest stretches: look for the cause. Report only, the bot is never paused by this. */
-// 14 Dec 2026: active PAIR A portfolio (P12S Direct B-F2-live + SQZ-A-live, Pure 1:2 TP/SL, M30 154 coins Jan 2023 - Nov 2026,
+// 16 Dec 2026: active PAIR A portfolio (P12S-HF n6 >=$30M cap 8 + SQZ-A CD4 BR>=45% cap 6, Pure 1:2 TP/SL, M30 154 coins Jan 2023 - Nov 2026,
 // 20-trade rolling 5th pct & median R)
 export const DRIFT_LIMIT: Record<string, { limit: number; median: number }> = {
-  xs: { limit: -11.9, median: 6.2 }, xb: { limit: -5.5, median: 5.8 },
+  xs: { limit: -14.7, median: 6.2 }, xb: { limit: -2.9, median: 6.1 },
 };
 export interface DriftRow { strategy: string; n: number; sumR: number | null; limit: number; median: number; status: 'ok' | 'waspada' | 'alarm' | 'kurang' }
 export function driftReport(trades: readonly JournalTrade[]): DriftRow[] {

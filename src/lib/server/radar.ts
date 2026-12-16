@@ -1,15 +1,15 @@
 /**
  * Radar: coins that are CLOSE to a bot signal, read from Binance public market data with the bot's own rules
- * (public/bot/snr_bot.py 2026.12.14.2: clean 1 SELL P12S Direct B-F2 + 1 BUY SQZ-A, Pure 1:2 TP/SL). Nothing is traded here.
+ * (public/bot/snr_bot.py 2026.12.16.1: clean 1 SELL P12S-HF + 1 BUY SQZ-A, Pure 1:2 TP/SL). Nothing is traded here.
  *
- *  P12S Direct SELL (xs, B-F2-live): liquid USDT altcoins (30 d avg >= $50M, non-BTC, >= 31 daily bars), D1 < EMA50(D1).
+ *  P12S-HF Direct SELL (xs): liquid USDT altcoins (30 d avg >= $30M, non-BTC, >= 60 daily bars), D1 < EMA50(D1).
  *                  A strong red rolling-H4 candle (body >= 1.2 ATR14(H4), body/range >= 0.45) closes below the lowest low of
- *                  the previous 10 rolling-H4 candles. Direct Market SELL at H1 close (NO H1 retest).
+ *                  the previous 6 rolling-H4 candles. Direct Market SELL at H1 close (NO H1 retest).
  *                  Orderflow: BTC Top-Trader Position L/S >= 1.15 (confirm_live) AND dual funding >= 0 (fail-closed).
  *                  SL = 1.4 ATR14(H4) (0.4%..5%), TP = 2x SL (Pure 1:2). Anti-flush: held when BTC 24h return < -3%.
- *  SQZ-A Direct BUY (xb, SQZ-A-live): liquid USDT altcoins (30 d avg >= $20M, non-BTC, >= 31 daily bars), D1 > EMA20(D1),
- *                  BTC 4h return > 0%. H1 closes above the prior 24h high with volume surge >= 1.5x (168h mean) and
- *                  aggressive buyer ratio (taker buy quote / quote volume) >= 53%, AND dual funding <= 0 (fail-closed).
+ *  SQZ-A Direct BUY (xb): liquid USDT altcoins (30 d avg >= $20M, non-BTC, >= 31 daily bars), D1 > EMA20(D1),
+ *                  BTC 4h return > 0%. H1 closes above the prior 24h high with green body/range >= 45%, volume surge >= 1.5x
+ *                  (168h mean), aggressive buyer ratio (taker buy quote / quote volume) >= 53%, AND dual funding <= 0 (fail-closed).
  *                  Direct Market BUY at H1 close, SL = 2.0 ATR14(H1) (0.4%..12%), TP = 2x SL (Pure 1:2).
  */
 import { radarDist } from '../core/radar-gauge';
@@ -21,13 +21,13 @@ const H1 = 3_600_000, H4 = 4 * H1;
 const NOT_COINS = new Set(['USDCUSDT', 'BTCDOMUSDT', 'FDUSDUSDT', 'USDPUSDT', 'TUSDUSDT', 'DEFIUSDT']);
 
 const MIN_VOL = 20_000_000;
-const XS_MIN_VOL = 50_000_000;
-const XS_SLK = 1.4, XS_BODY = 1.2, XS_BR = 0.45, XS_SL_MIN = 0.004, XS_SL_MAX = 0.05, XS_BTC_DROP = -0.03, XS_DON = 10;
+const XS_MIN_VOL = 30_000_000;
+const XS_SLK = 1.4, XS_BODY = 1.2, XS_BR = 0.45, XS_SL_MIN = 0.004, XS_SL_MAX = 0.05, XS_BTC_DROP = -0.03, XS_DON = 6;
 const XB_SLK = 2.0, XB_SL_MIN = 0.004, XB_SL_MAX = 0.12;
 const TOP_MIN = 1.15;
 const NEAR_XS = 1.0, NEAR_XB = 1.5;
 
-export const RADAR_VERSION = 11;
+export const RADAR_VERSION = 12;
 
 export type K = [number, number, number, number, number, number];   // open ms, o, h, l, c, quote volume
 export type K7 = [number, number, number, number, number, number, number]; // + taker buy quote volume (r[10])
@@ -54,6 +54,7 @@ export interface RadarBase {
   fundOk?: boolean;
   vs1?: number | null;
   tbr1?: number | null;
+  br1?: number | null;
   avgQv168?: number | null;
 }
 
@@ -168,7 +169,7 @@ const vol30 = (d1: K[]) => d1.slice(-30).reduce((s, r) => s + r[5], 0) / Math.mi
 /** PAIR A evaluates both P12S Direct (rolling H4) and SQZ-A (H1) on every H1 close. */
 export const radarBar = (now: number) => Math.floor(now / H1) * H1;
 
-/** Lowest low of the 10 rolling-H4 candles before index k (snr_bot.py X1S_DON) */
+/** Lowest low of the 6 rolling-H4 candles before index k (snr_bot.py X1S_DON) */
 export function donLevel(h4: K[], k: number): number {
   let m = Infinity;
   for (let j = Math.max(0, k - XS_DON); j < k; j++) m = Math.min(m, h4[j][3]);
@@ -190,7 +191,7 @@ export function xsRecentBreakdown(h4: K[]): { k: number; breakCloseMs: number; l
   return null;
 }
 
-/** P12S Direct candidate (bot 2026.12.14.2): approaching the 10-candle rolling H4 low (SL = 1.4 ATR, 0.4%..5%, Pure 1:2, NO retest). */
+/** P12S-HF Direct candidate (bot 2026.12.16.1): approaching the 6-candle rolling H4 low (SL = 1.4 ATR, 0.4%..5%, Pure 1:2, NO retest). */
 export function xsCandidate(h4: K[]): { stage: RadarStage; level: number; trigger: number; sl: number; tp: number; atr: number } | null {
   const n = h4.length;
   if (n < 30) return null;
@@ -203,8 +204,8 @@ export function xsCandidate(h4: K[]): { stage: RadarStage; level: number; trigge
   return { stage: 'near', level: lv, trigger: lv, sl: lv + sd, tp: lv - 2 * sd, atr };
 }
 
-/** SQZ-A Direct BUY candidate (bot 2026.12.14.2): approaching the prior 24h H1 high (SL = 2.0 ATR H1, 0.4%..12%, Pure 1:2). */
-export function sqzCandidate(h1: K7[]): { stage: RadarStage; level: number; trigger: number; sl: number; tp: number; atr: number; vs1: number | null; tbr1: number | null; avgQv168: number | null } | null {
+/** SQZ-A Direct BUY candidate (bot 2026.12.16.1): approaching the prior 24h H1 high (SL = 2.0 ATR H1, 0.4%..12%, Pure 1:2). */
+export function sqzCandidate(h1: K7[]): { stage: RadarStage; level: number; trigger: number; sl: number; tp: number; atr: number; vs1: number | null; tbr1: number | null; br1: number | null; avgQv168: number | null } | null {
   const n = h1.length;
   if (n < 168) return null;
   const atr = wilderSeries(h1, 14)[n - 1], last = h1[n - 1], close = last[4];
@@ -220,7 +221,9 @@ export function sqzCandidate(h1: K7[]): { stage: RadarStage; level: number; trig
   const avgQv = sumQv / 168;
   const vs1 = avgQv > 0 ? last[5] / avgQv : null;
   const tbr1 = last[5] > 0 ? last[6] / last[5] : null;
-  return { stage: 'sqz', level: hi24, trigger: hi24, sl: hi24 - sd, tp: hi24 + 2 * sd, atr, vs1, tbr1, avgQv168: avgQv > 0 ? avgQv : null };
+  const rng = last[2] - last[3];
+  const br1 = rng > 0 ? (last[4] - last[1]) / rng : null;
+  return { stage: 'sqz', level: hi24, trigger: hi24, sl: hi24 - sd, tp: hi24 + 2 * sd, atr, vs1, tbr1, br1, avgQv168: avgQv > 0 ? avgQv : null };
 }
 
 /** Latest settled funding rate for one symbol (fail-closed: null if unavailable or older than 12h). */
@@ -287,7 +290,7 @@ export async function buildRadar(now: number, enabled: { xs: boolean; xb: boolea
       const fundOk = fundSet != null && fundCur != null && fundSet >= 0 && fundCur >= 0;
       items.push({
         sym, strat: 'xs', side: 'SELL', level: c.level, trigger: c.trigger, sl: c.sl, tp: c.tp, atr: c.atr,
-        note: `Direct SELL jebol low 10 candle H4 (body ≥ ${String(XS_BODY).replace('.', ',')} ATR) · SL 1,4 ATR · Pure 1:2`,
+        note: `Direct SELL jebol low 6 candle H4 (body ≥ ${String(XS_BODY).replace('.', ',')} ATR) · SL 1,4 ATR · Pure 1:2`,
         stage: 'near', fundSet, fundCur, fundOk,
       });
     });
@@ -313,8 +316,8 @@ export async function buildRadar(now: number, enabled: { xs: boolean; xb: boolea
       const fundOk = fundSet != null && fundCur != null && fundSet <= 0 && fundCur <= 0;
       items.push({
         sym, strat: 'xb', side: 'BUY', level: c.level, trigger: c.trigger, sl: c.sl, tp: c.tp, atr: c.atr,
-        note: 'Direct BUY break high 24 jam · vol ≥ 1,5× · TBR ≥ 53% · funding ≤ 0 · SL 2,0 ATR · Pure 1:2',
-        stage: 'sqz', fundSet, fundCur, fundOk, vs1: c.vs1, tbr1: c.tbr1, avgQv168: c.avgQv168,
+        note: 'Direct BUY break high 24 jam · body ≥ 45% · vol ≥ 1,5× · TBR ≥ 53% · funding ≤ 0 · SL 2,0 ATR · Pure 1:2',
+        stage: 'sqz', fundSet, fundCur, fundOk, vs1: c.vs1, tbr1: c.tbr1, br1: c.br1, avgQv168: c.avgQv168,
       });
     });
   }
@@ -421,8 +424,8 @@ export async function radarView(data: RadarData, now: number, ob?: ObRadar | nul
     if (b.strat === 'xs') {
       if (dist != null && (dist > NEAR_XS || dist < -1.5)) continue;
       let status = dist != null && dist <= 0
-        ? 'Tembus low 10 candle H4: Market SELL langsung jika H4 bergulir tutup merah ≥ 1,2 ATR'
-        : 'Menuju low 10 candle H4: Market SELL langsung saat H4 bergulir tutup merah ≥ 1,2 ATR di bawahnya';
+        ? 'Tembus low 6 candle H4: Market SELL langsung jika H4 bergulir tutup merah ≥ 1,2 ATR'
+        : 'Menuju low 6 candle H4: Market SELL langsung saat H4 bergulir tutup merah ≥ 1,2 ATR di bawahnya';
       let held: string | undefined;
       if (btcDrop != null && btcDrop < XS_BTC_DROP) held = 'Ditahan: BTC turun lebih dari 3% dalam 24 jam';
       else if (topHeld) held = `Ditahan: L/S top trader BTC ${(cf.top as number).toFixed(2).replace('.', ',')} di bawah 1,15`;
@@ -433,8 +436,8 @@ export async function radarView(data: RadarData, now: number, ob?: ObRadar | nul
     } else {
       if (dist != null && (dist > NEAR_XB || dist < -1.5)) continue;
       let status = dist != null && dist <= 0
-        ? 'Tembus high 24 jam: Market BUY langsung jika H1 tutup dengan vol ≥ 1,5× & TBR ≥ 53%'
-        : 'Mendekati high 24 jam: Market BUY langsung saat H1 tutup tembus + vol ≥ 1,5× & TBR ≥ 53%';
+        ? 'Tembus high 24 jam: Market BUY langsung jika H1 tutup hijau body ≥ 45%, vol ≥ 1,5× & TBR ≥ 53%'
+        : 'Mendekati high 24 jam: Market BUY langsung saat H1 tutup tembus + body ≥ 45%, vol ≥ 1,5× & TBR ≥ 53%';
       let held: string | undefined;
       if (btc4Held) held = `Ditahan: BTC 4 jam ${(btcRet4 as number * 100).toFixed(2).replace('.', ',')}% (butuh > 0%)`;
       else if (!fundOk) held = 'Ditahan: funding positif (SQZ-A butuh settled & berjalan ≤ 0)';

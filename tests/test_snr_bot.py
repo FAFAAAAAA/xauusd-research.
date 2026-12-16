@@ -262,14 +262,17 @@ class ObSwitchOffTest(unittest.TestCase):
 
 class V20261214UpgradeTest(unittest.TestCase):
     def test_defaults_and_remote_bounds_for_direct_p12s_and_sqza(self):
-        self.assertEqual(snr_bot.BOT_VERSION, '2026.12.15.1')
-        self.assertEqual(snr_bot.X1S_MIN_VOL, 50_000_000)
+        self.assertEqual(snr_bot.BOT_VERSION, '2026.12.16.1')
+        self.assertEqual(snr_bot.X1S_DON, 6)
+        self.assertEqual(snr_bot.X1S_MIN_VOL, 30_000_000)
         self.assertAlmostEqual(snr_bot.X1S_SLK, 1.4, places=6)
+        self.assertAlmostEqual(snr_bot.SQZ_BR, 0.45, places=6)
+        self.assertEqual(snr_bot.SQZ_CD_H, 4)
         self.assertEqual(snr_bot.DEFAULT_CONFIG['min_volume_usdt'], 20_000_000)
-        self.assertAlmostEqual(snr_bot.DEFAULT_CONFIG['risk_percent'], 0.30, places=6)
-        self.assertEqual(snr_bot.DEFAULT_CONFIG['max_xs_positions'], 6)
+        self.assertAlmostEqual(snr_bot.DEFAULT_CONFIG['risk_percent'], 0.35, places=6)
+        self.assertEqual(snr_bot.DEFAULT_CONFIG['max_xs_positions'], 8)
         self.assertEqual(snr_bot.DEFAULT_CONFIG['max_xb_positions'], 6)
-        self.assertEqual(snr_bot.DEFAULT_CONFIG['gross_r_max'], 10.0)
+        self.assertEqual(snr_bot.DEFAULT_CONFIG['gross_r_max'], 12.0)
         self.assertEqual(snr_bot.DEFAULT_CONFIG['max_loss_streak'], 30)
         self.assertFalse(snr_bot.DEFAULT_CONFIG['ob_enabled'])
         self.assertEqual(snr_bot.DEFAULT_CONFIG['max_ob_positions'], 0)
@@ -360,19 +363,25 @@ class V20261214UpgradeTest(unittest.TestCase):
         no_brk[-1][4] = 100.9
         self.assertIsNone(snr_bot.sqza_h1_signal(no_brk))
 
-    def test_scan_x1s_enforces_50m_volume_floor_and_cooldown(self):
+        # Weak body ratio (< 0.45) despite breaking high -> rejected (v2026.12.16.1 SQZ_BR = 0.45)
+        weak_br = [list(r) for r in bars]
+        # open=101.8, high=103.5, low=100.0, close=102.2 -> body=0.4, range=3.5 -> br=0.114 < 0.45
+        weak_br[-1] = [start_s + 169 * 3600, 101.8, 103.5, 100.0, 102.2, 2_000_000.0, 1_200_000.0]
+        self.assertIsNone(snr_bot.sqza_h1_signal(weak_br))
+
+    def test_scan_x1s_enforces_30m_volume_floor_and_cooldown(self):
         checked = []
         b = object.__new__(snr_bot.Bot)
-        b.cfg = {'xs_enabled': True, 'max_xs_positions': 6}
+        b.cfg = {'xs_enabled': True, 'max_xs_positions': 8}
         hb = 1_700_003_600
         b.st = {'xs_cd': {'COOLDOWNUSDT': hb - 3600}}
         b.api = None
         b.btc_24h = lambda now_s: 0.0
         b.liq = {
             'day': (hb + 20) // 86400,
-            'syms': ['LOWVOLUSDT', 'COOLDOWNUSDT', 'HIGHVOLUSDT'],
-            'd1_dn': {'LOWVOLUSDT': True, 'COOLDOWNUSDT': True, 'HIGHVOLUSDT': True},
-            'vol30': {'LOWVOLUSDT': 30_000_000.0, 'COOLDOWNUSDT': 60_000_000.0, 'HIGHVOLUSDT': 60_000_000.0},
+            'syms': ['LOWVOLUSDT', 'COOLDOWNUSDT', 'MIDVOLUSDT', 'HIGHVOLUSDT'],
+            'd1_dn': {'LOWVOLUSDT': True, 'COOLDOWNUSDT': True, 'MIDVOLUSDT': True, 'HIGHVOLUSDT': True},
+            'vol30': {'LOWVOLUSDT': 25_000_000.0, 'COOLDOWNUSDT': 60_000_000.0, 'MIDVOLUSDT': 35_000_000.0, 'HIGHVOLUSDT': 60_000_000.0},
             'iv_map': {},
         }
         b.liquid_coins = lambda now_s: b.liq['syms']
@@ -388,7 +397,7 @@ class V20261214UpgradeTest(unittest.TestCase):
         finally:
             snr_bot.closed_klines = orig_ck
             snr_bot.save_state = orig_save
-        self.assertEqual(checked, ['HIGHVOLUSDT'])
+        self.assertEqual(sorted(checked), ['HIGHVOLUSDT', 'MIDVOLUSDT'])
 
     def test_scan_x1s_starts_cooldown_even_when_dual_funding_rejects(self):
         # 2-Lab audit (2026.12.15.1): shape-valid P12S breakdowns start the 4h cooldown even if rejected by funding,
