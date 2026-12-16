@@ -16,7 +16,7 @@ export default function OfficeDock({ full = false, onSwipe }: { full?: boolean; 
   const [j, setJ] = usePeek<OfficeData>('/api/journal');
   const [now, setNow] = useState(() => Date.now());
   const [mark, setMark] = useState<Record<string, number>>({});
-  const btc = useBtcDay()?.pct ?? null;      // Bitcoin % today, for the board next to the H4 countdown
+  const btc = useBtcDay()?.pct ?? null;      // Bitcoin 24h % (matches P12S -3% gate), for the board next to the H4 countdown
   useEffect(() => {
     const load = () => call<OfficeData>('/api/journal').then(setJ).catch(() => {});
     load();

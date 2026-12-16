@@ -24,7 +24,7 @@ export interface OfficeData {
   trades: JournalTrade[]; binance?: Live; mt5?: Live;
   market?: Array<{ name: string; move: number }>;          // % change of gold / BTC over the last 15 minutes
   cal?: Array<{ title: string; at: number; impact?: 'high' | 'medium'; name?: string }>;               // big US news coming up (CPI, FOMC, NFP…)
-  btc?: number | null;                                       // Bitcoin % change today (from the 00:00 UTC daily open), realtime
+  btc?: number | null;                                       // Bitcoin rolling 24h % change (exact match to P12S -3% gate), realtime
   cashflow?: { crypto?: CashMove[]; forex?: CashMove[] };    // deposits / withdrawals / transfers reported by the bot and the EA
   radar?: Array<{ sym: string; strat: string; side: string; dist: number | null; stage?: 'near' | 'sqz' | 'wait_green' | 'rtx' | 'l8_gate' | 'l8_ready' | 'ob_limit' | 'ob_held'; at?: number; zt?: number; zb?: number; atr?: number; fundOk?: boolean }>;   // coins close to a bot signal (the Trade page radar)
 }
@@ -3810,12 +3810,13 @@ function drawBoards(c: C, room: number, wall: number, t: number) {
       c.font = '800 18px ui-monospace, Menlo, monospace'; c.fillStyle = '#ffffff'; c.fillText(hm, w / 2, h * 0.3);
       c.font = '700 5.6px ui-monospace, Menlo, monospace'; c.fillStyle = '#f2c230'; c.fillText(`${day}, ${d.getDate()} ${mon} ${d.getFullYear()}`, w / 2, h * 0.58);
       c.fillStyle = 'rgba(255,255,255,.14)'; c.fillRect(6, h * 0.7, w - 12, 0.6);
-      // bottom row: Bitcoin's % today on the left (green up, red down), then the H4 countdown
+      // bottom row: Bitcoin's rolling 24h % on the left (matches P12S -3% gate: green up, red down, bright pulse below -3%), then the H4 countdown
       // sizes are fitted to the board so the three parts never touch (−12.34% is the widest case)
       if (BTCP != null) {
         let f = 6.0; const txt = `${BTCP > 0 ? '+' : BTCP < 0 ? '−' : ''}${Math.abs(BTCP).toFixed(2)}%`;
         c.font = `800 ${f}px ui-monospace, Menlo, monospace`; while (f > 3.6 && c.measureText(txt).width > w * 0.3) { f -= 0.2; c.font = `800 ${f}px ui-monospace, Menlo, monospace`; }
-        c.fillStyle = BTCP > 0 ? '#2ee59d' : BTCP < 0 ? '#ff5a5a' : '#ffffff'; c.fillText(txt, w * 0.18, h * 0.84);
+        c.fillStyle = BTCP <= -3 ? (Math.floor(t * 2) % 2 ? '#ff5a5a' : '#ff9f43') : BTCP > 0 ? '#2ee59d' : BTCP < 0 ? '#ff5a5a' : '#ffffff';
+        c.fillText(txt, w * 0.18, h * 0.84);
         c.fillStyle = 'rgba(255,255,255,.18)'; c.fillRect(w * 0.355, h * 0.76, 0.6, h * 0.16);
       }
       c.font = '700 4.3px ui-monospace, Menlo, monospace'; c.fillStyle = '#86aed3'; c.fillText('H4', BTCP != null ? w * 0.43 : w * 0.24, h * 0.84);

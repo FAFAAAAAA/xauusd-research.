@@ -33,7 +33,7 @@ export default function TradePage() {
   const [showHist, setShowHist] = useState(false);
   const [histLimit, setHistLimit] = useState(10);
   const [detail, setDetail] = useState<JournalTrade | null>(null);
-  const btc = useBtcDay();                         // Bitcoin today (realtime, every 3 s)
+  const btc = useBtcDay();                         // Bitcoin 24h % (realtime, every 3 s, matches P12S -3% gate)
   const [btcOpen, setBtcOpen] = useState(false);   // tap the Bitcoin row: chart only
   const [fxOpen, setFxOpen] = useState<Inst | null>(null);   // tap a Forex price row: live chart
   const [info, setInfo] = useState<string | null>(null);   // tap a strategy card: rules + backtest
@@ -234,12 +234,12 @@ export default function TradePage() {
       <TradeDashboard trades={activeTrades} market={market} startKey={market === 'crypto' ? CRYPTO_ACTIVE.startKey : 'forex'} label={market === 'crypto' ? CRYPTO_ACTIVE.name : 'Forex'} tz={tz} live={market === 'crypto' ? j.binance ?? null : j.mt5 ?? null}
         cashflow={flowsAll}
         openSlot={<>
-          {/* Bitcoin today, above the open positions: % from today's daily open (00:00 UTC), tap for the chart */}
+          {/* Bitcoin 24h, above the open positions: rolling 24h % (same -3% gate as P12S), tap for the chart */}
           {market === 'crypto' ? <section className="group">
             <div className="hcards">
               <button className="hcard opencard btcday" aria-label="Bitcoin" onClick={() => setBtcOpen(true)}>
                 <span className="hc-side op-badge btc-badge" aria-hidden><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M8 5h5.5a3.5 3.5 0 0 1 0 7H8zM8 12h6.5a3.5 3.5 0 0 1 0 7H8zM8 5v14M10.5 3v2M14 3v2M10.5 19v2M14 19v2" /></svg></span>
-                <span className="op-left"><strong className="hc-name">Bitcoin</strong><span className="op-strat">Hari ini</span></span>
+                <span className="op-left"><strong className="hc-name">Bitcoin</strong><span className="op-strat">24 jam</span></span>
                 <span className={`op-pnl ${!btc ? 'mute' : btc.pct > 0 ? 'pos' : btc.pct < 0 ? 'neg' : ''}`}>{btc ? pctText(btc.pct) : '—'}</span>
               </button>
             </div>
