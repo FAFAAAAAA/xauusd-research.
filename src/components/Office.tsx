@@ -24,7 +24,8 @@ export interface OfficeData {
   trades: JournalTrade[]; binance?: Live; mt5?: Live;
   market?: Array<{ name: string; move: number }>;          // % change of gold / BTC over the last 15 minutes
   cal?: Array<{ title: string; at: number; impact?: 'high' | 'medium'; name?: string }>;               // big US news coming up (CPI, FOMC, NFP…)
-  btc?: number | null;                                       // Bitcoin rolling 24h % change (exact match to P12S -3% gate), realtime
+  btc?: number | null;                                       // Bitcoin % change today (from the 00:00 UTC daily open), realtime
+  btc24?: number | null;                                     // Bitcoin rolling 24h % change (exact match to P12S -3% gate), realtime
   cashflow?: { crypto?: CashMove[]; forex?: CashMove[] };    // deposits / withdrawals / transfers reported by the bot and the EA
   radar?: Array<{ sym: string; strat: string; side: string; dist: number | null; stage?: 'near' | 'sqz' | 'wait_green' | 'rtx' | 'l8_gate' | 'l8_ready' | 'ob_limit' | 'ob_held'; at?: number; zt?: number; zb?: number; atr?: number; fundOk?: boolean }>;   // coins close to a bot signal (the Trade page radar)
 }
@@ -3107,7 +3108,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
       { const v = view.current, vk = `${v.z}:${v.tx}:${v.ty}:${k}`; if (vk !== sprView) { sprView = vk; SPR.moving = Date.now(); } }
       const t = tm / 1000, wall = Date.now(), S0 = stRef.current;
       const S: Record<string, Status> = { ...S0, ...(EV.cur?.courier && wall < EV.cur.until ? { kurir: { label: 'TAMU', color: '#f2c230', sleep: false, tag: null } } : {}), ...(EV.cur?.guest && wall < EV.cur.until ? { tamu: { label: 'TAMU', color: '#f2c230', sleep: false, tag: null } } : {}), ...(EV.cur?.visitors && wall < EV.cur.until ? Object.fromEntries(EV.cur.visitors.map((v) => [v, { label: 'TAMU', color: '#f2c230', sleep: false, tag: null }])) : {}) };
-      CAL = dataRef.current.cal ?? []; BTCP = dataRef.current.btc ?? null; RADAR = dataRef.current.radar ?? [];
+      CAL = dataRef.current.cal ?? []; BTCP = dataRef.current.btc ?? null; BTCP24 = dataRef.current.btc24 ?? null; RADAR = dataRef.current.radar ?? [];
       if (wall - evAt > 500) { evAt = wall; scheduleEvents({ agents, S, wall, data: dataRef.current }); runScenes({ agents, S, wall, data: dataRef.current }); }
       for (const id of WORKERS) { const s = S[id]; MODES[id] = !s || s.label === 'BELUM AKTIF' || s.sleep ? 'off' : s.label.startsWith('POSISI') ? 'pos' : 'idle'; }
       MODES.tgSend = S.tg?.label === 'KIRIM PESAN' ? 'pos' : 'off';
@@ -3730,6 +3731,7 @@ function drawRadarBoard(c: C, t: number) {
 /* small wall boards: the H4 candle countdown (trading floor) and the clock + date (lobby) */
 let CAL: Array<{ title: string; at: number; impact?: 'high' | 'medium' }> = [];
 let BTCP: number | null = null;
+let BTCP24: number | null = null;
 /** company numbers for the office (set by the component): bills due and this month's salary */
 let BILLS: Array<{ key: string; name: string; idr: number; daysLeft: number }> = [];
 const BILL_SAID = new Set<string>();
@@ -3804,24 +3806,28 @@ function drawBoards(c: C, room: number, wall: number, t: number) {
       }
       c.textAlign = 'left'; c.textBaseline = 'alphabetic'; c.restore();
     }
-    const H4 = 4 * 3_600_000, left = H4 - (wall % H4);
-    const h4 = `${Math.floor(left / 3_600_000)}:${String(Math.floor((left % 3_600_000) / 60_000)).padStart(2, '0')}:${String(Math.floor((left % 60_000) / 1000)).padStart(2, '0')}`;
     board(7.1, 11.9, 98, 152, (w, h) => {
       c.font = '800 18px ui-monospace, Menlo, monospace'; c.fillStyle = '#ffffff'; c.fillText(hm, w / 2, h * 0.3);
       c.font = '700 5.6px ui-monospace, Menlo, monospace'; c.fillStyle = '#f2c230'; c.fillText(`${day}, ${d.getDate()} ${mon} ${d.getFullYear()}`, w / 2, h * 0.58);
       c.fillStyle = 'rgba(255,255,255,.14)'; c.fillRect(6, h * 0.7, w - 12, 0.6);
-      // bottom row: Bitcoin's rolling 24h % on the left (matches P12S -3% gate: green up, red down, bright pulse below -3%), then the H4 countdown
-      // sizes are fitted to the board so the three parts never touch (−12.34% is the widest case)
+      // bottom row: Bitcoin's % today on the left, then BTC 24h % (matches P12S -3% gate) on the right
+      // sizes are fitted to the board so all parts never touch (−12.34% is the widest case)
       if (BTCP != null) {
         let f = 6.0; const txt = `${BTCP > 0 ? '+' : BTCP < 0 ? '−' : ''}${Math.abs(BTCP).toFixed(2)}%`;
-        c.font = `800 ${f}px ui-monospace, Menlo, monospace`; while (f > 3.6 && c.measureText(txt).width > w * 0.3) { f -= 0.2; c.font = `800 ${f}px ui-monospace, Menlo, monospace`; }
-        c.fillStyle = BTCP <= -3 ? (Math.floor(t * 2) % 2 ? '#ff5a5a' : '#ff9f43') : BTCP > 0 ? '#2ee59d' : BTCP < 0 ? '#ff5a5a' : '#ffffff';
-        c.fillText(txt, w * 0.18, h * 0.84);
-        c.fillStyle = 'rgba(255,255,255,.18)'; c.fillRect(w * 0.355, h * 0.76, 0.6, h * 0.16);
+        c.font = `800 ${f}px ui-monospace, Menlo, monospace`; while (f > 3.6 && c.measureText(txt).width > w * 0.34) { f -= 0.2; c.font = `800 ${f}px ui-monospace, Menlo, monospace`; }
+        c.fillStyle = BTCP > 0 ? '#2ee59d' : BTCP < 0 ? '#ff5a5a' : '#ffffff'; c.fillText(txt, w * 0.2, h * 0.84);
+        c.fillStyle = 'rgba(255,255,255,.18)'; c.fillRect(w * 0.38, h * 0.76, 0.6, h * 0.16);
       }
-      c.font = '700 4.3px ui-monospace, Menlo, monospace'; c.fillStyle = '#86aed3'; c.fillText('H4', BTCP != null ? w * 0.43 : w * 0.24, h * 0.84);
-      { let f = BTCP != null ? 6.6 : 7.5; c.font = `800 ${f}px ui-monospace, Menlo, monospace`; while (BTCP != null && f > 4 && c.measureText(h4).width > w * 0.44) { f -= 0.2; c.font = `800 ${f}px ui-monospace, Menlo, monospace`; }
-        c.fillStyle = left < 60_000 && Math.floor(t * 4) % 2 ? '#ffffff' : '#f2c230'; c.fillText(h4, BTCP != null ? w * 0.72 : w * 0.62, h * 0.84); }
+      c.font = '700 4.2px ui-monospace, Menlo, monospace'; c.fillStyle = '#86aed3'; c.fillText('24J', BTCP != null ? w * 0.49 : w * 0.28, h * 0.84);
+      {
+        const txt24 = BTCP24 != null ? `${BTCP24 > 0 ? '+' : BTCP24 < 0 ? '−' : ''}${Math.abs(BTCP24).toFixed(2)}%` : '—';
+        let f = 6.0; c.font = `800 ${f}px ui-monospace, Menlo, monospace`;
+        while (f > 3.6 && c.measureText(txt24).width > w * 0.36) { f -= 0.2; c.font = `800 ${f}px ui-monospace, Menlo, monospace`; }
+        c.fillStyle = BTCP24 == null ? '#86aed3'
+          : BTCP24 < -3 ? (Math.floor(t * 2) % 2 ? '#ff5a5a' : '#ff9f43')
+          : BTCP24 > 0 ? '#2ee59d' : BTCP24 < 0 ? '#ff5a5a' : '#ffffff';
+        c.fillText(txt24, BTCP != null ? w * 0.77 : w * 0.64, h * 0.84);
+      }
     });
   }
 }

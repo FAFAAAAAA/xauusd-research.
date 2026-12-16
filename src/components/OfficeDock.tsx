@@ -16,7 +16,9 @@ export default function OfficeDock({ full = false, onSwipe }: { full?: boolean; 
   const [j, setJ] = usePeek<OfficeData>('/api/journal');
   const [now, setNow] = useState(() => Date.now());
   const [mark, setMark] = useState<Record<string, number>>({});
-  const btc = useBtcDay()?.pct ?? null;      // Bitcoin 24h % (matches P12S -3% gate), for the board next to the H4 countdown
+  const btcDay = useBtcDay();
+  const btc = btcDay?.pct ?? null;           // Bitcoin % today (00:00 UTC), left side of the wall board
+  const btc24 = btcDay?.pct24 ?? null;       // Bitcoin 24h % (matches P12S -3% gate), right side of the wall board
   useEffect(() => {
     const load = () => call<OfficeData>('/api/journal').then(setJ).catch(() => {});
     load();
@@ -102,7 +104,7 @@ export default function OfficeDock({ full = false, onSwipe }: { full?: boolean; 
   }, [full]);
   const cls = full ? 'office-home' : 'office-dock';
   const View = (p: { data: OfficeData; screen: ScreenLine[] }) => <Office data={p.data} now={now} screen={p.screen} full={full} onSwipe={onSwipe} />;
-  if (!j) return <div className={cls}>{View({ data: { trades: [], market, cal, btc, radar }, screen: [] })}</div>;   // the building shows at once, people appear when the data arrives
+  if (!j) return <div className={cls}>{View({ data: { trades: [], market, cal, btc, btc24, radar }, screen: [] })}</div>;   // the building shows at once, people appear when the data arrives
   // realtime floating P&L per crypto position from the mark price (falls back to the bot report)
   const posB: Record<string, number> = { ...(j.binance?.pos ?? {}) };
   let floatB = 0, liveB = false;
@@ -116,7 +118,7 @@ export default function OfficeDock({ full = false, onSwipe }: { full?: boolean; 
   }
   for (const v of Object.values(posB)) floatB += v;
   if (!liveB && j.binance) floatB = j.binance.upnl ?? floatB;
-  const data: OfficeData = { ...j, market, cal, btc, radar, binance: j.binance ? { ...j.binance, pos: posB } : j.binance };
+  const data: OfficeData = { ...j, market, cal, btc, btc24, radar, binance: j.binance ? { ...j.binance, pos: posB } : j.binance };
   const today = new Date(now); today.setHours(0, 0, 0, 0);
   const closedToday = j.trades.filter((t) => t.result !== 'open' && t.closedAt && t.closedAt >= today.getTime());
   // office money = Binance + MT5 (owner, 22 Nov 2026: MT5 is a real-money account now); MT5 floating comes from the EA report
