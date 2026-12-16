@@ -3810,23 +3810,21 @@ function drawBoards(c: C, room: number, wall: number, t: number) {
       c.font = '800 18px ui-monospace, Menlo, monospace'; c.fillStyle = '#ffffff'; c.fillText(hm, w / 2, h * 0.3);
       c.font = '700 5.6px ui-monospace, Menlo, monospace'; c.fillStyle = '#f2c230'; c.fillText(`${day}, ${d.getDate()} ${mon} ${d.getFullYear()}`, w / 2, h * 0.58);
       c.fillStyle = 'rgba(255,255,255,.14)'; c.fillRect(6, h * 0.7, w - 12, 0.6);
-      // bottom row: Bitcoin's % today on the left, then BTC 24h % (matches P12S -3% gate) on the right
-      // sizes are fitted to the board so all parts never touch (−12.34% is the widest case)
+      // bottom row: Bitcoin's % today on the left, BTC 24h % (-3% gate) on the right, cleanly split down the middle
       if (BTCP != null) {
-        let f = 6.0; const txt = `${BTCP > 0 ? '+' : BTCP < 0 ? '−' : ''}${Math.abs(BTCP).toFixed(2)}%`;
-        c.font = `800 ${f}px ui-monospace, Menlo, monospace`; while (f > 3.6 && c.measureText(txt).width > w * 0.34) { f -= 0.2; c.font = `800 ${f}px ui-monospace, Menlo, monospace`; }
-        c.fillStyle = BTCP > 0 ? '#2ee59d' : BTCP < 0 ? '#ff5a5a' : '#ffffff'; c.fillText(txt, w * 0.2, h * 0.84);
-        c.fillStyle = 'rgba(255,255,255,.18)'; c.fillRect(w * 0.38, h * 0.76, 0.6, h * 0.16);
+        let f = 6.2; const txt = `${BTCP > 0 ? '+' : BTCP < 0 ? '−' : ''}${Math.abs(BTCP).toFixed(2)}%`;
+        c.font = `800 ${f}px ui-monospace, Menlo, monospace`; while (f > 3.6 && c.measureText(txt).width > w * 0.42) { f -= 0.2; c.font = `800 ${f}px ui-monospace, Menlo, monospace`; }
+        c.fillStyle = BTCP > 0 ? '#2ee59d' : BTCP < 0 ? '#ff5a5a' : '#ffffff'; c.fillText(txt, w * 0.25, h * 0.84);
+        c.fillStyle = 'rgba(255,255,255,.18)'; c.fillRect(w * 0.5 - 0.3, h * 0.76, 0.6, h * 0.16);
       }
-      c.font = '700 4.2px ui-monospace, Menlo, monospace'; c.fillStyle = '#86aed3'; c.fillText('24J', BTCP != null ? w * 0.49 : w * 0.28, h * 0.84);
       {
         const txt24 = BTCP24 != null ? `${BTCP24 > 0 ? '+' : BTCP24 < 0 ? '−' : ''}${Math.abs(BTCP24).toFixed(2)}%` : '—';
-        let f = 6.0; c.font = `800 ${f}px ui-monospace, Menlo, monospace`;
-        while (f > 3.6 && c.measureText(txt24).width > w * 0.36) { f -= 0.2; c.font = `800 ${f}px ui-monospace, Menlo, monospace`; }
+        let f = 6.2; c.font = `800 ${f}px ui-monospace, Menlo, monospace`;
+        while (f > 3.6 && c.measureText(txt24).width > w * 0.42) { f -= 0.2; c.font = `800 ${f}px ui-monospace, Menlo, monospace`; }
         c.fillStyle = BTCP24 == null ? '#86aed3'
           : BTCP24 < -3 ? (Math.floor(t * 2) % 2 ? '#ff5a5a' : '#ff9f43')
           : BTCP24 > 0 ? '#2ee59d' : BTCP24 < 0 ? '#ff5a5a' : '#ffffff';
-        c.fillText(txt24, BTCP != null ? w * 0.77 : w * 0.64, h * 0.84);
+        c.fillText(txt24, BTCP != null ? w * 0.75 : w * 0.5, h * 0.84);
       }
     });
   }
