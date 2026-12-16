@@ -1,14 +1,14 @@
 /**
  * Radar: coins that are CLOSE to a bot signal, read from Binance public market data with the bot's own rules
- * (public/bot/snr_bot.py 2026.12.16.1: clean 1 SELL P12S-HF + 1 BUY SQZ-A, Pure 1:2 TP/SL). Nothing is traded here.
+ * (public/bot/snr_bot.py 2026.12.16.2: clean 1 SELL P12S-HF + 1 BUY SQZ-A + Perisai BTC H1 EMA, Pure 1:2 TP/SL). Nothing is traded here.
  *
  *  P12S-HF Direct SELL (xs): liquid USDT altcoins (30 d avg >= $30M, non-BTC, >= 60 daily bars), D1 < EMA50(D1).
  *                  A strong red rolling-H4 candle (body >= 1.2 ATR14(H4), body/range >= 0.45) closes below the lowest low of
  *                  the previous 6 rolling-H4 candles. Direct Market SELL at H1 close (NO H1 retest).
  *                  Orderflow: BTC Top-Trader Position L/S >= 1.15 (confirm_live) AND dual funding >= 0 (fail-closed).
- *                  SL = 1.4 ATR14(H4) (0.4%..5%), TP = 2x SL (Pure 1:2). Anti-flush: held when BTC 24h return < -3%.
+ *                  SL = 1.4 ATR14(H4) (0.4%..5%), TP = 2x SL (Pure 1:2). BTC shield: BTC 24h >= -3% AND BTC H1 < EMA50(H1).
  *  SQZ-A Direct BUY (xb): liquid USDT altcoins (30 d avg >= $20M, non-BTC, >= 31 daily bars), D1 > EMA20(D1),
- *                  BTC 4h return > 0%. H1 closes above the prior 24h high with green body/range >= 45%, volume surge >= 1.5x
+ *                  BTC 4h return > 0% AND BTC H1 > EMA20(H1). H1 closes above the prior 24h high with green body/range >= 45%, volume surge >= 1.5x
  *                  (168h mean), aggressive buyer ratio (taker buy quote / quote volume) >= 53%, AND dual funding <= 0 (fail-closed).
  *                  Direct Market BUY at H1 close, SL = 2.0 ATR14(H1) (0.4%..12%), TP = 2x SL (Pure 1:2).
  */
@@ -27,7 +27,7 @@ const XB_SLK = 2.0, XB_SL_MIN = 0.004, XB_SL_MAX = 0.12;
 const TOP_MIN = 1.15;
 const NEAR_XS = 1.0, NEAR_XB = 1.5;
 
-export const RADAR_VERSION = 12;
+export const RADAR_VERSION = 13;
 
 export type K = [number, number, number, number, number, number];   // open ms, o, h, l, c, quote volume
 export type K7 = [number, number, number, number, number, number, number]; // + taker buy quote volume (r[10])
@@ -85,6 +85,9 @@ export interface RadarData {
   btcRef24?: number | null;
   btcRet4?: number | null;
   btcRef4?: number | null;
+  btcClose?: number | null;
+  btcEma20?: number | null;
+  btcEma50?: number | null;
   btcUp: boolean;
   xb?: boolean;
   l8?: boolean;
@@ -246,7 +249,7 @@ export async function buildRadar(now: number, enabled: { xs: boolean; xb: boolea
     get(`${FAPI}/exchangeInfo`).catch(() => null),
     get(`${FAPI}/ticker/24hr`).catch(() => [] as any[]),
     get(`${FAPI}/premiumIndex`).catch(() => [] as any[]),
-    klines('BTCUSDT', '1h', 40, now).catch(() => [] as K[]),
+    klines('BTCUSDT', '1h', 260, now).catch(() => [] as K[]),
   ]);
   const trading = new Set<string>();
   for (const s of info?.symbols ?? []) if (s.contractType === 'PERPETUAL' && s.quoteAsset === 'USDT' && s.status === 'TRADING') trading.add(s.symbol);
@@ -264,7 +267,11 @@ export async function buildRadar(now: number, enabled: { xs: boolean; xb: boolea
   const btcRef24 = btcH1.length >= 24 ? btcH1[btcH1.length - 24][4] : null;
   const btcRet4 = btcH1.length >= 5 ? btcH1[btcH1.length - 1][4] / btcH1[btcH1.length - 5][4] - 1 : null;
   const btcRef4 = btcH1.length >= 4 ? btcH1[btcH1.length - 4][4] : null;
-  const btcUp = btcRet4 != null && btcRet4 > 0;
+  const btcClose = btcH1.length >= 1 ? btcH1[btcH1.length - 1][4] : null;
+  const btcCloses = btcH1.length >= 60 ? btcH1.map((r) => r[4]) : null;
+  const btcEma20 = btcCloses ? emaLast(btcCloses, 20) : null;
+  const btcEma50 = btcCloses ? emaLast(btcCloses, 50) : null;
+  const btcUp = btcRet4 != null && btcRet4 > 0 && (btcClose != null && btcEma20 != null ? btcClose > btcEma20 : true);
 
   const tickList: any[] = Array.isArray(tick) ? tick : [];
   const items: RadarBase[] = [];
@@ -324,7 +331,7 @@ export async function buildRadar(now: number, enabled: { xs: boolean; xb: boolea
 
   if (!btcH1.length && (enabled.xs || enabled.xb)) FAILED += 5;
   return {
-    v: RADAR_VERSION, bar, builtAt: Date.now(), btcDrop, btcRef24, btcRet4, btcRef4, btcUp,
+    v: RADAR_VERSION, bar, builtAt: Date.now(), btcDrop, btcRef24, btcRet4, btcRef4, btcClose, btcEma20, btcEma50, btcUp,
     xb: enabled.xb, l8: false, cf: enabled.cf !== false, items, tried: TRIED, failed: FAILED,
   };
 }
@@ -402,11 +409,17 @@ export async function radarView(data: RadarData, now: number, ob?: ObRadar | nul
   const liveBtc = px['BTCUSDT'];
   const btcDrop = liveBtc != null && data.btcRef24 ? liveBtc / data.btcRef24 - 1 : data.btcDrop;
   const btcRet4 = liveBtc != null && data.btcRef4 ? liveBtc / data.btcRef4 - 1 : (data.btcRet4 ?? null);
-  const btcUp = btcRet4 != null ? btcRet4 > 0 : data.btcUp;
+  const btcEma50Live = liveBtc != null && data.btcEma50 != null ? (2 / 51) * liveBtc + (49 / 51) * data.btcEma50 : (data.btcEma50 ?? null);
+  const btcEma20Live = liveBtc != null && data.btcEma20 != null ? (2 / 21) * liveBtc + (19 / 21) * data.btcEma20 : (data.btcEma20 ?? null);
+  const btcDistEma50 = liveBtc != null && btcEma50Live ? liveBtc / btcEma50Live - 1 : (data.btcClose != null && data.btcEma50 ? data.btcClose / data.btcEma50 - 1 : null);
+  const btcDistEma20 = liveBtc != null && btcEma20Live ? liveBtc / btcEma20Live - 1 : (data.btcClose != null && data.btcEma20 ? data.btcClose / data.btcEma20 - 1 : null);
+  const btcUp = btcRet4 != null ? (btcRet4 > 0 && (btcDistEma20 == null || btcDistEma20 > 0)) : data.btcUp;
 
   const cfOn = data.cf !== false;
   const topHeld = cfOn && cf.top != null && cf.top < TOP_MIN;
+  const btcE50Held = btcDistEma50 != null && btcDistEma50 >= 0;
   const btc4Held = btcRet4 != null && btcRet4 <= 0;
+  const btcE20Held = btcDistEma20 != null && btcDistEma20 <= 0;
 
   const xsOut: RadarItem[] = [];
   const xbOut: RadarItem[] = [];
@@ -428,10 +441,11 @@ export async function radarView(data: RadarData, now: number, ob?: ObRadar | nul
         : 'Menuju low 6 candle H4: Market SELL langsung saat H4 bergulir tutup merah ≥ 1,2 ATR di bawahnya';
       let held: string | undefined;
       if (btcDrop != null && btcDrop < XS_BTC_DROP) held = 'Ditahan: BTC turun lebih dari 3% dalam 24 jam';
+      else if (btcE50Held) held = `Ditahan: BTC H1 di atas EMA50 (${((btcDistEma50 as number) * 100 >= 0 ? '+' : '') + ((btcDistEma50 as number) * 100).toFixed(2).replace('.', ',')}%)`;
       else if (topHeld) held = `Ditahan: L/S top trader BTC ${(cf.top as number).toFixed(2).replace('.', ',')} di bawah 1,15`;
       else if (!fundOk) held = 'Ditahan: funding negatif (P12S butuh settled & berjalan ≥ 0)';
       if (held) status = held;
-      const conf = !held && fundOk && (!cfOn || (cf.top != null && cf.top >= TOP_MIN));
+      const conf = !held && fundOk && (!cfOn || (cf.top != null && cf.top >= TOP_MIN)) && (btcDistEma50 == null || btcDistEma50 < 0);
       xsOut.push({ ...b, price, dist, fundSet, fundCur: liveCur, fundOk, status, held, conf });
     } else {
       if (dist != null && (dist > NEAR_XB || dist < -1.5)) continue;
@@ -440,6 +454,7 @@ export async function radarView(data: RadarData, now: number, ob?: ObRadar | nul
         : 'Mendekati high 24 jam: Market BUY langsung saat H1 tutup tembus + body ≥ 45%, vol ≥ 1,5× & TBR ≥ 53%';
       let held: string | undefined;
       if (btc4Held) held = `Ditahan: BTC 4 jam ${(btcRet4 as number * 100).toFixed(2).replace('.', ',')}% (butuh > 0%)`;
+      else if (btcE20Held) held = `Ditahan: BTC H1 di bawah EMA20 (${((btcDistEma20 as number) * 100).toFixed(2).replace('.', ',')}%)`;
       else if (!fundOk) held = 'Ditahan: funding positif (SQZ-A butuh settled & berjalan ≤ 0)';
       if (held) status = held;
       const conf = !held && fundOk && btcUp;
@@ -453,5 +468,10 @@ export async function radarView(data: RadarData, now: number, ob?: ObRadar | nul
 
   const confirm: RadarConfirm = { on: cfOn, top: cf.top, btcRet4 };
   const obInfo = ob ? { at: ob.at, n: ob.items.length, resting: ob.items.filter((s) => s.st === 'l').length, err: ob.err || undefined } : null;
-  return { bar: data.bar, builtAt: data.builtAt, items: out, btcUp, btcDrop, btcRet4, btcRef24: data.btcRef24 ?? null, btcRef4: data.btcRef4 ?? null, confirm, l8: null, obInfo, building: false };
+  return {
+    bar: data.bar, builtAt: data.builtAt, items: out, btcUp, btcDrop, btcRet4,
+    btcRef24: data.btcRef24 ?? null, btcRef4: data.btcRef4 ?? null,
+    btcEma20: data.btcEma20 ?? null, btcEma50: data.btcEma50 ?? null, btcDistEma20, btcDistEma50,
+    confirm, l8: null, obInfo, building: false,
+  };
 }

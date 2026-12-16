@@ -300,12 +300,12 @@ test('bot control: values are clamped, missing means "use the VPS config"', asyn
   assert.deepEqual(cleanBotControl({ riskPercent: '0.754', maxSell: null, paused: true }, 7), { set: { risk_mode: "percent", risk_percent: 0.75, ...off }, paused: true, resetAt: 0, closeAllAt: 0, updatedAt: 7 });
 });
 
-test('radar P12S-HF Direct + SQZ-A helpers (bot 2026.12.16.1): radarBar, xsCandidate (SL 1.4 ATR, Direct 6-bar), sqzCandidate (24h high, vs1, tbr1, br1)', async () => {
+test('radar P12S-HF Direct + SQZ-A helpers (bot 2026.12.16.2): radarBar, xsCandidate (SL 1.4 ATR, Direct 6-bar), sqzCandidate (24h high, vs1, tbr1, br1)', async () => {
   const { radarBar, donLevel, xsCandidate, xsRecentBreakdown, sqzCandidate, supertrendPlus, RADAR_VERSION } = await import('../src/lib/server/radar');
   type K = [number, number, number, number, number, number];
   type K7 = [number, number, number, number, number, number, number];
   const H = 3_600_000, H4 = 4 * H;
-  assert.equal(RADAR_VERSION, 12);
+  assert.equal(RADAR_VERSION, 13);
   assert.equal(radarBar(Date.UTC(2026, 11, 8, 4, 5)), Date.UTC(2026, 11, 8, 4, 0));
   assert.equal(radarBar(Date.UTC(2026, 11, 8, 5, 59)), Date.UTC(2026, 11, 8, 5, 0));
   // 150 H4 candles drifting sideways around 100 (range ~1.0), lowest low of the last 6 candles = 99.0 at bar 145

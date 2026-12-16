@@ -13,21 +13,21 @@ function ago(ms: number) {
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const nf = (x: number) => String(x).replace('.', ',');
 
-/** 2-Lab audit (16 Dec 2026), bot 2026.12.16.1: P12S-HF Direct SELL (n6, >=$30M, cap 8) + SQZ-A BUY (CD 4h, body >=45%, cap 6),
- *  max 12 together, Pure 1:2, 100% Market, direct entry at the H1 close, no partial, no BE, no auto-close.
+/** 2-Lab audit + Perisai BTC H1 EMA (16 Dec 2026), bot 2026.12.16.2: P12S-HF Direct SELL (n6, >=$30M, BTC H1 < EMA50, cap 8)
+ *  + SQZ-A BUY (CD 4h, body >=45%, BTC H1 > EMA20, cap 6), max 12 together, Pure 1:2, 100% Market, direct entry at the H1 close, no partial, no BE, no auto-close.
  *  154 coins 2023 to Nov 2026, M30 + VIP0 fees + real funding. 12-month compounding, 4,000 paths 5-day block-bootstrap Monte Carlo.
  *  [risk %, median ×, P10 ×, P90 ×, historical max DD %, MC 95% max DD %]. The 0 row is the trivial anchor (no risk = no change). */
 const EXP: Array<[number, number, number, number, number, number]> = [
   [0, 1, 1, 1, 0, 0],
-  [0.25, 1.41, 1.17, 1.74, 8, 11],
-  [0.35, 1.61, 1.24, 2.16, 11, 15],
-  [0.4, 1.72, 1.28, 2.40, 13, 17],
-  [0.5, 1.96, 1.35, 2.95, 16, 21],
-  [0.75, 2.66, 1.54, 4.87, 23, 30],
-  [1.0, 3.54, 1.72, 7.87, 30, 38],
-  [1.5, 5.95, 2.07, 19.24, 42, 52],
-  [2.0, 9.41, 2.36, 43.30, 52, 63],
-  [3.0, 19.58, 2.66, 176.51, 68, 80],
+  [0.25, 1.43, 1.19, 1.74, 8, 10],
+  [0.35, 1.63, 1.27, 2.16, 10, 13],
+  [0.4, 1.75, 1.31, 2.40, 12, 15],
+  [0.5, 1.99, 1.39, 2.95, 15, 19],
+  [0.75, 2.73, 1.61, 4.87, 21, 27],
+  [1.0, 3.68, 1.84, 7.88, 28, 34],
+  [1.5, 6.37, 2.31, 19.44, 39, 47],
+  [2.0, 10.39, 2.76, 44.35, 49, 58],
+  [3.0, 23.09, 3.40, 189.45, 65, 75],
 ];
 const EXP_MAX = EXP[EXP.length - 1][0];
 /** linear between audited rows; null above the last audited risk (no number is shown there) */
@@ -110,8 +110,8 @@ export function BotControlCard() {
   const riskPct = mode === 'usdt' ? (bal ? (v<number>('risk_usdt', 2) / bal) * 100 : 0) : v<number>('risk_percent', 0.35);
   const riskUsd = mode === 'usdt' ? v<number>('risk_usdt', 2) : bal ? (bal * riskPct) / 100 : 0;
   const ex = expect(riskPct);
-  // 16 Dec 2026 (bot 2026.12.16.1): P12S-HF Direct (n6, >=$30M, cap 8) + SQZ-A (CD4, BR>=45%, cap 6), gross 12,
-  // 0.35%/position (safe risk for combined Blk95 59.0R), loss-streak brake 30 (longest combined SL streak in audit: 21).
+  // 16 Dec 2026 (bot 2026.12.16.2): P12S-HF Direct (n6, >=$30M, BTC H1 < EMA50, cap 8) + SQZ-A (CD4, BR>=45%, BTC H1 > EMA20, cap 6), gross 12,
+  // 0.35%/position (safe risk for combined Blk95 52.5R), loss-streak brake 30 (longest combined SL streak in audit: 19).
   const tier = bal == null ? null : bal < 200 ? { risk: 0.35, xs: 4, xb: 4, gross: 8, keep: 0.55 } : { risk: 0.35, xs: 8, xb: 6, gross: 12, keep: 0.6 };
   const safe: Partial<Record<BotKey, BotVal>> | null = tier && bal ? { risk_mode: 'percent', risk_percent: tier.risk, xs_enabled: true, max_xs_positions: tier.xs, xb_enabled: true, max_xb_positions: tier.xb, gross_r_max: tier.gross,
     stop_balance_usdt: Math.max(10, Math.floor((bal * tier.keep) / 10) * 10), max_loss_streak: 30, leverage_auto: true, margin_isolated: true } : null;
@@ -141,7 +141,7 @@ export function BotControlCard() {
   ];
 
   const ver = ap?.version || '';
-  const latest = ver >= '2026.12.16.1';
+  const latest = ver >= '2026.12.16.2';
   const riskTxt = mode === 'usdt' ? `$${nf(v<number>('risk_usdt', 3))}` : `${nf(riskPct)}%`;
   return (
     <>

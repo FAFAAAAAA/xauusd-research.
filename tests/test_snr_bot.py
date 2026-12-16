@@ -262,9 +262,11 @@ class ObSwitchOffTest(unittest.TestCase):
 
 class V20261214UpgradeTest(unittest.TestCase):
     def test_defaults_and_remote_bounds_for_direct_p12s_and_sqza(self):
-        self.assertEqual(snr_bot.BOT_VERSION, '2026.12.16.1')
+        self.assertEqual(snr_bot.BOT_VERSION, '2026.12.16.2')
         self.assertEqual(snr_bot.X1S_DON, 6)
         self.assertEqual(snr_bot.X1S_MIN_VOL, 30_000_000)
+        self.assertEqual(snr_bot.BTC_H1_EMA_SELL, 50)
+        self.assertEqual(snr_bot.BTC_H1_EMA_BUY, 20)
         self.assertAlmostEqual(snr_bot.X1S_SLK, 1.4, places=6)
         self.assertAlmostEqual(snr_bot.SQZ_BR, 0.45, places=6)
         self.assertEqual(snr_bot.SQZ_CD_H, 4)
@@ -377,6 +379,7 @@ class V20261214UpgradeTest(unittest.TestCase):
         b.st = {'xs_cd': {'COOLDOWNUSDT': hb - 3600}}
         b.api = None
         b.btc_24h = lambda now_s: 0.0
+        b.btc_h1_ema = lambda now_s, h1_close_ts: (99.0, 100.0, 101.0)
         b.liq = {
             'day': (hb + 20) // 86400,
             'syms': ['LOWVOLUSDT', 'COOLDOWNUSDT', 'MIDVOLUSDT', 'HIGHVOLUSDT'],
@@ -425,6 +428,7 @@ class V20261214UpgradeTest(unittest.TestCase):
         b.st = {'xs_cd': {}}
         b.api = None
         b.btc_24h = lambda now_s: 0.0
+        b.btc_h1_ema = lambda now_s, h1_close_ts: (99.0, 100.0, 101.0)
         b.liq = {
             'day': (hb + 20) // 86400,
             'syms': ['PASSUSDT', 'NEGFUNDUSDT', 'NOSIGUSDT'],
@@ -482,8 +486,9 @@ class V20261214UpgradeTest(unittest.TestCase):
             b.btc_4h = lambda now_s, h1_close_ts: -0.005
             self.assertEqual(b.scan_x1b(hb + 20, hb), [])
 
-            # BTC 4h positive -> SOLUSDT (negative funding) passes, POSFUNDUSDT (positive funding) skipped
+            # BTC 4h positive + BTC H1 > EMA20 -> SOLUSDT (negative funding) passes, POSFUNDUSDT (positive funding) skipped
             b.btc_4h = lambda now_s, h1_close_ts: 0.004
+            b.btc_h1_ema = lambda now_s, h1_close_ts: (102.0, 100.0, 99.0)
             snr_bot.dual_funding_check = lambda sym, ms, iv_map=None: (-0.0001, -0.0002) if sym == 'SOLUSDT' else (0.0001, 0.0002)
             sigs = b.scan_x1b(hb + 20, hb)
             self.assertEqual([s[0] for s in sigs], ['SOLUSDT'])
@@ -491,7 +496,17 @@ class V20261214UpgradeTest(unittest.TestCase):
             self.assertEqual(sigs[0][5], 'xb')
             self.assertEqual(b.st['xb_cd']['SOLUSDT'], hb)
 
+            # BTC H1 <= EMA20 -> blocked (Perisai BTC H1 EMA20)
+            b.st['xb_cd'] = {}
+            b.btc_h1_ema = lambda now_s, h1_close_ts: (99.5, 100.0, 101.0)
+            self.assertEqual(b.scan_x1b(hb + 20, hb), [])
+
+            # BTC H1 unreadable -> fail-closed
+            b.btc_h1_ema = lambda now_s, h1_close_ts: None
+            self.assertEqual(b.scan_x1b(hb + 20, hb), [])
+
             # Fail-closed when dual_funding_check returns (None, None)
+            b.btc_h1_ema = lambda now_s, h1_close_ts: (102.0, 100.0, 99.0)
             b.st['xb_cd'] = {}
             snr_bot.dual_funding_check = lambda sym, ms, iv_map=None: (None, None)
             self.assertEqual(b.scan_x1b(hb + 20, hb), [])
@@ -499,6 +514,40 @@ class V20261214UpgradeTest(unittest.TestCase):
             snr_bot.closed_klines = orig_ck
             snr_bot.dual_funding_check = orig_df
             snr_bot.save_state = orig_save
+
+    def test_btc_h1_ema_shield_gates_sell_fail_closed_and_caches(self):
+        hb = 1_700_611_200
+        start_s = hb - 80 * 3600
+        # Rising BTC -> close > ema20 and close > ema50
+        rising = [[start_s + i * 3600, 100.0 + i, 101.0 + i, 99.0 + i, 100.5 + i, 1e6, 5e5] for i in range(80)]
+        b = object.__new__(snr_bot.Bot)
+        b.cfg = {'xs_enabled': True, 'max_xs_positions': 8}
+        b.st = {'xs_cd': {}}
+        b.api = None
+        b.btc_24h = lambda now_s: 0.0
+        b.liq = {'day': (hb + 20) // 86400, 'syms': ['SOLUSDT'], 'd1_dn': {'SOLUSDT': True}, 'vol30': {'SOLUSDT': 50_000_000.0}, 'iv_map': {}}
+        b.liquid_coins = lambda now_s: ['SOLUSDT']
+        calls = []
+        orig_ck = snr_bot.closed_klines
+        try:
+            def fake_ck(api, sym, iv, lim, now_s):
+                calls.append((sym, iv, lim))
+                return rising if sym == 'BTCUSDT' else []
+            snr_bot.closed_klines = fake_ck
+            # BTC H1 > EMA50 -> SELL blocked BEFORE coin scan, and btc_h1_ema caches for the same h1_close_ts
+            self.assertEqual(b.scan_x1s(hb + 20, hb), [])
+            self.assertEqual(b.scan_x1s(hb + 25, hb), [])
+            self.assertEqual(calls, [('BTCUSDT', '1h', snr_bot.BTC_H1_EMA_LIMIT)])
+            cl, e20, e50 = b.btc_h1_ema(hb + 25, hb)
+            self.assertGreater(cl, e20)
+            self.assertGreater(cl, e50)
+
+            # Fail-closed if BTCUSDT klines unavailable on a new hour
+            snr_bot.closed_klines = lambda api, sym, iv, lim, now_s: []
+            self.assertIsNone(b.btc_h1_ema(hb + 3620, hb + 3600))
+            self.assertEqual(b.scan_x1s(hb + 3620, hb + 3600), [])
+        finally:
+            snr_bot.closed_klines = orig_ck
 
     def test_shadow_write_logs_spot_perp_div_4h(self):
         import tempfile

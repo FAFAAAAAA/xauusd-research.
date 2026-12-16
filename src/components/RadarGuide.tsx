@@ -1,12 +1,12 @@
 'use client';
 import type { RadarGaugeTone } from '@/lib/core/radar-gauge';
 
-/* Info radar (bot 2026.12.16.1): P12S-HF Direct SELL + SQZ-A BUY, both Market at the H1 close, no retest, Pure 1:2.
+/* Info radar (bot 2026.12.16.2): P12S-HF Direct SELL + SQZ-A BUY + Perisai BTC H1 EMA, both Market at the H1 close, no retest, Pure 1:2.
  * The gauge steps mirror radarGauge in src/lib/core/radar-gauge.ts (3 colours: red, yellow, green). Rules = 2-Lab audit, 16 Dec 2026. */
 interface Stage { fill: number; tone: RadarGaugeTone; title: string; desc: string }
 
 const P12S_RULES: Array<[string, string]> = [
-  ['Koin', 'altcoin USDT perpetual (bukan BTC), volume 30 hari ≥ $30 juta/hari, candle D1 tutup di bawah EMA50.'],
+  ['Koin', 'altcoin USDT perpetual (bukan BTC), volume 30 hari ≥ $30 juta/hari, candle D1 tutup di bawah EMA50, BTC H1 < EMA50 & BTC 24j ≥ −3%.'],
   ['Jebol kuat', 'candle H4 berjalan (4 jam terakhir) merah kuat: body ≥ 1,2 × ATR14 H4 dan ≥ 45% panjang candle, tutup di bawah low 6 candle H4 sebelumnya.'],
   ['SELL langsung', 'Market SELL saat H1 tutup, tanpa menunggu pantulan. Jeda 4 jam per koin dimulai sejak sinyal bentuk H4 valid (termasuk saat ditahan funding).'],
   ['Keluar', 'SL 1,4 × ATR14 H4 (0,4% sampai 5%), TP 2 × SL. Tanpa partial, BE, atau tutup otomatis.'],
@@ -17,7 +17,7 @@ const P12S_STAGES: Stage[] = [
   { fill: 1, tone: 'go', title: 'Low tembus', desc: 'Harga live di bawah level. Bot SELL saat H1 tutup bila candle H4 berjalan merah kuat.' },
 ];
 const SQZ_RULES: Array<[string, string]> = [
-  ['Koin', 'altcoin USDT perpetual (bukan BTC), volume 30 hari ≥ $20 juta/hari, candle D1 tutup di atas EMA20.'],
+  ['Koin', 'altcoin USDT perpetual (bukan BTC), volume 30 hari ≥ $20 juta/hari, candle D1 tutup di atas EMA20, BTC H1 > EMA20 & BTC 4j > 0%.'],
   ['Breakout kuat', 'candle H1 hijau kuat (body ≥ 45% panjang candle) tutup di atas high 24 jam sebelumnya.'],
   ['Tenaga beli', 'volume H1 ≥ 1,5 × rata-rata 7 hari dan pembeli agresif (taker buy) ≥ 53%.'],
   ['BUY langsung', 'Market BUY saat H1 tutup. Bila sinyal banyak, lonjakan volume terbesar didahulukan (maks 8 kandidat/jam). Jeda 4 jam per koin.'],
@@ -128,14 +128,14 @@ export default function RadarGuide() {
             <circle cx="156" cy="84" r="4" fill="var(--ink)" />
             <text x="168" y="80" className="si-lbl k">SELL</text>
             <text x="204" y="80" className="si-lbl m">saat H1 tutup</text>
-            <GateRow y={144} items={['Funding ≥ 0', 'L/S top ≥ 1,15', 'BTC 24j ≥ −3%']} />
+            <GateRow y={144} items={['Funding ≥ 0', 'L/S top ≥ 1,15', 'BTC < EMA50']} />
           </svg>
         </div>
         <p className="rd-g-sec">Syarat entry</p>
         <Rules items={P12S_RULES} />
         <p className="rd-g-sec">Arti garis di radar</p>
         <Stages rows={P12S_STAGES} />
-        <p className="rd-g-foot2">Backtest: median SL 3,68% · median tahan 24 jam · dicek tiap H1 tutup</p>
+        <p className="rd-g-foot2">Backtest: median SL 3,63% · median tahan 24 jam · dicek tiap H1 tutup</p>
       </section>
 
       <section className="si-card">
@@ -166,14 +166,14 @@ export default function RadarGuide() {
             {[28, 50, 72, 94, 116, 138].map((x, i) => <rect key={x} x={x - 4.5} y={142 - [7, 5, 8, 6, 7, 5][i]} width="9" height={[7, 5, 8, 6, 7, 5][i]} rx="1.5" fill="var(--mute)" />)}
             <rect x={159.5} y={116} width="9" height="26" rx="1.5" fill="var(--ink)" />
             <text x="176" y="132" className="si-lbl m">Volume ≥ 1,5×</text>
-            <GateRow y={150} items={['Funding ≤ 0', 'Pembeli ≥ 53%', 'BTC 4j > 0%']} />
+            <GateRow y={150} items={['Funding ≤ 0', 'Pembeli ≥ 53%', 'BTC > EMA20']} />
           </svg>
         </div>
         <p className="rd-g-sec">Syarat entry</p>
         <Rules items={SQZ_RULES} />
         <p className="rd-g-sec">Arti garis di radar</p>
         <Stages rows={SQZ_STAGES} />
-        <p className="rd-g-foot2">Backtest: median SL 3,59% · median tahan 11 jam · dicek tiap H1 tutup</p>
+        <p className="rd-g-foot2">Backtest: median SL 3,38% · median tahan 11 jam · dicek tiap H1 tutup</p>
       </section>
 
       <section className="si-card">
@@ -199,8 +199,8 @@ export default function RadarGuide() {
             <span><strong>Volume, pembeli &amp; body · SQZ-A</strong>Candle H1 breakout harus hijau kuat (body ≥ 45% panjang candle), bervolume minimal 1,5 × rata-rata 7 hari, dan minimal 53% transaksinya beli agresif (taker buy).</span>
           </li>
           <li>
-            <span className="rd-g-key">−3% · &gt; 0%</span>
-            <span><strong>Arah BTC · keduanya</strong>P12S ditahan bila BTC turun lebih dari 3% dalam 24 jam (rawan pantulan). SQZ-A hanya BUY bila BTC 4 jam terakhir hijau.</span>
+            <span className="rd-g-key">EMA50 · EMA20</span>
+            <span><strong>Perisai BTC H1 · keduanya</strong>P12S hanya SELL saat BTC H1 di bawah EMA50 dan tidak turun lebih dari 3% dalam 24 jam. SQZ-A hanya BUY saat BTC H1 di atas EMA20 dan BTC 4 jam terakhir hijau.</span>
           </li>
         </ul>
       </section>

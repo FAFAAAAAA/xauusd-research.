@@ -1,5 +1,5 @@
 'use client';
-/* The radar list exactly as the owner sees it (bot 2026.12.16.1): the shared feed (radarStore) + live Binance prices each second,
+/* The radar list exactly as the owner sees it (bot 2026.12.16.2): the shared feed (radarStore) + live Binance prices each second,
  * with the display rules of radar-gauge applied (P12S-HF within 0.35 ATR of the 6-candle H4 low, SQZ-A within 1.2 ATR of the 24 h high;
  * OB only very close to its candle, kept for old cached lists). Each item keeps fundOk, so radarGauge holds a coin whose dual
  * funding gate fails. Used by the Trade page radar AND the office wall board, so both always show the same coins. */
@@ -42,20 +42,26 @@ export function useRadarItems(): { view: RadarView | null; err: boolean; items: 
     Promise.all(todo.map(async (x) => { obCache.set(obKey(x), await fetchObCandle(x)); })).then(() => { if (!off) setObTick((n) => n + 1); });
     return () => { off = true; };
   }, [view]);
-  // Recompute BTC 24h & 4h returns every second from the live BTCUSDT WebSocket ticker
+  // Recompute BTC 24h, 4h & H1 EMA20/EMA50 distances every second from the live BTCUSDT WebSocket ticker
   const liveView = useMemo<RadarView | null>(() => {
     if (!view) return null;
     const bp = live['BTCUSDT'];
     if (bp == null || !(bp > 0)) return view;
     const btcDrop = view.btcRef24 && view.btcRef24 > 0 ? bp / view.btcRef24 - 1 : view.btcDrop;
     const btcRet4 = view.btcRef4 && view.btcRef4 > 0 ? bp / view.btcRef4 - 1 : view.btcRet4;
-    const btcUp = btcRet4 != null ? btcRet4 > 0 : view.btcUp;
+    const e50Live = view.btcEma50 && view.btcEma50 > 0 ? (2 / 51) * bp + (49 / 51) * view.btcEma50 : null;
+    const e20Live = view.btcEma20 && view.btcEma20 > 0 ? (2 / 21) * bp + (19 / 21) * view.btcEma20 : null;
+    const btcDistEma50 = e50Live ? bp / e50Live - 1 : (view.btcDistEma50 ?? null);
+    const btcDistEma20 = e20Live ? bp / e20Live - 1 : (view.btcDistEma20 ?? null);
+    const btcUp = btcRet4 != null ? (btcRet4 > 0 && (btcDistEma20 == null || btcDistEma20 > 0)) : view.btcUp;
     const confirm = view.confirm ? { ...view.confirm, btcRet4: btcRet4 ?? view.confirm.btcRet4 } : view.confirm;
-    return { ...view, btcDrop, btcRet4, btcUp, confirm };
+    return { ...view, btcDrop, btcRet4, btcDistEma20, btcDistEma50, btcUp, confirm };
   }, [view, live]);
   const items = useMemo(() => {
     const btcDrop = liveView?.btcDrop ?? null;
     const btcRet4 = liveView?.btcRet4 ?? null;
+    const btcDistEma50 = liveView?.btcDistEma50 ?? null;
+    const btcDistEma20 = liveView?.btcDistEma20 ?? null;
     const cf = liveView?.confirm;
     const cfOn = cf?.on !== false;
     const topHeld = cfOn && cf?.top != null && cf.top < 1.15;
@@ -68,14 +74,16 @@ export function useRadarItems(): { view: RadarView | null; err: boolean; items: 
       const dist = p == null ? (ob ? radarDist(x, x.price) : x.dist) : radarDist(x, p);
       if (x.strat === 'xs') {
         const held = btcDrop != null && btcDrop < -0.03 ? 'Ditahan: BTC turun lebih dari 3% dalam 24 jam'
+          : btcDistEma50 != null && btcDistEma50 >= 0 ? `Ditahan: BTC H1 di atas EMA50 (+${(btcDistEma50 * 100).toFixed(2).replace('.', ',')}%)`
           : topHeld ? `Ditahan: L/S top trader BTC ${(cf!.top as number).toFixed(2).replace('.', ',')} di bawah 1,15`
           : x.fundOk === false ? 'Ditahan: funding negatif (P12S butuh settled & berjalan ≥ 0)' : undefined;
-        return { ...x, price, dist, held, conf: !held && x.fundOk === true && topOk };
+        return { ...x, price, dist, held, conf: !held && x.fundOk === true && topOk && (btcDistEma50 == null || btcDistEma50 < 0) };
       }
       if (x.strat === 'xb') {
         const held = btcRet4 != null && btcRet4 <= 0 ? `Ditahan: BTC 4 jam ${(btcRet4 * 100).toFixed(2).replace('.', ',')}% (butuh > 0%)`
+          : btcDistEma20 != null && btcDistEma20 <= 0 ? `Ditahan: BTC H1 di bawah EMA20 (${(btcDistEma20 * 100).toFixed(2).replace('.', ',')}%)`
           : x.fundOk === false ? 'Ditahan: funding positif (SQZ-A butuh settled & berjalan ≤ 0)' : undefined;
-        return { ...x, price, dist, held, conf: !held && x.fundOk === true && (btcRet4 != null && btcRet4 > 0) };
+        return { ...x, price, dist, held, conf: !held && x.fundOk === true && (btcRet4 != null && btcRet4 > 0) && (btcDistEma20 == null || btcDistEma20 > 0) };
       }
       return { ...x, price, dist };
     }).filter(radarShow);

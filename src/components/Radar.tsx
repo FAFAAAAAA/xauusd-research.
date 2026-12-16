@@ -17,7 +17,7 @@ import RadarGuide from './RadarGuide';
 
 const CandleChart = dynamic(() => import('./CandleChart'), { ssr: false });
 
-/* Radar (bot 2026.12.16.1): coins close to a P12S-HF Direct SELL or SQZ-A BUY signal (bot rules on public Binance data, levels rebuilt
+/* Radar (bot 2026.12.16.2): coins close to a P12S-HF Direct SELL or SQZ-A BUY signal (bot rules on public Binance data, levels rebuilt
  * every H1 close, live price each second). Both enter at Market on the H1 close, no retest. The BTC regime filters live in Info radar;
  * the coin sheet lists every entry gate of its strategy (funding, BTC, volume) with live numbers. 'l8' / 'ob' and the stages 'wait_green' / 'rtx' are retired and
  * only render if an old cached list still holds them. Read only. */
@@ -179,17 +179,18 @@ function GateRow({ c }: { c: Check }) {
   </li>;
 }
 
-/** every real entry gate of the coin's strategy, with the live numbers from the radar (bot 2026.12.16.1) */
+/** every real entry gate of the coin's strategy, with the live numbers from the radar (bot 2026.12.16.2) */
 function coinChecks(it: Item, v: RadarView | null, cdMs?: number): Check[] | null {
   const d = it.dist;
   const brk = (k: string, sub: string): Check => ({ k, sub, val: d == null ? '–' : d <= 0 ? 'Tembus' : atrs(d), st: d == null ? 'unknown' : d <= 0 ? 'pass' : 'wait' });
   const cdRow = cdMs && cdMs > 0 ? [{ k: 'Cooldown koin', sub: 'jeda 4 jam', val: `Sisa ${fmtCd(cdMs)}`, st: 'hold' as Gate }] : [];
   if (it.strat === 'xs') {
-    const cf = v?.confirm ?? null, top = cf?.top ?? null, r24 = v?.btcDrop ?? null;
+    const cf = v?.confirm ?? null, top = cf?.top ?? null, r24 = v?.btcDrop ?? null, d50 = v?.btcDistEma50 ?? null;
     return [
       brk('Harga tembus low 6 H4', 'H4 tutup merah ≥ 1,2 ATR'),
       { k: 'Funding settled', sub: 'perlu ≥ 0', val: fund(it.fundSet), st: gate(it.fundSet, (x) => x >= 0) },
       { k: 'Funding berjalan', sub: 'perlu ≥ 0', val: fund(it.fundCur), st: gate(it.fundCur, (x) => x >= 0) },
+      { k: 'BTC H1 vs EMA50', sub: 'perlu < EMA50', val: ret(d50), st: gate(d50, (x) => x < 0) },
       { k: 'BTC 24 jam', sub: 'perlu ≥ −3%', val: ret(r24), st: gate(r24, (x) => x >= -0.03) },
       { k: 'Top trader L/S', sub: cf && !cf.on ? 'saklar mati' : 'perlu ≥ 1,15', val: top == null ? '–' : dec(top),
         st: !cf ? 'unknown' : !cf.on ? 'pass' : gate(top, (x) => x >= 1.15) },
@@ -197,7 +198,7 @@ function coinChecks(it: Item, v: RadarView | null, cdMs?: number): Check[] | nul
     ];
   }
   if (it.strat === 'xb') {
-    const r4 = v?.btcRet4 ?? v?.confirm?.btcRet4 ?? null, vs = it.vs1 ?? null, tb = it.tbr1 == null ? null : share(it.tbr1), br = it.br1 ?? null;
+    const r4 = v?.btcRet4 ?? v?.confirm?.btcRet4 ?? null, d20 = v?.btcDistEma20 ?? null, vs = it.vs1 ?? null, tb = it.tbr1 == null ? null : share(it.tbr1), br = it.br1 ?? null;
     return [
       brk('Harga tembus high 24j', 'tutup H1 di atas level'),
       { k: 'Body candle H1', sub: 'perlu hijau ≥ 45%', val: br == null ? '–' : `${(br * 100).toFixed(0)}%`,
@@ -208,6 +209,7 @@ function coinChecks(it: Item, v: RadarView | null, cdMs?: number): Check[] | nul
         st: gate(vs, (x) => x >= 1.5, 'wait'), meter: vs == null ? undefined : vs / 3 },
       { k: 'Pembeli agresif', sub: 'perlu ≥ 53%', val: tb == null ? '–' : `${(tb * 100).toFixed(1).replace('.', ',')}%`,
         st: gate(tb, (x) => x >= 0.53, 'wait'), meter: tb == null ? undefined : (tb - 0.4) / 0.26 },
+      { k: 'BTC H1 vs EMA20', sub: 'perlu > EMA20', val: ret(d20), st: gate(d20, (x) => x > 0) },
       { k: 'BTC 4 jam', sub: 'perlu > 0%', val: ret(r4), st: gate(r4, (x) => x > 0) },
       ...cdRow,
     ];
@@ -217,10 +219,12 @@ function coinChecks(it: Item, v: RadarView | null, cdMs?: number): Check[] | nul
 
 /** Live BTC regime rows inside Info radar: the same icons and rows as the coin checklist */
 function RegimeList({ v }: { v: RadarView }) {
-  const r24 = v.btcDrop, r4 = v.btcRet4 ?? v.confirm?.btcRet4 ?? null, cf = v.confirm, top = cf?.top ?? null;
-  if (r24 == null && r4 == null && top == null) return null;
+  const r24 = v.btcDrop, r4 = v.btcRet4 ?? v.confirm?.btcRet4 ?? null, d50 = v.btcDistEma50 ?? null, d20 = v.btcDistEma20 ?? null, cf = v.confirm, top = cf?.top ?? null;
+  if (r24 == null && r4 == null && d50 == null && d20 == null && top == null) return null;
   const rows: Check[] = [
+    { k: 'BTC H1 vs EMA50', sub: 'P12S · perlu < EMA50', val: ret(d50), st: gate(d50, (x) => x < 0) },
     { k: 'BTC 24 jam', sub: 'P12S · perlu ≥ −3%', val: ret(r24), st: gate(r24, (x) => x >= -0.03) },
+    { k: 'BTC H1 vs EMA20', sub: 'SQZ-A · perlu > EMA20', val: ret(d20), st: gate(d20, (x) => x > 0) },
     { k: 'BTC 4 jam', sub: 'SQZ-A · perlu > 0%', val: ret(r4), st: gate(r4, (x) => x > 0) },
     { k: 'Top trader L/S', sub: cf && !cf.on ? 'P12S · saklar mati' : 'P12S · perlu ≥ 1,15', val: top == null ? '–' : dec(top),
       st: !cf ? 'unknown' : !cf.on ? 'pass' : gate(top, (x) => x >= 1.15) },
