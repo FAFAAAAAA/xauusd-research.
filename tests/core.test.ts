@@ -296,7 +296,7 @@ test('bot control: values are clamped, missing means "use the VPS config"', asyn
   // BZ and older parts (incl. IQBA) are retired; active strategies are P12S + P12B (PAIR A FINAL).
   const off = { bz_enabled: false, max_bz_positions: 0, ...RETIRED_OFF };
   const c = cleanBotControl({ set: { risk_percent: 9, max_positions: 3, max_buy_positions: 7, risk_mode: 'x', buy_enabled: 'yes', mb_enabled: true, max_mb_positions: 9, max_a2_positions: 9, xs_enabled: true, max_xs_positions: 9, xb_enabled: false, max_xb_positions: 9, gross_r_max: 20, exclude: ['arbusdt', 'bad', 'ARBUSDT'], summary_hours_kst: [23, 8, 30] }, paused: 'yes' }, 5);
-  assert.deepEqual(c, { set: { risk_percent: 2, max_buy_positions: 4, max_mb_positions: 4, max_a2_positions: 6, xs_enabled: true, max_xs_positions: 8, xb_enabled: false, max_xb_positions: 6, gross_r_max: 12, ...off, summary_hours_kst: [8, 23], exclude: ["ARBUSDT"] }, paused: false, resetAt: 0, closeAllAt: 0, updatedAt: 5 });
+  assert.deepEqual(c, { set: { risk_percent: 5, max_buy_positions: 4, max_mb_positions: 4, max_a2_positions: 6, xs_enabled: true, max_xs_positions: 8, xb_enabled: false, max_xb_positions: 6, gross_r_max: 12, ...off, summary_hours_kst: [8, 23], exclude: ["ARBUSDT"] }, paused: false, resetAt: 0, closeAllAt: 0, updatedAt: 5 });
   assert.deepEqual(cleanBotControl({ riskPercent: '0.754', maxSell: null, paused: true }, 7), { set: { risk_mode: "percent", risk_percent: 0.75, ...off }, paused: true, resetAt: 0, closeAllAt: 0, updatedAt: 7 });
 });
 

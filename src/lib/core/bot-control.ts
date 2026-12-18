@@ -18,7 +18,7 @@ export interface BotSeen { at: number; applied: BotApplied | null }
 type Spec = { t: 'num'; lo: number; hi: number; dp: number } | { t: 'bool' } | { t: 'mode' } | { t: 'hours' } | { t: 'syms' };
 export const BOT_SPEC: Record<BotKey, Spec> = {
   risk_mode: { t: 'mode' },
-  risk_percent: { t: 'num', lo: 0.1, hi: 2, dp: 2 },
+  risk_percent: { t: 'num', lo: 0.1, hi: 5, dp: 2 },
   risk_usdt: { t: 'num', lo: 0.5, hi: 500, dp: 2 },
   max_positions: { t: 'num', lo: 0, hi: 6, dp: 0 },
   max_buy_positions: { t: 'num', lo: 0, hi: 4, dp: 0 },
@@ -70,7 +70,7 @@ export const RETIRED_OFF: Partial<Record<BotKey, BotVal>> = {
   max_positions: 0, buy_enabled: false, mb_enabled: false, lst_enabled: false, z7_enabled: false, v2s_enabled: false, v2b_enabled: false,
   iv_enabled: false, sq_enabled: false, bh_enabled: false, a2_enabled: false, ob_enabled: false, max_ob_positions: 0,
 };
-export const BOT_LATEST = '2026.12.18.2';
+export const BOT_LATEST = '2026.12.18.3';
 export const DEFAULT_BOT_CONTROL: BotControl = { set: {}, paused: false, resetAt: 0, closeAllAt: 0, updatedAt: 0 };
 
 const num = (x: unknown) => (typeof x === 'number' ? x : typeof x === 'string' && x.trim() ? Number(x) : NaN);

@@ -1153,7 +1153,7 @@ input.bx-slider { height: 6px !important; min-height: 0 !important; padding: 0 !
 
 .at-body { display: grid; gap: 12px; }
 
-input.bx-slider { background: linear-gradient(90deg, var(--up) 0%, var(--up) 11%, var(--warn) 22%, var(--down) 42%, var(--down) 100%) !important; }
+input.bx-slider { background: linear-gradient(90deg, var(--up) 0%, var(--up) 6%, var(--warn) 12%, var(--down) 26%, var(--down) 100%) !important; }
  
 .at-ver { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--sunk); border-radius: var(--r-m); padding: 12px 14px; }
 .at-ver small { display: block; font-size: 12px; color: var(--mute); } .at-ver b { font-size: 16px; }

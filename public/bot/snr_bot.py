@@ -63,7 +63,7 @@ STOP_FILE = os.path.join(HERE, 'stop.flag')
 RESET_FILE = os.path.join(HERE, 'reset.flag')
 BAT_FILE = os.path.join(HERE, 'start_bot.bat')
 TASK = 'SNR Bot'
-BOT_VERSION = '2026.12.18.2'
+BOT_VERSION = '2026.12.18.3'
 LOCK_PORT = 47219
 
 DEFAULT_CONFIG = {
@@ -87,8 +87,8 @@ DEFAULT_CONFIG = {
     "auto_update": False,            # bawaan mati untuk menjaga forward-test tetap beku; nyalakan manual bila ingin auto-update bertanda tangan
     "confirm_live": True,            # konfirmasi: SELL dilewati bila top trader L/S BTC < 1,15 (Dual Funding gate selalu aktif fail-closed)
     "gross_r_max": 12.0,             # maks posisi P12S + SQZ-A terbuka bersamaan (default 12, bisa diatur 1..12 di website)
-    "stop_balance_usdt": 0,          # rem: tidak buka posisi baru bila saldo Futures di bawah angka ini (0 = mati)
-    "equity_stop_pct": 20.0,         # rem drawdown keras: stop buka posisi baru bila saldo turun >= 20% dari puncak (0 = mati)
+    "stop_balance_usdt": 0,          # rem: tidak buka posisi baru bila saldo Futures di bawah angka ini (0 = mati, atur sendiri di website)
+    "equity_stop_pct": 0.0,          # rem drawdown otomatis % dari puncak (0 = mati; isi mis. 20 bila ingin aktif)
     "max_loss_streak": 30,           # rem kalah beruntun (default 30; lanjut: python snr_bot.py --reset)
     "leverage": 5,                   # leverage tetap per koin (dipakai hanya bila leverage_auto = false)
     "leverage_auto": True,           # leverage per posisi = 0,5 / jarak SL (maks 20x): margin ≈ 2x risiko, likuidasi ±2x lebih jauh dari SL
@@ -800,10 +800,7 @@ class Bot:
         save_state(self.st)
 
     def risk_usdt(self):
-        if self.cfg['risk_mode'] == 'usdt':
-            want = float(self.cfg['risk_usdt'])
-            if self.cfg['dry_run'] and not self.cfg['api_key']: return want
-            return min(want, self.balance() * 0.02)   # hard cap: fixed USDT risk never exceeds 2% of live equity
+        if self.cfg['risk_mode'] == 'usdt': return float(self.cfg['risk_usdt'])
         if self.cfg['dry_run'] and not self.cfg['api_key']: return 1000 * float(self.cfg['risk_percent']) / 100   # dry run without a key: pretend 1000 USDT
         return self.balance() * float(self.cfg['risk_percent']) / 100
 
@@ -1641,7 +1638,7 @@ class Bot:
         if self.paused: lines.append('⏸ Dijeda dari website')
         notify(self.cfg, '\n'.join(lines))
 
-    REMOTE = {'risk_mode': ('mode',), 'risk_percent': ('num', 0.1, 2.0, 2), 'risk_usdt': ('num', 0.5, 500, 2),
+    REMOTE = {'risk_mode': ('mode',), 'risk_percent': ('num', 0.1, 5, 2), 'risk_usdt': ('num', 0.5, 500, 2),
               'xs_enabled': ('bool',), 'max_xs_positions': ('num', 0, 8, 0),
               'xb_enabled': ('bool',), 'max_xb_positions': ('num', 0, 6, 0),
               'ob_enabled': ('bool',), 'max_ob_positions': ('num', 0, 12, 0), 'max_ob_side': ('num', 1, 12, 0),

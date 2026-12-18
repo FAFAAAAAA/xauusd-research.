@@ -264,7 +264,7 @@ class ObSwitchOffTest(unittest.TestCase):
 
 class V20261214UpgradeTest(unittest.TestCase):
     def test_defaults_and_remote_bounds_for_direct_p12s_and_sqza(self):
-        self.assertEqual(snr_bot.BOT_VERSION, '2026.12.18.2')
+        self.assertEqual(snr_bot.BOT_VERSION, '2026.12.18.3')
         self.assertEqual(snr_bot.D1_LIMIT, 300)
         self.assertEqual(snr_bot.X1S_DON, 6)
         self.assertEqual(snr_bot.X1S_MIN_VOL, 30_000_000)
@@ -275,7 +275,7 @@ class V20261214UpgradeTest(unittest.TestCase):
         self.assertEqual(snr_bot.SQZ_CD_H, 4)
         self.assertEqual(snr_bot.DEFAULT_CONFIG['min_volume_usdt'], 20_000_000)
         self.assertAlmostEqual(snr_bot.DEFAULT_CONFIG['risk_percent'], 0.30, places=6)
-        self.assertAlmostEqual(snr_bot.DEFAULT_CONFIG['equity_stop_pct'], 20.0, places=6)
+        self.assertAlmostEqual(snr_bot.DEFAULT_CONFIG['equity_stop_pct'], 0.0, places=6)
         self.assertFalse(snr_bot.DEFAULT_CONFIG['auto_update'])
         self.assertEqual(snr_bot.DEFAULT_CONFIG['max_xs_positions'], 8)
         self.assertEqual(snr_bot.DEFAULT_CONFIG['max_xb_positions'], 6)
@@ -284,7 +284,7 @@ class V20261214UpgradeTest(unittest.TestCase):
         self.assertFalse(snr_bot.DEFAULT_CONFIG['ob_enabled'])
         self.assertEqual(snr_bot.DEFAULT_CONFIG['max_ob_positions'], 0)
         self.assertEqual(snr_bot.STRAT_NAME['xb'], 'SQZ-A')
-        self.assertEqual(snr_bot.Bot.REMOTE['risk_percent'], ('num', 0.1, 2.0, 2))
+        self.assertEqual(snr_bot.Bot.REMOTE['risk_percent'], ('num', 0.1, 5, 2))
         self.assertNotIn('confirm_live', snr_bot.Bot.REMOTE)
         self.assertNotIn('auto_update', snr_bot.Bot.REMOTE)
         self.assertEqual(snr_bot.Bot.REMOTE['max_xs_positions'], ('num', 0, 8, 0))
@@ -677,11 +677,11 @@ class ExecutionSafety20261218Test(unittest.TestCase):
             finally:
                 snr_bot.STATE_FILE = orig
 
-    def test_risk_usdt_mode_is_capped_at_2pct_of_live_balance(self):
+    def test_risk_usdt_mode_respects_owner_configured_amount(self):
         b = object.__new__(snr_bot.Bot)
-        b.cfg = {**snr_bot.DEFAULT_CONFIG, 'risk_mode': 'usdt', 'risk_usdt': 500.0, 'dry_run': False, 'api_key': 'k'}
+        b.cfg = {**snr_bot.DEFAULT_CONFIG, 'risk_mode': 'usdt', 'risk_usdt': 15.0, 'dry_run': False, 'api_key': 'k'}
         b.balance = lambda: 200.0
-        self.assertAlmostEqual(b.risk_usdt(), 4.0, places=6)
+        self.assertAlmostEqual(b.risk_usdt(), 15.0, places=6)
         b.cfg['risk_usdt'] = 1.5
         self.assertAlmostEqual(b.risk_usdt(), 1.5, places=6)
 
