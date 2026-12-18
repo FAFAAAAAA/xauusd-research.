@@ -70,6 +70,7 @@ export const RETIRED_OFF: Partial<Record<BotKey, BotVal>> = {
   max_positions: 0, buy_enabled: false, mb_enabled: false, lst_enabled: false, z7_enabled: false, v2s_enabled: false, v2b_enabled: false,
   iv_enabled: false, sq_enabled: false, bh_enabled: false, a2_enabled: false, ob_enabled: false, max_ob_positions: 0,
 };
+export const BOT_LATEST = '2026.12.18.1';
 export const DEFAULT_BOT_CONTROL: BotControl = { set: {}, paused: false, resetAt: 0, closeAllAt: 0, updatedAt: 0 };
 
 const num = (x: unknown) => (typeof x === 'number' ? x : typeof x === 'string' && x.trim() ? Number(x) : NaN);

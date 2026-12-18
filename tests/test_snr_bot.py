@@ -262,7 +262,8 @@ class ObSwitchOffTest(unittest.TestCase):
 
 class V20261214UpgradeTest(unittest.TestCase):
     def test_defaults_and_remote_bounds_for_direct_p12s_and_sqza(self):
-        self.assertEqual(snr_bot.BOT_VERSION, '2026.12.16.2')
+        self.assertEqual(snr_bot.BOT_VERSION, '2026.12.18.1')
+        self.assertEqual(snr_bot.D1_LIMIT, 300)
         self.assertEqual(snr_bot.X1S_DON, 6)
         self.assertEqual(snr_bot.X1S_MIN_VOL, 30_000_000)
         self.assertEqual(snr_bot.BTC_H1_EMA_SELL, 50)
@@ -271,7 +272,8 @@ class V20261214UpgradeTest(unittest.TestCase):
         self.assertAlmostEqual(snr_bot.SQZ_BR, 0.45, places=6)
         self.assertEqual(snr_bot.SQZ_CD_H, 4)
         self.assertEqual(snr_bot.DEFAULT_CONFIG['min_volume_usdt'], 20_000_000)
-        self.assertAlmostEqual(snr_bot.DEFAULT_CONFIG['risk_percent'], 0.35, places=6)
+        self.assertAlmostEqual(snr_bot.DEFAULT_CONFIG['risk_percent'], 0.30, places=6)
+        self.assertFalse(snr_bot.DEFAULT_CONFIG['auto_update'])
         self.assertEqual(snr_bot.DEFAULT_CONFIG['max_xs_positions'], 8)
         self.assertEqual(snr_bot.DEFAULT_CONFIG['max_xb_positions'], 6)
         self.assertEqual(snr_bot.DEFAULT_CONFIG['gross_r_max'], 12.0)
@@ -563,3 +565,108 @@ class V20261214UpgradeTest(unittest.TestCase):
                 self.assertTrue(lines[1].endswith(',-0.00250'))
             finally:
                 snr_bot.SHADOW_FILE = orig
+
+
+class ExecutionSafety20261218Test(unittest.TestCase):
+    def _make_bot(self, api):
+        b = object.__new__(snr_bot.Bot)
+        b.api = api
+        b.cfg = {**snr_bot.DEFAULT_CONFIG, 'dry_run': False, 'api_key': 'k', 'api_secret': 's', 'report_url': '', 'report_key': ''}
+        b.st = {'positions': {}}
+        b.filters = {'SOLUSDT': {'step': 0.1, 'tick': 0.01, 'minQty': 0.1, 'maxQty': 10000.0, 'minNotional': 5.0}}
+        b.risk_usdt = lambda: 10.0
+        return b
+
+    def test_signed_post_never_retries_on_timeout(self):
+        b_api = snr_bot.Binance({'testnet': True, 'api_key': 'k', 'api_secret': 's'})
+        attempts = []
+        class FakeSess:
+            def request(self, method, url, params=None, timeout=20):
+                attempts.append((method, url))
+                raise snr_bot.requests.Timeout('read timed out')
+        b_api._local.s = FakeSess()
+        with self.assertRaises(RuntimeError):
+            b_api.post('/fapi/v1/order', {'symbol': 'SOLUSDT'})
+        self.assertEqual(len(attempts), 1)
+
+    def test_open_pos_aborts_if_all_leverage_calls_fail(self):
+        calls = []
+        class FailLevApi:
+            def post(self, path, params=None):
+                calls.append((path, params))
+                if path == '/fapi/v1/leverage':
+                    raise RuntimeError('leverage denied')
+                return {}
+        b = self._make_bot(FailLevApi())
+        ok = b.open_pos('SOLUSDT', 'SELL', 105.0, 100.0, 'xs')
+        self.assertFalse(ok)
+        self.assertFalse(any(p == '/fapi/v1/order' for p, _ in calls))
+
+    def test_open_pos_recovers_filled_position_after_post_timeout(self):
+        calls = []
+        class RecoverApi:
+            def post(self, path, params=None):
+                calls.append(('POST', path, params))
+                if path == '/fapi/v1/order':
+                    raise RuntimeError('Binance POST /fapi/v1/order: -1007 unknown')
+                if path == '/fapi/v1/algoOrder':
+                    return {'algoId': 99}
+                return {}
+            def get(self, path, params=None, signed=False):
+                calls.append(('GET', path, params))
+                if path == '/fapi/v2/positionRisk':
+                    return [{'symbol': 'SOLUSDT', 'positionAmt': '-2.0', 'entryPrice': '100.0'}]
+                return {}
+        b = self._make_bot(RecoverApi())
+        orig_save, orig_rep = snr_bot.save_state, snr_bot.report
+        snr_bot.save_state = lambda st: None
+        snr_bot.report = lambda cfg, payload: None
+        try:
+            ok = b.open_pos('SOLUSDT', 'SELL', 105.0, 100.0, 'xs')
+            self.assertTrue(ok)
+            self.assertIn('SOLUSDT', b.st['positions'])
+            algo_types = [p['type'] for m, path, p in calls if m == 'POST' and path == '/fapi/v1/algoOrder']
+            self.assertEqual(algo_types, ['STOP_MARKET', 'TAKE_PROFIT_MARKET'])
+        finally:
+            snr_bot.save_state, snr_bot.report = orig_save, orig_rep
+
+    def test_open_pos_closes_before_deleting_algos_when_tp_fails(self):
+        events = []
+        class FailTpApi:
+            def post(self, path, params=None):
+                if path == '/fapi/v1/order' and params.get('reduceOnly') == 'true':
+                    events.append('close_now')
+                    return {'orderId': 2}
+                if path == '/fapi/v1/order':
+                    return {'orderId': 1, 'avgPrice': '100.0', 'executedQty': '2.0'}
+                if path == '/fapi/v1/algoOrder':
+                    if params.get('type') == 'TAKE_PROFIT_MARKET':
+                        raise RuntimeError('TP rejected')
+                    return {'algoId': 77}
+                return {}
+            def delete(self, path, params=None):
+                if path == '/fapi/v1/algoOpenOrders':
+                    events.append('delete_algos')
+                return {}
+        b = self._make_bot(FailTpApi())
+        orig_notify = snr_bot.notify
+        snr_bot.notify = lambda *a, **k: None
+        try:
+            ok = b.open_pos('SOLUSDT', 'SELL', 105.0, 100.0, 'xs')
+            self.assertFalse(ok)
+            self.assertEqual(events, ['close_now', 'delete_algos'])
+        finally:
+            snr_bot.notify = orig_notify
+
+    def test_load_state_raises_on_corrupt_json_instead_of_wiping(self):
+        import tempfile
+        orig = snr_bot.STATE_FILE
+        with tempfile.TemporaryDirectory() as td:
+            snr_bot.STATE_FILE = os.path.join(td, 'bad_state.json')
+            with open(snr_bot.STATE_FILE, 'w', encoding='utf-8') as f:
+                f.write('{corrupt json')
+            try:
+                with self.assertRaises(ValueError):
+                    snr_bot.load_state()
+            finally:
+                snr_bot.STATE_FILE = orig

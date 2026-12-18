@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { call, fmt, usePeek } from '@/components/client';
 import { CopyButton, ErrorBox, Loading, PageHead, Seg, Sheet, Spinner, Status, copyText, toast } from '@/components/Status';
 import { FileText } from '@/components/FileText';
+import { BOT_LATEST } from '@/lib/core/bot-control';
 import { BotControlCard } from '@/components/BotControl';
 import { CRYPTO_ARCHIVES } from '@/lib/core/markets';
 import { TIMEFRAMES } from '@/lib/core/types';
@@ -249,7 +250,7 @@ function EaSetup({ tz }: { tz: string }) {
   const last = info?.lastReport as { at: number; event: string } | null;
   const [botV, setBotV] = useState<string | null>(null);
   useEffect(() => { call<any>('/api/bot-control').then((x) => setBotV(x?.seen?.applied?.version || null)).catch(() => {}); }, []);
-  const newest = '2026.12.16.2';
+  const newest = BOT_LATEST;
   return (
     <Group id="ea" title="EA MT5 & bot Binance (otomatis)" sub={botV ? `Bot v${botV}${botV >= newest ? ' · terbaru' : ' · ada update'}` : info?.configured ? (last ? `Laporan terakhir ${fmt(last.at, tz)}` : 'Kunci siap, belum ada laporan') : 'Belum diatur'}>
       <div className={`at-ver ${botV && botV >= newest ? 'ok' : 'old'}`}>

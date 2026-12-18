@@ -271,7 +271,7 @@ export async function buildRadar(now: number, enabled: { xs: boolean; xb: boolea
   const btcCloses = btcH1.length >= 60 ? btcH1.map((r) => r[4]) : null;
   const btcEma20 = btcCloses ? emaLast(btcCloses, 20) : null;
   const btcEma50 = btcCloses ? emaLast(btcCloses, 50) : null;
-  const btcUp = btcRet4 != null && btcRet4 > 0 && (btcClose != null && btcEma20 != null ? btcClose > btcEma20 : true);
+  const btcUp = btcRet4 != null && btcRet4 > 0 && btcClose != null && btcEma20 != null && btcClose > btcEma20;
 
   const tickList: any[] = Array.isArray(tick) ? tick : [];
   const items: RadarBase[] = [];
@@ -283,7 +283,7 @@ export async function buildRadar(now: number, enabled: { xs: boolean; xb: boolea
       .slice(0, 100)
       .map((t: any) => String(t.symbol));
     await pool(cand, 8, async (sym) => {
-      const d1 = await klines(sym, '1d', 120, now);
+      const d1 = await klines(sym, '1d', 300, now);
       if (d1.length < 60 || vol30(d1) < XS_MIN_VOL) return;
       if (!(d1[d1.length - 1][4] < emaLast(d1.map((r) => r[4]), 50))) return;
       const h1 = await klines(sym, '1h', 499, now);

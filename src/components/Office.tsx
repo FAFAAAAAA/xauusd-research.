@@ -986,18 +986,18 @@ export function biz(data: OfficeData, now: number, botRisk?: BotRiskInfo | null)
   const stopBal = botRisk?.stopBal ?? null;
   const brakeHit = stopBal != null && stopBal > 0 && bWallet > 0 && bWallet <= stopBal;
   const brakeNear = !brakeHit && stopBal != null && stopBal > 0 && bWallet > 0 && (bWallet - stopBal) / bWallet <= 0.15;
-  const riskDanger = riskPct != null && riskPct > 1.0;
-  const riskWarn = !riskDanger && riskPct != null && riskPct > 0.5;
+  const riskDanger = riskPct != null && riskPct > 0.5;
+  const riskWarn = !riskDanger && riskPct != null && riskPct > 0.3;
   const level: 'RISIKO AMAN' | 'WASPADA' | 'BAHAYA' =
     streak >= 5 || todayPct <= -10 || brakeHit || riskDanger ? 'BAHAYA'
       : streak >= 3 || todayPct <= -5 || brakeNear || riskWarn ? 'WASPADA'
       : 'RISIKO AMAN';
   const why = brakeHit ? `Rem saldo $${Math.round(stopBal!)} tersentuh`
-    : riskDanger ? `Risiko ${fmtPctId(riskPct!)} (aman ≤0,35%)`
+    : riskDanger ? `Risiko ${fmtPctId(riskPct!)} (aman ≤0,30%)`
     : streak >= 3 ? `SL ${streak}× beruntun`
     : todayPct <= -5 ? `Hari ini ${todayPct.toFixed(1).replace('.', ',')}%`
     : brakeNear ? `Saldo dekat rem $${Math.round(stopBal!)}`
-    : riskWarn ? `Risiko ${fmtPctId(riskPct!)} di atas aman`
+    : riskWarn ? `Risiko ${fmtPctId(riskPct!)} di atas 0,30%`
     : '';
   return { streak, todayB, todayPct, todayAll, openN, level, why, wallet, riskPct, stopBal, month, monthPnl: sum(month), last, lastPnl: sum(last), pmName: pm0.toLocaleString('id-ID', { month: 'long' }), mName: m0.toLocaleString('id-ID', { month: 'long' }) };
 }
@@ -2841,7 +2841,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
         }
       }).catch(() => {});
     getBot.current = get;
-    get(); const t = setInterval(get, 60_000);
+    get(); const t = setInterval(() => { if (typeof document === 'undefined' || document.visibilityState === 'visible') get(); }, 60_000);
     return () => { dead = true; clearInterval(t); };
   }, []);
   const botRisk = useMemo<BotRiskInfo | null>(() => {
@@ -3465,7 +3465,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
         const when = min > 0 ? (min >= 60 ? `${Math.floor(min / 60)} j ${min % 60} mnt lagi` : `${min} mnt lagi`) : 'sedang rilis';
         const toggle = async () => {
           setNewsBusy(true);
-          try { await call('/api/bot-control', { method: 'PUT', json: { ...ctl, paused: !paused } }); say(paused ? '▶️ Bot dilanjutkan' : '⏸ Bot dijeda sampai kamu lanjutkan'); getBot.current(); }
+          try { await call('/api/bot-control', { method: 'PUT', json: { paused: !paused } }); say(paused ? '▶️ Bot dilanjutkan' : '⏸ Bot dijeda sampai kamu lanjutkan'); getBot.current(); }
           catch { say('Gagal mengirim ke bot'); } finally { setNewsBusy(false); }
         };
         return (

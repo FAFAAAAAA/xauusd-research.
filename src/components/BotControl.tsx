@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { call, usePeek } from './client';
 import { Loading, Sheet, Spinner, toast } from './Status';
-import { BOT_KEYS, SYM_RE, type BotKey, type BotVal } from '@/lib/core/bot-control';
+import { BOT_KEYS, BOT_LATEST, SYM_RE, type BotKey, type BotVal } from '@/lib/core/bot-control';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -13,22 +13,26 @@ function ago(ms: number) {
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const nf = (x: number) => String(x).replace('.', ',');
 
-/** 2-Lab audit + Perisai BTC H1 EMA (16 Dec 2026), bot 2026.12.16.2: P12S-HF Direct SELL (n6, >=$30M, BTC H1 < EMA50, cap 8)
- *  + SQZ-A BUY (CD 4h, body >=45%, BTC H1 > EMA20, cap 6), max 12 together, Pure 1:2, 100% Market, direct entry at the H1 close, no partial, no BE, no auto-close.
- *  154 coins 2023 to Nov 2026, M30 + VIP0 fees + real funding. 12-month compounding, 4,000 paths 5-day block-bootstrap Monte Carlo.
- *  [risk %, median ×, P10 ×, P90 ×, historical max DD %, MC 95% max DD %]. The 0 row is the trivial anchor (no risk = no change). */
+/** 7-year audit (2020 to Nov 2026) + Perisai BTC H1 EMA + Round 3 consensus (18 Dec 2026), bot 2026.12.18.1:
+ *  P12S-HF Direct SELL (n6, >=$30M, BTC H1 < EMA50, cap 8) + SQZ-A BUY (CD 4h, body >=45%, BTC H1 > EMA20, cap 6), max 12 together, Pure 1:2, 100% Market.
+ *  154 coins 2020 to Nov 2026, M30+H1 perp + VIP0 fees + real funding + -0.04R live delay/slippage haircut. 12-month compounding, 10,000 paths 5-day block-bootstrap MC.
+ *  [risk %, median ×, P10 ×, P90 ×, historical max DD %, 12m MC 95% max DD %]. The 0 row is the trivial anchor. */
 const EXP: Array<[number, number, number, number, number, number]> = [
   [0, 1, 1, 1, 0, 0],
-  [0.25, 1.43, 1.19, 1.74, 8, 10],
-  [0.35, 1.63, 1.27, 2.16, 10, 13],
-  [0.4, 1.75, 1.31, 2.40, 12, 15],
-  [0.5, 1.99, 1.39, 2.95, 15, 19],
-  [0.75, 2.73, 1.61, 4.87, 21, 27],
-  [1.0, 3.68, 1.84, 7.88, 28, 34],
-  [1.5, 6.37, 2.31, 19.44, 39, 47],
-  [2.0, 10.39, 2.76, 44.35, 49, 58],
-  [3.0, 23.09, 3.40, 189.45, 65, 75],
+  [0.2, 1.15, 1.02, 1.31, 6, 9],
+  [0.25, 1.18, 1.03, 1.39, 7, 11],
+  [0.3, 1.22, 1.03, 1.49, 9, 13],
+  [0.35, 1.26, 1.04, 1.58, 10, 15],
+  [0.4, 1.31, 1.04, 1.70, 11, 16],
+  [0.5, 1.40, 1.05, 1.92, 14, 20],
+  [0.75, 1.60, 1.05, 2.57, 21, 29],
+  [1.0, 1.82, 1.05, 3.38, 27, 38],
+  [1.5, 2.34, 1.04, 5.69, 38, 51],
+  [2.0, 2.71, 0.96, 8.75, 48, 63],
+  [3.0, 3.64, 0.77, 19.48, 67, 80],
 ];
+const DEFAULT_RISK_PCT = 0.30;
+const DEFAULT_RISK_USDT = 2;
 const EXP_MAX = EXP[EXP.length - 1][0];
 /** linear between audited rows; null above the last audited risk (no number is shown there) */
 function expect(r: number) {
@@ -53,8 +57,15 @@ export function BotControlCard() {
   const [sos, setSos] = useState(0);
   const [sheet, setSheet] = useState(false);
   const [revert, setRevert] = useState(false);   // emergency close: 0 = closed, 1 = first confirmation, 2 = second
-  const load = useCallback(() => call<any>('/api/bot-control').then((x) => { setD(x); setNow(Date.now()); }).catch((e) => setErr(e.message)), []);
-  useEffect(() => { load(); const t = setInterval(load, 15000); return () => clearInterval(t); }, [load]);
+  const load = useCallback(() => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    call<any>('/api/bot-control').then((x) => { setD(x); setNow(Date.now()); }).catch((e) => setErr(e.message));
+  }, []);
+  useEffect(() => {
+    call<any>('/api/bot-control').then((x) => { setD(x); setNow(Date.now()); }).catch((e) => setErr(e.message));
+    const t = setInterval(load, 15000);
+    return () => clearInterval(t);
+  }, [load]);
   const c = d?.control, seen = d?.seen, ap = seen?.applied;
   useEffect(() => { if (c && !set) setSet({ ...c.set }); }, [c, set]);
   if (!d || !set) return <div className="bc"><div className="bc-top"><b>Kontrol bot</b></div><Loading what="kontrol bot" /></div>;
@@ -70,28 +81,28 @@ export function BotControlCard() {
     try { const r = await call<any>('/api/bot-control', { method: 'PUT', json: body }); setD(r); toast(msg); return r; }
     catch (e) { setErr((e as Error).message); return null; } finally { setBusy(false); }
   };
-  const save = async () => { const r = await send({ ...c, set }); if (r) setSet({ ...r.control.set }); };
+  const save = async () => { const r = await send({ set }); if (r) setSet({ ...r.control.set }); };
 
-  const Hint = ({ k }: { k: BotKey }) => (mine(k) ? null : <small>config VPS</small>);
-  const Step = ({ k, label, unit = '', by, lo, hi, dp = 0, dflt }: { k: BotKey; label: string; unit?: string; by: number; lo: number; hi: number; dp?: number; dflt: number }) => {
-    const x = v<number>(k, dflt), f = 10 ** dp;
-    const go = (dx: number) => put(k, Math.round(Math.min(hi, Math.max(lo, x + dx)) * f) / f);
+  const renderHint = (k: BotKey) => (mine(k) ? null : <small>config VPS</small>);
+  const renderStep = (p: { k: BotKey; label: string; unit?: string; by: number; lo: number; hi: number; dp?: number; dflt: number }) => {
+    const x = v<number>(p.k, p.dflt), f = 10 ** (p.dp ?? 0);
+    const go = (dx: number) => put(p.k, Math.round(Math.min(p.hi, Math.max(p.lo, x + dx)) * f) / f);
     return (
-      <div className="bc-row">
-        <span className="bc-l">{label}<Hint k={k} /></span>
+      <div className="bc-row" key={p.k}>
+        <span className="bc-l">{p.label}{renderHint(p.k)}</span>
         <span className="bc-step">
-          <button type="button" aria-label="Kurangi" onClick={() => go(-by)}>−</button>
-          <b>{unit === '$' ? `$${nf(x)}` : `${nf(x)}${unit}`}</b>
-          <button type="button" aria-label="Tambah" onClick={() => go(by)}>+</button>
+          <button type="button" aria-label={`Kurangi ${p.label}`} onClick={() => go(-p.by)}>−</button>
+          <b>{p.unit === '$' ? `$${nf(x)}` : `${nf(x)}${p.unit ?? ''}`}</b>
+          <button type="button" aria-label={`Tambah ${p.label}`} onClick={() => go(p.by)}>+</button>
         </span>
       </div>
     );
   };
-  const Toggle = ({ k, label, sub, dflt }: { k: BotKey; label: string; sub?: string; dflt: boolean }) => {
-    const on = v<boolean>(k, dflt);
+  const renderToggle = (p: { k: BotKey; label: string; sub?: string; dflt: boolean }) => {
+    const on = v<boolean>(p.k, p.dflt);
     return (
-      <button type="button" className="bc-row bc-tog" role="switch" aria-checked={on} onClick={() => put(k, !on)}>
-        <span className="bc-l">{label}{sub ? <small>{sub}</small> : <Hint k={k} />}</span><i className={`co-tg ${on ? 'on' : ''}`} />
+      <button type="button" key={p.k} className="bc-row bc-tog" role="switch" aria-checked={on} onClick={() => put(p.k, !on)}>
+        <span className="bc-l">{p.label}{p.sub ? <small>{p.sub}</small> : renderHint(p.k)}</span><i className={`co-tg ${on ? 'on' : ''}`} />
       </button>
     );
   };
@@ -107,16 +118,15 @@ export function BotControlCard() {
   };
 
   const bal = typeof d.balance === 'number' && d.balance > 0 ? d.balance : null;
-  const riskPct = mode === 'usdt' ? (bal ? (v<number>('risk_usdt', 2) / bal) * 100 : 0) : v<number>('risk_percent', 0.35);
-  const riskUsd = mode === 'usdt' ? v<number>('risk_usdt', 2) : bal ? (bal * riskPct) / 100 : 0;
+  const riskPct = mode === 'usdt' ? (bal ? (v<number>('risk_usdt', DEFAULT_RISK_USDT) / bal) * 100 : 0) : v<number>('risk_percent', DEFAULT_RISK_PCT);
+  const riskUsd = mode === 'usdt' ? v<number>('risk_usdt', DEFAULT_RISK_USDT) : bal ? (bal * riskPct) / 100 : 0;
   const ex = expect(riskPct);
-  // 16 Dec 2026 (bot 2026.12.16.2): P12S-HF Direct (n6, >=$30M, BTC H1 < EMA50, cap 8) + SQZ-A (CD4, BR>=45%, BTC H1 > EMA20, cap 6), gross 12,
-  // 0.35%/position (safe risk for combined Blk95 52.5R), loss-streak brake 30 (longest combined SL streak in audit: 19).
-  const tier = bal == null ? null : bal < 200 ? { risk: 0.35, xs: 4, xb: 4, gross: 8, keep: 0.55 } : { risk: 0.35, xs: 8, xb: 6, gross: 12, keep: 0.6 };
+  // 18 Dec 2026 consensus (7-year audit + +30m delay stress): initial risk 0.30%/trade & 20% hard equity stop (keep 0.80).
+  const tier = bal == null ? null : bal < 200 ? { risk: 0.30, xs: 4, xb: 4, gross: 8, keep: 0.80 } : { risk: 0.30, xs: 8, xb: 6, gross: 12, keep: 0.80 };
   const safe: Partial<Record<BotKey, BotVal>> | null = tier && bal ? { risk_mode: 'percent', risk_percent: tier.risk, xs_enabled: true, max_xs_positions: tier.xs, xb_enabled: true, max_xb_positions: tier.xb, gross_r_max: tier.gross,
     stop_balance_usdt: Math.max(10, Math.floor((bal * tier.keep) / 10) * 10), max_loss_streak: 30, leverage_auto: true, margin_isolated: true } : null;
   const isSafe = !!safe && Object.entries(safe).every(([k, x]) => same(v(k as BotKey, null as unknown as BotVal), x));
-  const zone = riskPct <= 0.75 ? 'Aman' : riskPct <= 1.5 ? 'Seimbang' : 'Agresif';
+  const zone = riskPct <= 0.30 ? 'Aman' : riskPct <= 0.50 ? 'Seimbang' : 'Agresif';
   const fmtUsd = (x: number) => `$${Math.round(x).toLocaleString('id-ID')}`;
   const LABEL: Partial<Record<BotKey, string>> = { risk_mode: 'Cara risiko', risk_percent: 'Risiko', risk_usdt: 'Risiko', max_positions: 'ALT', max_buy_positions: 'BIG', buy_enabled: 'BIG', mb_enabled: 'MACD', max_mb_positions: 'MACD', lst_enabled: 'LISTING', max_lst_positions: 'LISTING', z7_enabled: 'Z7', max_z7_positions: 'Z7', bz_enabled: 'BZ', max_bz_positions: 'BZ', v2s_enabled: 'V2B SELL', max_v2s_positions: 'V2B SELL', v2b_enabled: 'V2B BUY', max_v2b_positions: 'V2B BUY', a2_enabled: 'ALTS', max_a2_positions: 'ALTS', iv_enabled: 'IFVG', max_iv_positions: 'IFVG', sq_enabled: 'SQZ', max_sq_positions: 'SQZ', bh_enabled: 'BIGB', max_bh_positions: 'BIGB', xs_enabled: 'P12S', max_xs_positions: 'P12S', xb_enabled: 'SQZ-A', max_xb_positions: 'SQZ-A', l8_enabled: 'L8', max_l8_positions: 'L8', ob_enabled: 'OB', max_ob_positions: 'OB', max_ob_side: 'OB searah', gross_r_max: 'Maks total', confirm_live: 'Konfirmasi', auto_update: 'Update',
     stop_balance_usdt: 'Rem saldo', max_loss_streak: 'Rem beruntun', leverage_auto: 'Leverage', leverage: 'Leverage', margin_isolated: 'Margin', daily_summary: 'Ringkasan', summary_hours_kst: 'Jam ringkasan', exclude: 'Koin' };
@@ -141,8 +151,8 @@ export function BotControlCard() {
   ];
 
   const ver = ap?.version || '';
-  const latest = ver >= '2026.12.16.2';
-  const riskTxt = mode === 'usdt' ? `$${nf(v<number>('risk_usdt', 3))}` : `${nf(riskPct)}%`;
+  const latest = ver >= BOT_LATEST;
+  const riskTxt = mode === 'usdt' ? `$${nf(v<number>('risk_usdt', DEFAULT_RISK_USDT))}` : `${nf(riskPct)}%`;
   return (
     <>
       <div className="bxs">
@@ -156,7 +166,7 @@ export function BotControlCard() {
           <div><small>Rem</small><b>{stopBal > 0 ? fmtUsd(stopBal) : 'Mati'}</b></div>
         </div>
         <div className="bxs-btn">
-          <button type="button" className="ps" disabled={busy} onClick={() => send({ ...c, paused: !c.paused }, c.paused ? 'Trading dilanjutkan' : 'Trading dijeda')}>
+          <button type="button" className="ps" disabled={busy} onClick={() => send({ paused: !c.paused }, c.paused ? 'Trading dilanjutkan' : 'Trading dijeda')}>
             {c.paused
               ? <><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5v14l11-7z" /></svg>Lanjutkan</>
               : <><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>Jeda</>}
@@ -170,7 +180,7 @@ export function BotControlCard() {
         <div className="bx-hero">
           <small>Perkiraan 12 bulan · dari {fmtUsd(bal)}</small>
           {ex ? <>
-            <div className="bx-big"><b>{fmtUsd(bal * ex.mid)}</b><span>biasa</span></div>
+            <div className="bx-big"><b>{fmtUsd(bal * ex.mid)}</b><span>median backtest</span></div>
             {(() => {   // scale: start balance (left) to the good 10% (right); bar = bad 10% to good 10%, dot = median
               const at = (m: number) => (ex.good > 1 ? Math.min(100, Math.max(0, ((m - 1) / (ex.good - 1)) * 100)) : 0);
               return <div className="bx-rng" aria-hidden="true"><i style={{ left: `${at(ex.bad)}%`, right: 0 }} /><em style={{ left: `${at(ex.mid)}%` }} /></div>;
@@ -180,26 +190,26 @@ export function BotControlCard() {
           <div className="bx-stats">
             <div><small>Rugi / SL</small><b className="dn">−${nf(Math.round(riskUsd * 100) / 100)}</b></div>
             <div><small>Untung / TP</small><b className="up">+${nf(Math.round(riskUsd * 200) / 100)}</b></div>
-            <div><small>Turun maks</small>{ex ? <><b className="yl">−{Math.round(ex.dd)}%</b><i>uji acak −{Math.round(ex.dd95)}%</i></> : <b>–</b>}</div>
+            <div><small>Turun maks</small>{ex ? <><b className="yl">−{Math.round(ex.dd)}%</b><i>uji acak 12b −{Math.round(ex.dd95)}%</i></> : <b>–</b>}</div>
           </div>
-          <p className="bx-src">Backtest 2023 sampai Nov 2026 · 154 koin · 4.000 simulasi acak. Bukan jaminan hasil live.</p>
+          <p className="bx-src">Backtest 7 thn (2020–Nov 2026) · stres telat +30m · 10.000 simulasi acak. Hasil live biasanya lebih rendah.</p>
         </div>
       ) : null}
 
       <div className="bx-risk">
         <div className="bx-rh"><small>Risiko per trade</small>
           <span className="bc-seg">{(['percent', 'usdt'] as const).map((m) => <button key={m} type="button" className={mode === m ? 'on' : ''} onClick={() => put('risk_mode', m)}>{m === 'percent' ? '%' : 'USD'}</button>)}</span></div>
-        <div className="bx-pct">{mode === 'percent' ? <>{nf(riskPct)}%<span>± ${nf(Math.round(riskUsd * 100) / 100)}</span></> : <>${nf(v<number>('risk_usdt', 5))}<span>{bal ? `± ${nf(Math.round(riskPct * 10) / 10)}% saldo` : ''}</span></>}<em className={`z-${zone}`}>{zone}</em></div>
+        <div className="bx-pct">{mode === 'percent' ? <>{nf(riskPct)}%<span>± ${nf(Math.round(riskUsd * 100) / 100)}</span></> : <>${nf(v<number>('risk_usdt', DEFAULT_RISK_USDT))}<span>{bal ? `± ${nf(Math.round(riskPct * 10) / 10)}% saldo` : ''}</span></>}<em className={`z-${zone}`}>{zone}</em></div>
         {mode === 'percent'
-          ? <input className="bx-slider" type="range" min={0.1} max={5} step={0.05} value={riskPct} onChange={(e) => put('risk_percent', Math.round(Number(e.target.value) * 100) / 100)} aria-label="Risiko per trade (%)" />
-          : <input className="bx-slider" type="range" min={1} max={bal ? Math.max(5, Math.round(bal * 0.05)) : 50} step={1} value={v<number>('risk_usdt', 3)} onChange={(e) => put('risk_usdt', Number(e.target.value))} aria-label="Risiko per trade (USD)" />}
+          ? <input className="bx-slider" type="range" min={0.1} max={3} step={0.05} value={Math.min(3, riskPct)} onChange={(e) => put('risk_percent', Math.round(Number(e.target.value) * 100) / 100)} aria-label="Risiko per trade (%)" />
+          : <input className="bx-slider" type="range" min={1} max={bal ? Math.max(5, Math.round(bal * 0.05)) : 50} step={1} value={v<number>('risk_usdt', DEFAULT_RISK_USDT)} onChange={(e) => put('risk_usdt', Number(e.target.value))} aria-label="Risiko per trade (USD)" />}
         <div className="bx-zones"><span>Aman</span><span>Seimbang</span><span>Agresif</span></div>
         {safe ? <button type="button" className={`bx-safe ${isSafe ? 'on' : ''}`} onClick={() => setSet({ ...set, ...safe })}>{isSafe ? '✓ Sudah setelan aman' : `✓ Setelan aman untuk ${fmtUsd(bal!)}`}</button> : null}
       </div>
 
       <div className="bx-grid">
         {tiles.map(([id, t, b, i]) => (
-          <button key={id} type="button" className={`bx-t ${open === id ? 'open' : ''}`} onClick={() => setOpen(open === id ? null : id)}>
+          <button key={id} type="button" aria-expanded={open === id} className={`bx-t ${open === id ? 'open' : ''}`} onClick={() => setOpen(open === id ? null : id)}>
             <span className="bx-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d={TILE_ICON[id]} /></svg></span><small>{t}</small><b>{b}</b><i>{i}</i>
           </button>
         ))}
@@ -209,28 +219,28 @@ export function BotControlCard() {
         <div className="bc-card bx-detail" key={open}>
           <div className="bx-dh"><b>{({ pos: 'Posisi', brake: 'Rem', lev: 'Leverage & margin', sum: 'Ringkasan Telegram', ex: 'Koin dikecualikan', log: 'Riwayat setelan' } as Record<string, string>)[open]}</b><button type="button" aria-label="Tutup" onClick={() => setOpen(null)}>✕</button></div>
           {open === 'pos' ? <>
-            <Toggle k="xs_enabled" label="P12S · SELL langsung" sub="Jebol low 6 candle H4 · vol ≥ $30jt · funding ≥ 0" dflt />
-            {v<boolean>('xs_enabled', true) ? <Step k="max_xs_positions" label="Maks posisi P12S" by={1} lo={0} hi={8} dflt={8} /> : null}
-            <Toggle k="xb_enabled" label="SQZ-A · BUY squeeze" sub="Tembus high 24 jam · body ≥ 45% · vol 1,5× · funding ≤ 0" dflt />
-            {v<boolean>('xb_enabled', true) ? <Step k="max_xb_positions" label="Maks posisi SQZ-A" by={1} lo={0} hi={6} dflt={6} /> : null}
-            <Step k="gross_r_max" label="Maks posisi bersamaan P12S + SQZ-A" by={1} lo={1} hi={12} dflt={12} />
-            <Toggle k="confirm_live" label="Konfirmasi top trader" sub="P12S hanya SELL bila L/S top trader BTC ≥ 1,15. Filter funding tetap aktif selalu." dflt />
-            <Toggle k="auto_update" label="Update otomatis" sub="Cek tiap jam" dflt />
+            {renderToggle({ k: 'xs_enabled', label: 'P12S · SELL langsung', sub: 'Jebol low 6 H4 · BTC H1 < EMA50 · vol ≥ $30jt · funding ≥ 0', dflt: true })}
+            {v<boolean>('xs_enabled', true) ? renderStep({ k: 'max_xs_positions', label: 'Maks posisi P12S', by: 1, lo: 0, hi: 8, dflt: 8 }) : null}
+            {renderToggle({ k: 'xb_enabled', label: 'SQZ-A · BUY squeeze', sub: 'Break 24j · BTC H1 > EMA20 · body ≥ 45% · vol 1,5× · funding ≤ 0', dflt: true })}
+            {v<boolean>('xb_enabled', true) ? renderStep({ k: 'max_xb_positions', label: 'Maks posisi SQZ-A', by: 1, lo: 0, hi: 6, dflt: 6 }) : null}
+            {renderStep({ k: 'gross_r_max', label: 'Maks posisi bersamaan P12S + SQZ-A', by: 1, lo: 1, hi: 12, dflt: 12 })}
+            {renderToggle({ k: 'confirm_live', label: 'Konfirmasi top trader', sub: 'P12S hanya SELL bila L/S top trader BTC ≥ 1,15 (terkunci untuk forward-test).', dflt: true })}
+            {renderToggle({ k: 'auto_update', label: 'Update otomatis', sub: 'Bawaan mati agar versi forward-test tidak berubah mendadak', dflt: false })}
           </> : null}
           {open === 'brake' ? <>
-            <Step k="stop_balance_usdt" label="Rem saldo" unit="$" by={10} lo={0} hi={100000} dflt={0} />
-            <Step k="max_loss_streak" label="Rem beruntun" unit=" SL" by={1} lo={0} hi={40} dflt={30} />
+            {renderStep({ k: 'stop_balance_usdt', label: 'Rem saldo', unit: '$', by: 10, lo: 0, hi: 100000, dflt: 0 })}
+            {renderStep({ k: 'max_loss_streak', label: 'Rem beruntun', unit: ' SL', by: 1, lo: 0, hi: 40, dflt: 30 })}
             <div className="bc-row"><span className="bc-l">Kalah beruntun<small>{streak > 0 && ls >= streak ? 'REM AKTIF: bot tidak buka posisi baru' : `dari ${streak || '–'}`}</small></span>
               <span className="bc-step"><b className={streak > 0 && ls >= streak ? 'dn' : ''}>{ls}</b>
-                <button type="button" className="bc-mini" disabled={busy || !ls} onClick={() => send({ ...c, reset: true }, 'Hitungan kalah beruntun di-nol-kan')}>Nol-kan</button></span></div>
+                <button type="button" className="bc-mini" disabled={busy || !ls} onClick={() => send({ reset: true }, 'Hitungan kalah beruntun di-nol-kan')}>Nol-kan</button></span></div>
           </> : null}
           {open === 'lev' ? <>
-            <Toggle k="leverage_auto" label="Leverage otomatis" sub="Maks 20x" dflt />
-            {!lev ? <Step k="leverage" label="Leverage tetap" unit="x" by={1} lo={1} hi={20} dflt={5} /> : null}
-            <Toggle k="margin_isolated" label="Margin isolated" sub="Mati = cross" dflt />
+            {renderToggle({ k: 'leverage_auto', label: 'Leverage otomatis', sub: 'Maks 20x', dflt: true })}
+            {!lev ? renderStep({ k: 'leverage', label: 'Leverage tetap', unit: 'x', by: 1, lo: 1, hi: 20, dflt: 5 }) : null}
+            {renderToggle({ k: 'margin_isolated', label: 'Margin isolated', sub: 'Mati = cross', dflt: true })}
           </> : null}
           {open === 'sum' ? <>
-            <Toggle k="daily_summary" label="Ringkasan saldo & trade" dflt />
+            {renderToggle({ k: 'daily_summary', label: 'Ringkasan saldo & trade', dflt: true })}
             {v<boolean>('daily_summary', true) ? (
               <div className="bc-row bc-col"><span className="bc-l">Jam (waktu Korea)</span>
                 <div className="bc-hours">{Array.from({ length: 24 }, (_, h) => <button key={h} type="button" className={hours.includes(h) ? 'on' : ''} onClick={() => put('summary_hours_kst', hours.includes(h) ? hours.filter((x) => x !== h) : [...hours, h].sort((a, b) => a - b).slice(0, 6))}>{String(h).padStart(2, '0')}</button>)}</div></div>
@@ -271,7 +281,7 @@ export function BotControlCard() {
           <b>Kembalikan semua setelan ke config VPS?</b>
           <div className="bx-sos-row">
             <button type="button" className="ghost" onClick={() => setRevert(false)}>Batal</button>
-            <button type="button" className="dark" disabled={busy} onClick={async () => { const r = await send({ ...c, set: {} }, 'Semua setelan kembali ke config VPS'); if (r) setSet({}); setRevert(false); }}>Ya, kembalikan</button>
+            <button type="button" className="dark" disabled={busy} onClick={async () => { const r = await send({ set: {} }, 'Semua setelan kembali ke config VPS'); if (r) setSet({ ...r.control.set }); setRevert(false); }}>Ya, kembalikan</button>
           </div>
         </div>
       ) : <button type="button" className="bx-rv-btn" onClick={() => setRevert(true)}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg>Kembalikan ke config VPS</button>) : null}
@@ -282,7 +292,7 @@ export function BotControlCard() {
           <div className="bx-sos-row">
             <button type="button" className="ghost" onClick={() => setSos(0)}>Batal</button>
             {sos === 1 ? <button type="button" onClick={() => setSos(2)}>Lanjut</button>
-              : <button type="button" disabled={busy} onClick={async () => { const r = await send({ ...c, closeAll: true, confirm: 'TUTUP SEMUA' }, 'Perintah darurat terkirim, bot menutup semua posisi dalam ±1 menit'); if (r) setSos(0); }}>Ya, tutup semua</button>}
+              : <button type="button" disabled={busy} onClick={async () => { const r = await send({ closeAll: true, confirm: 'TUTUP SEMUA' }, 'Perintah darurat terkirim, bot menutup semua posisi dalam ±1 menit'); if (r) setSos(0); }}>Ya, tutup semua</button>}
           </div>
         </div>
       ) : null}

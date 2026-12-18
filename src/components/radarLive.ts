@@ -53,7 +53,7 @@ export function useRadarItems(): { view: RadarView | null; err: boolean; items: 
     const e20Live = view.btcEma20 && view.btcEma20 > 0 ? (2 / 21) * bp + (19 / 21) * view.btcEma20 : null;
     const btcDistEma50 = e50Live ? bp / e50Live - 1 : (view.btcDistEma50 ?? null);
     const btcDistEma20 = e20Live ? bp / e20Live - 1 : (view.btcDistEma20 ?? null);
-    const btcUp = btcRet4 != null ? (btcRet4 > 0 && (btcDistEma20 == null || btcDistEma20 > 0)) : view.btcUp;
+    const btcUp = btcRet4 != null ? (btcRet4 > 0 && btcDistEma20 != null && btcDistEma20 > 0) : view.btcUp;
     const confirm = view.confirm ? { ...view.confirm, btcRet4: btcRet4 ?? view.confirm.btcRet4 } : view.confirm;
     return { ...view, btcDrop, btcRet4, btcDistEma20, btcDistEma50, btcUp, confirm };
   }, [view, live]);
@@ -77,13 +77,13 @@ export function useRadarItems(): { view: RadarView | null; err: boolean; items: 
           : btcDistEma50 != null && btcDistEma50 >= 0 ? `Ditahan: BTC H1 di atas EMA50 (+${(btcDistEma50 * 100).toFixed(2).replace('.', ',')}%)`
           : topHeld ? `Ditahan: L/S top trader BTC ${(cf!.top as number).toFixed(2).replace('.', ',')} di bawah 1,15`
           : x.fundOk === false ? 'Ditahan: funding negatif (P12S butuh settled & berjalan ≥ 0)' : undefined;
-        return { ...x, price, dist, held, conf: !held && x.fundOk === true && topOk && (btcDistEma50 == null || btcDistEma50 < 0) };
+        return { ...x, price, dist, held, conf: !held && x.fundOk === true && topOk && btcDistEma50 != null && btcDistEma50 < 0 };
       }
       if (x.strat === 'xb') {
         const held = btcRet4 != null && btcRet4 <= 0 ? `Ditahan: BTC 4 jam ${(btcRet4 * 100).toFixed(2).replace('.', ',')}% (butuh > 0%)`
           : btcDistEma20 != null && btcDistEma20 <= 0 ? `Ditahan: BTC H1 di bawah EMA20 (${(btcDistEma20 * 100).toFixed(2).replace('.', ',')}%)`
           : x.fundOk === false ? 'Ditahan: funding positif (SQZ-A butuh settled & berjalan ≤ 0)' : undefined;
-        return { ...x, price, dist, held, conf: !held && x.fundOk === true && (btcRet4 != null && btcRet4 > 0) && (btcDistEma20 == null || btcDistEma20 > 0) };
+        return { ...x, price, dist, held, conf: !held && x.fundOk === true && (btcRet4 != null && btcRet4 > 0) && btcDistEma20 != null && btcDistEma20 > 0 };
       }
       return { ...x, price, dist };
     }).filter(radarShow);

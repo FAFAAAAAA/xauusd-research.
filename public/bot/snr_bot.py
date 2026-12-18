@@ -63,7 +63,7 @@ STOP_FILE = os.path.join(HERE, 'stop.flag')
 RESET_FILE = os.path.join(HERE, 'reset.flag')
 BAT_FILE = os.path.join(HERE, 'start_bot.bat')
 TASK = 'SNR Bot'
-BOT_VERSION = '2026.12.16.2'
+BOT_VERSION = '2026.12.18.1'
 LOCK_PORT = 47219
 
 DEFAULT_CONFIG = {
@@ -72,7 +72,7 @@ DEFAULT_CONFIG = {
     "api_secret": "",
     "dry_run": True,                 # true = hanya tulis sinyal ke log, tidak pasang order
     "risk_mode": "percent",          # "percent" = % dari saldo USDT, "usdt" = jumlah tetap (diatur dari website)
-    "risk_percent": 0.35,            # risiko per trade (% saldo): 0,35% (aman DD ≤20% utk Blk95 gabungan 52,5R)
+    "risk_percent": 0.30,            # risiko per trade (% saldo): 0,30% (konsensus audit 7 thn + stres telat +30m, aman DD ≤20%)
     "risk_usdt": 2.0,                # risiko per trade (USDT) bila risk_mode = usdt
     "xs_enabled": True,              # P12S-HF: SELL altcoin ≥$30jt H4 bergulir jebol 6 candle + Dual Funding ≥ 0 · SL 1,4 ATR (maks 5%) · Pure TP 1:2
     "max_xs_positions": 8,           # maks posisi P12S (default 8, bisa diatur 0..8 di website; tetap dibatasi gross_r_max)
@@ -84,7 +84,7 @@ DEFAULT_CONFIG = {
     "max_ob_positions": 0,           # nonaktif (posisi OB lama tetap ditutup sendiri oleh SL/TP di Binance)
     "max_ob_side": 4,                # legacy
     "ob_risk_mult": 1.0,             # legacy
-    "auto_update": True,             # update otomatis (cek tiap jam): hanya file bertanda tangan digital pemilik, versi lebih baru; gagal -> kembali ke versi lama
+    "auto_update": False,            # bawaan mati untuk menjaga forward-test tetap beku; nyalakan manual bila ingin auto-update bertanda tangan
     "confirm_live": True,            # konfirmasi: SELL dilewati bila top trader L/S BTC < 1,15 (Dual Funding gate selalu aktif fail-closed)
     "gross_r_max": 12.0,             # maks posisi P12S + SQZ-A terbuka bersamaan (default 12, bisa diatur 1..12 di website)
     "stop_balance_usdt": 0,          # rem: tidak buka posisi baru bila saldo Futures di bawah angka ini (0 = mati)
@@ -99,7 +99,7 @@ DEFAULT_CONFIG = {
     "report_url": "https://xauusd-research.vercel.app/api/ea/report",   # laporan ke jurnal website + Telegram ("" = mati)
     "report_key": ""                 # kunci EA dari website (Atur -> EA); sama dengan kunci EA MT5
 }
-PV, KEEP, RR, H4_LIMIT, D1_LIMIT = 5, 10, 2.0, 600, 120
+PV, KEEP, RR, H4_LIMIT, D1_LIMIT = 5, 10, 2.0, 600, 300
 # P12S-HF (SELL: rolling 4-phase H4 Donchian 6, >= $30M/d, SL 1.4*ATR H4 0.4%..5.0%, Dual Funding >= 0 fail-closed, 4h coin cooldown, Pure TP 1:2)
 X1S_KEEP, X1S_BODY, X1S_BR, X1S_SLK, X1S_RR = 8, 1.2, 0.45, 1.4, 2.0
 X1S_BTC_DROP, X1S_SL_MIN, X1S_SL_MAX, X1S_H1_LONG = 0.03, 0.004, 0.05, 4500
@@ -159,8 +159,11 @@ def load_config():
 def load_state():
     try:
         with open(STATE_FILE, encoding='utf-8') as f: return json.load(f)
-    except Exception:
+    except FileNotFoundError:
         return {"positions": {}, "last_scan": 0}
+    except Exception as e:
+        log.error('File state %s rusak (%s) — hentikan agar posisi terbuka tidak hilang!', STATE_FILE, e)
+        raise
 
 
 def save_state(st):
@@ -190,25 +193,30 @@ class Binance:
         self.offset = t - int(time.time() * 1000)
 
     def _req(self, method, path, params=None, signed=False):
-        params = dict(params or {})
-        if signed:
-            params['timestamp'] = int(time.time() * 1000) + self.offset
-            params['recvWindow'] = 10000
-            q = urllib.parse.urlencode(params)
-            params['signature'] = hmac.new(self.secret, q.encode(), hashlib.sha256).hexdigest()
-        for attempt in range(3):
+        base_params = dict(params or {})
+        max_attempts = 1 if (signed and method == 'POST') else 3
+        for attempt in range(max_attempts):
+            req_params = dict(base_params)
+            if signed:
+                req_params['timestamp'] = int(time.time() * 1000) + self.offset
+                req_params['recvWindow'] = 10000
+                q = urllib.parse.urlencode(req_params)
+                req_params['signature'] = hmac.new(self.secret, q.encode(), hashlib.sha256).hexdigest()
             try:
-                r = self.s.request(method, self.base + path, params=params, timeout=20)
+                r = self.s.request(method, self.base + path, params=req_params, timeout=20)
             except requests.RequestException as e:
-                log.warning('Koneksi gagal (%s %s): %s', method, path, e); time.sleep(2 + 3 * attempt); continue
-            if r.status_code == 429 or r.status_code == 418:
+                log.warning('Koneksi gagal (%s %s): %s', method, path, e)
+                if attempt + 1 >= max_attempts:
+                    raise RuntimeError(f'Binance {method} {path}: koneksi gagal ({e})')
+                time.sleep(2 + 3 * attempt); continue
+            if (r.status_code == 429 or r.status_code == 418) and attempt + 1 < max_attempts:
                 log.warning('Batas request Binance, tunggu 30 detik'); time.sleep(30); continue
             try: data = r.json()
             except ValueError: data = {'msg': r.text}
             if r.status_code >= 400:
                 raise RuntimeError(f"Binance {method} {path}: {data.get('code')} {data.get('msg')}")
             return data
-        raise RuntimeError(f'Binance {method} {path}: gagal setelah 3 kali')
+        raise RuntimeError(f'Binance {method} {path}: gagal setelah {max_attempts} kali')
 
     def get(self, path, params=None, signed=False): return self._req('GET', path, params, signed)
     def post(self, path, params=None): return self._req('POST', path, params, True)
@@ -527,6 +535,9 @@ def fetch_control(cfg, applied):
         return None
 
 
+_TOP_CACHE = {'at_ms': 0, 'val': None}
+
+
 def confirm_snapshot(sym, side, at_ms):
     """Confirmation data at the signal (10 Dec 2026). With confirm_live on, confirm_weight() turns it into skip / risk weight.
     Same definitions as the research (confirm_lab + confirm_lab_gemini), only data stamped before the H1 close:
@@ -537,13 +548,19 @@ def confirm_snapshot(sym, side, at_ms):
     score = d2 ok + oi24 ok (SELL 0..2, BUY 0..1)."""
     def g(path, params):
         r = requests.get(PUB + path, params=params, timeout=8); r.raise_for_status(); return r.json()
-    def last(path, sym_, end_ms, key):
+    def last(path, sym_, end_ms, key, max_age_ms=6 * 3_600_000):
         rows = [x for x in g(path, {'symbol': sym_, 'period': '5m', 'limit': 3, 'endTime': end_ms - 1}) if int(x['timestamp']) < end_ms]
-        if not rows or end_ms - int(rows[-1]['timestamp']) > 6 * 3_600_000: return None
+        if not rows or end_ms - int(rows[-1]['timestamp']) > max_age_ms: return None
         return float(rows[-1][key])
     out = {'top': None, 'd2': None, 'oi24': None, 'spot_div': None}
-    try: out['top'] = last('/futures/data/topLongShortPositionRatio', 'BTCUSDT', at_ms, 'longShortRatio')
-    except Exception as e: log.warning('Konfirmasi top trader gagal: %s', e)
+    if _TOP_CACHE['at_ms'] == at_ms and _TOP_CACHE['val'] is not None:
+        out['top'] = _TOP_CACHE['val']
+    else:
+        try:
+            out['top'] = last('/futures/data/topLongShortPositionRatio', 'BTCUSDT', at_ms, 'longShortRatio', max_age_ms=30 * 60_000)
+            if out['top'] is not None:
+                _TOP_CACHE['at_ms'] = at_ms; _TOP_CACHE['val'] = out['top']
+        except Exception as e: log.warning('Konfirmasi top trader gagal: %s', e)
     try:
         k = [x for x in g('/fapi/v1/klines', {'symbol': 'BTCUSDT', 'interval': '5m', 'startTime': at_ms - 2 * 3_600_000, 'endTime': at_ms - 1, 'limit': 30}) if int(x[0]) < at_ms]
         v = sum(float(x[5]) for x in k); tb = sum(float(x[9]) for x in k)
@@ -1334,8 +1351,10 @@ class Bot:
             tries = [lev] + [x for x in (10, 5, 3, 2) if x < lev]
         else: tries = [int(self.cfg['leverage'])]
         for lv in tries:
-            try: self.api.post('/fapi/v1/leverage', {'symbol': sym, 'leverage': lv}); break
+            try: self.api.post('/fapi/v1/leverage', {'symbol': sym, 'leverage': lv}); return True
             except RuntimeError as e: log.warning('%s: leverage %dx: %s', sym, lv, e)
+        log.error('%s: semua percobaan atur leverage gagal, entry dibatalkan demi keamanan', sym)
+        return False
 
     def manage_pending(self):
         """Cancel any leftover pending limit orders from older versions cleanly."""
@@ -1359,8 +1378,24 @@ class Bot:
             log.info('%s: jumlah %.8f di bawah minimum Binance untuk risiko %.2f USDT, dilewati', sym, qty, risk); return False
         if self.cfg['dry_run']:
             log.info('[DRY RUN] %s %s qty %s ~%s SL %s TP %s (RR %s)', side, sym, fmt(qty, f['step']), close, fmt(sl, f['tick']), fmt(close + s * rr * s * (close - sl), f['tick']), rr); return False
-        self.prep_symbol_margin_lev(sym, s * (close - sl) / close)
-        o = self.api.post('/fapi/v1/order', {'symbol': sym, 'side': side, 'type': 'MARKET', 'quantity': fmt(qty, f['step']), 'newOrderRespType': 'RESULT'})
+        if not self.prep_symbol_margin_lev(sym, s * (close - sl) / close):
+            return False
+        o = None
+        try:
+            o = self.api.post('/fapi/v1/order', {'symbol': sym, 'side': side, 'type': 'MARKET', 'quantity': fmt(qty, f['step']), 'newOrderRespType': 'RESULT'})
+        except RuntimeError as e:
+            # Unknown order status / timeout: check Binance positionRisk before assuming the market order did NOT fill!
+            try:
+                pr = self.api.get('/fapi/v2/positionRisk', {'symbol': sym}, signed=True)
+                row = next((r for r in (pr if isinstance(pr, list) else []) if r.get('symbol') == sym), None)
+                amt = float(row.get('positionAmt', 0)) if row else 0.0
+                if (amt > 0 and side == 'BUY') or (amt < 0 and side == 'SELL'):
+                    log.warning('%s: order POST error (%s) tapi posisi SUDAH terbuka di Binance (qty=%.6f) — lanjut pasang SL/TP!', sym, e, abs(amt))
+                    o = {'orderId': f'rec-{int(time.time())}', 'avgPrice': row.get('entryPrice', 0), 'executedQty': abs(amt)}
+                else:
+                    raise
+            except RuntimeError:
+                raise e
         entry = float(o.get('avgPrice') or 0)
         filled = float(o.get('executedQty') or 0)
         for _ in range(5):                                   # the market order answer can come before the fill: ask again for the real fill price
@@ -1391,11 +1426,13 @@ class Bot:
             b = self.api.post('/fapi/v1/algoOrder', {'algoType': 'CONDITIONAL', 'symbol': sym, 'side': ex, 'type': 'TAKE_PROFIT_MARKET', 'triggerPrice': fmt(tp_r, f['tick']),
                                                      'closePosition': 'true', 'workingType': 'CONTRACT_PRICE'})
         except RuntimeError as e:
-            log.error('%s: SL/TP gagal dipasang (%s), order dibersihkan & posisi ditutup demi keamanan', sym, e)
-            try: self.api.delete('/fapi/v1/algoOpenOrders', {'symbol': sym})
-            except RuntimeError: pass
-            notify(self.cfg, f'⚠️ {coin(sym)}: SL/TP gagal dipasang\n{e}\nPosisi langsung ditutup demi keamanan. Cek app Binance.', 'error')
-            self.close_now(sym, filled, side); return False
+            log.error('%s: SL/TP gagal dipasang (%s), posisi ditutup dulu sebelum bersihkan algo order', sym, e)
+            closed_ok = self.close_now(sym, filled, side)
+            if closed_ok:
+                try: self.api.delete('/fapi/v1/algoOpenOrders', {'symbol': sym})
+                except RuntimeError: pass
+            notify(self.cfg, f"⚠️ {coin(sym)}: SL/TP gagal dipasang\n{e}\n{'Posisi langsung ditutup demi keamanan.' if closed_ok else 'GAGAL tutup posisi — CEK BINANCE SEKARANG!'}", 'error')
+            return False
         t = int(time.time())
         ticket = f"{sym}-{o['orderId']}"
         exp = (t + 3600 * EXPIRE_HOURS[strat]) if strat in EXPIRE_HOURS else None
@@ -1404,15 +1441,34 @@ class Bot:
                                      'confirm': {k: v for k, v in (confirm or {}).items() if k != 'text'} or None}
         save_state(self.st)
         log.info('%s %s %s qty %s @ %s | SL %s | TP %s (tanpa auto-close)', STRAT_NAME[strat], side, sym, filled, entry, fmt(sl_r, f['tick']), fmt(tp_r, f['tick']))
-        report(self.cfg, {'event': 'open', 'strategy': strat, 'ticket': ticket, 'symbol': sym, 'side': side, 'price': entry, 'sl': sl_r, 'tp': tp_r, 'lot': filled, 'time': t,
+        report(self.cfg, {'event': 'open', 'strategy': strat, 'ver': BOT_VERSION, 'ticket': ticket, 'symbol': sym, 'side': side, 'price': entry, 'sl': sl_r, 'tp': tp_r, 'lot': filled, 'time': t,
                           **({'confirm': confirm['text']} if confirm else {})})
         return True
 
     def close_now(self, sym, qty, side='SELL'):
-        try: self.api.post('/fapi/v1/order', {'symbol': sym, 'side': 'SELL' if side == 'BUY' else 'BUY', 'type': 'MARKET', 'quantity': fmt(qty, self.filters[sym]['step']), 'reduceOnly': 'true'})
+        try:
+            self.api.post('/fapi/v1/order', {'symbol': sym, 'side': 'SELL' if side == 'BUY' else 'BUY', 'type': 'MARKET', 'quantity': fmt(qty, self.filters[sym]['step']), 'reduceOnly': 'true'})
+            return True
         except RuntimeError as e:
             log.error('%s: GAGAL menutup posisi, tutup manual di Binance! (%s)', sym, e)
             notify(self.cfg, f'🚨 {coin(sym)}: GAGAL menutup posisi\n{e}\nTutup manual di app Binance sekarang.', 'error')
+            return False
+
+    def check_unprotected_positions(self):
+        """Alert immediately if any open Binance position lacks an active STOP_MARKET algo order."""
+        if self.cfg['dry_run'] or not self.cfg['api_key']: return
+        try:
+            live = self.positions()
+            if not live: return
+            algos = self.api.get('/fapi/v1/openAlgoOrders', signed=True)
+            has_sl = {a.get('symbol') for a in (algos if isinstance(algos, list) else []) if a.get('orderType') == 'STOP_MARKET' or a.get('type') == 'STOP_MARKET'}
+            naked = [s for s in live if s not in has_sl]
+            if naked:
+                msg = f"🚨 Posisi TANPA SL terdeteksi di Binance: {', '.join(coin(s) for s in naked)}\nSegera cek & pasang SL manual di app Binance!"
+                log.error(msg)
+                notify(self.cfg, msg, 'error')
+        except RuntimeError as e:
+            log.warning('Cek SL posisi terbuka gagal: %s', e)
 
     def move_sl_to_be(self, sym, p, live_qty):
         """After X1B TP1 (70%) fills, move SL on remaining 30% runner to Breakeven (+0.15% fee cover)."""
@@ -1693,6 +1749,7 @@ class Bot:
             log.warning('Ada posisi BIG lama dengan SL ikut naik: versi ini tidak menggeser SL lagi, posisi itu selesai di SL terakhirnya.')
         notify(self.cfg, self.start_text())
         self.push_balance()
+        self.check_unprotected_positions()
         last_sync = time.time()
         while True:
             if time.time() - self.ctl_at > 60: self.control()
@@ -1743,7 +1800,7 @@ class Bot:
                     except OSError: pass
                 if try_update(self.cfg): save_state(self.st); return
             if time.time() - last_sync > 3600:
-                try: self.api.sync_time(); self.load_symbols()
+                try: self.api.sync_time(); self.load_symbols(); self.check_unprotected_positions()
                 except RuntimeError as e: log.warning('%s', e)
                 last_sync = time.time()
             resting = any(v.get('order_id') for v in self.st.get('ob_setups', {}).values())
@@ -1859,8 +1916,8 @@ def command(cmd):
         cfg = load_config()
         if not cfg['report_key']: sys.exit('report_key kosong di snr_bot_config.json')
         t = int(time.time()); tk = f'TEST-{t}'
-        report(cfg, {'event': 'open', 'strategy': 'xs', 'ticket': tk, 'symbol': 'TESTUSDT', 'side': 'SELL', 'price': 1.2345, 'sl': 1.2716, 'tp': 1.1881, 'lot': 107.8, 'time': t - 7 * 3600})
-        report(cfg, {'event': 'close', 'strategy': 'xs', 'ticket': tk, 'symbol': 'TESTUSDT', 'side': 'SELL', 'price': 1.1881, 'profit': 4.98, 'reason': 'tp', 'lot': 107.8, 'time': t})
+        report(cfg, {'event': 'open', 'strategy': 'lain', 'ver': BOT_VERSION, 'ticket': tk, 'symbol': 'TESTUSDT', 'side': 'SELL', 'price': 1.2345, 'sl': 1.2716, 'tp': 1.1881, 'lot': 107.8, 'time': t - 7 * 3600})
+        report(cfg, {'event': 'close', 'strategy': 'lain', 'ver': BOT_VERSION, 'ticket': tk, 'symbol': 'TESTUSDT', 'side': 'SELL', 'price': 1.1881, 'profit': 4.98, 'reason': 'tp', 'lot': 107.8, 'time': t})
         notify(cfg, '🧪 Pesan tes\nKalau ini sampai, laporan bot ke Telegram berfungsi.')
         print('3 pesan tes dikirim (posisi TEST dibuka, ditutup TP, dan info). Hapus trade TEST di jurnal website (Trade -> Crypto) bila sudah dilihat.')
     elif cmd == '--sync':

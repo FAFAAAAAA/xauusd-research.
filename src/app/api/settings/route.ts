@@ -43,8 +43,15 @@ export async function PUT(req: Request) {
       if (!TZS.includes(String(b.timezone))) throw new HttpError(422, 'timezone: UTC | America/New_York | Asia/Seoul');
       await repo.setAppSetting(db, 'display_timezone', b.timezone);
     }
-    if (b.replay !== undefined && typeof b.replay === 'object') await repo.setAppSetting(db, 'replay_defaults', b.replay);
-    if (b.providers !== undefined && typeof b.providers === 'object') await repo.setAppSetting(db, 'providers', b.providers);
+    const isPlainSmallObj = (x: unknown) => !!x && typeof x === 'object' && !Array.isArray(x) && JSON.stringify(x).length <= 4096;
+    if (b.replay !== undefined) {
+      if (!isPlainSmallObj(b.replay)) throw new HttpError(422, 'replay harus berupa objek JSON ≤ 4 KB');
+      await repo.setAppSetting(db, 'replay_defaults', b.replay);
+    }
+    if (b.providers !== undefined) {
+      if (!isPlainSmallObj(b.providers)) throw new HttpError(422, 'providers harus berupa objek JSON ≤ 4 KB');
+      await repo.setAppSetting(db, 'providers', b.providers);
+    }
     const t = b.telegram as Record<string, unknown> | undefined;
     if (t) {
       const patch: Parameters<typeof repo.updateTelegramSettings>[1] = {};
