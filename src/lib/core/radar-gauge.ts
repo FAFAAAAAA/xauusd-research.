@@ -6,8 +6,11 @@ export interface RadarGaugeInput {
   dist: number | null;
   /** dual funding gate passed (xs: both >= 0, xb: both <= 0); false holds the gauge at red/far */
   fundOk?: boolean;
-  /** regime / shield hold message (e.g. BTC H1 EMA shield or TopLS < 1.15); holds gauge at red/far */
+  /** regime / shield / cooldown hold message; holds gauge at red/far */
   held?: string;
+  /** P12S rolling H4 red body in ATR14 units (need >= 1.2) and body/range ratio (need >= 0.45) */
+  bodyAtr?: number | null;
+  br4?: number | null;
   /** OB only: zone edges and the SL distance (dist is in SL units) */
   zt?: number;
   zb?: number;
@@ -59,7 +62,16 @@ export function radarGauge(it: RadarGaugeInput): RadarGaugeState {
       return { fill: 0.25, tone: 'far', label: 'Ditahan: funding belum ≥ 0 (dual funding fail-closed)' };
     }
     if (d != null && d <= 0) {
-      return { fill: 1, tone: 'go', label: 'Tembus low 6 candle H4, tunggu H4 bergulir tutup merah ≥ 1,2 ATR untuk SELL langsung' };
+      const bodyWeak = (it.bodyAtr != null && it.bodyAtr < 1.2) || (it.br4 != null && it.br4 < 0.45);
+      if (bodyWeak) {
+        const ratio = it.bodyAtr != null ? Math.min(1, Math.max(0, it.bodyAtr / 1.2)) : 0.5;
+        return {
+          fill: Math.round((0.58 + 0.32 * ratio) * 100) / 100,
+          tone: 'near',
+          label: `Tembus low 6 H4, body H4 baru ${it.bodyAtr != null ? it.bodyAtr.toFixed(2).replace('.', ',') : '–'}× ATR (perlu ≥ 1,2 ATR)`,
+        };
+      }
+      return { fill: 1, tone: 'go', label: 'Tembus low 6 candle H4, body H4 ≥ 1,2 ATR — siap SELL di tutup H1' };
     }
     if (d != null && d <= 0.35) {
       return { fill: 0.55, tone: 'near', label: 'Sangat dekat low 6 candle H4, belum tembus' };
@@ -107,4 +119,9 @@ export function radarShow(it: { strat: string; stage?: string; dist: number | nu
   if (it.strat === 'xb') return it.dist != null && it.dist <= 1.2;
   if (it.strat === 'ob') return it.stage === 'ob_limit' && it.dist != null && it.dist <= OB_NEAR;
   return true;
+}
+
+/** Shared comparator used by BOTH Kantor wall board and Trade Radar so list ordering is always identical. */
+export function compareRadar(a: RadarGaugeInput & { at?: number }, b: RadarGaugeInput & { at?: number }): number {
+  return radarGauge(b).fill - radarGauge(a).fill || (a.dist ?? 9) - (b.dist ?? 9) || (a.at ?? 0) - (b.at ?? 0);
 }

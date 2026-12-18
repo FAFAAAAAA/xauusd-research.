@@ -33,16 +33,38 @@ export function binanceStream(streams: string[], onMsg: (stream: string, data: a
   };
 }
 
-/** last trade price of each symbol, refreshed at most once a second */
+/** Shared module-level last-price cache so switching Kantor <-> Trade never resets live prices to stale REST data */
+const LIVE_PX: Record<string, number> = {};
+export function setLivePrice(sym: string, price: number) {
+  if (sym && Number.isFinite(price) && price > 0) LIVE_PX[sym] = price;
+}
+export function getLivePrice(sym: string): number | null {
+  const p = LIVE_PX[sym];
+  return Number.isFinite(p) && p > 0 ? p : null;
+}
+
+/** last trade price of each symbol, refreshed at most once a second (initialized immediately from shared LIVE_PX cache) */
 export function useLivePrices(syms: string[]): Record<string, number> {
-  const [px, setPx] = useState<Record<string, number>>({});
   const key = [...new Set(syms)].sort().join(',');
+  const [px, setPx] = useState<Record<string, number>>(() => {
+    const init: Record<string, number> = {};
+    if (key) for (const s of key.split(',')) if (LIVE_PX[s] > 0) init[s] = LIVE_PX[s];
+    return init;
+  });
   useEffect(() => {
     if (!key) return;
+    const list = key.split(',');
     const buf: Record<string, number> = {};
+    for (const s of list) if (LIVE_PX[s] > 0) buf[s] = LIVE_PX[s];
+    if (Object.keys(buf).length) setPx({ ...buf });
     let dirty = false;
-    const stop = binanceStream(key.split(',').map((s) => `${s.toLowerCase()}@miniTicker`), (_s, d) => {
-      const c = Number(d?.c); if (d?.s && Number.isFinite(c)) { buf[d.s] = c; dirty = true; }
+    const stop = binanceStream(list.map((s) => `${s.toLowerCase()}@miniTicker`), (_s, d) => {
+      const c = Number(d?.c);
+      if (d?.s && Number.isFinite(c) && c > 0) {
+        LIVE_PX[d.s] = c;
+        buf[d.s] = c;
+        dirty = true;
+      }
     });
     const id = window.setInterval(() => { if (dirty) { dirty = false; setPx({ ...buf }); } }, 1_000);
     return () => { stop(); window.clearInterval(id); };

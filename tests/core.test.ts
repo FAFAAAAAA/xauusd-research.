@@ -305,7 +305,7 @@ test('radar P12S-HF Direct + SQZ-A helpers (bot 2026.12.16.2): radarBar, xsCandi
   type K = [number, number, number, number, number, number];
   type K7 = [number, number, number, number, number, number, number];
   const H = 3_600_000, H4 = 4 * H;
-  assert.equal(RADAR_VERSION, 13);
+  assert.equal(RADAR_VERSION, 14);
   assert.equal(radarBar(Date.UTC(2026, 11, 8, 4, 5)), Date.UTC(2026, 11, 8, 4, 0));
   assert.equal(radarBar(Date.UTC(2026, 11, 8, 5, 59)), Date.UTC(2026, 11, 8, 5, 0));
   // 150 H4 candles drifting sideways around 100 (range ~1.0), lowest low of the last 6 candles = 99.0 at bar 145
@@ -463,11 +463,23 @@ test('journal: contractOf uses 1 for crypto & NAS and 100 for gold (fixes 100x R
 });
 
 test('radar gauge: held regime/shield flag forces red far state even when dist <= 0', async () => {
-  const { radarGauge } = await import('../src/lib/core/radar-gauge');
+  const { radarGauge, compareRadar } = await import('../src/lib/core/radar-gauge');
   const g1 = radarGauge({ strat: 'xs', stage: 'near', dist: -0.2, fundOk: true, held: 'Ditahan: BTC H1 di atas EMA50' });
   assert.equal(g1.tone, 'far');
   assert.equal(g1.label, 'Ditahan: BTC H1 di atas EMA50');
   const g2 = radarGauge({ strat: 'xb', stage: 'sqz', dist: -0.1, fundOk: true, held: 'Ditahan: BTC H1 di bawah EMA20' });
   assert.equal(g2.tone, 'far');
   assert.equal(g2.label, 'Ditahan: BTC H1 di bawah EMA20');
+
+  // P12S Body H4 gate + shared compareRadar ordering (identical on Kantor & Trade)
+  const weak = { strat: 'xs' as const, stage: 'near' as const, dist: -0.2, fundOk: true, bodyAtr: 0.44, br4: 0.72 };
+  const strong = { strat: 'xs' as const, stage: 'near' as const, dist: -0.2, fundOk: true, bodyAtr: 1.34, br4: 0.68 };
+  const held = { strat: 'xs' as const, stage: 'near' as const, dist: -0.3, fundOk: true, bodyAtr: 1.5, br4: 0.8, held: 'Cooldown aktif' };
+  assert.equal(radarGauge(weak).tone, 'near');
+  assert.equal(radarGauge(strong).tone, 'go');
+  assert.equal(radarGauge(held).tone, 'far');
+  const sorted = [held, weak, strong].sort(compareRadar);
+  assert.equal(sorted[0], strong);
+  assert.equal(sorted[1], weak);
+  assert.equal(sorted[2], held);
 });

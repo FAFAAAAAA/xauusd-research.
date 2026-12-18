@@ -49,9 +49,9 @@ export default function OfficeDock({ full = false, onSwipe }: { full?: boolean; 
   }, []);
   // Radar (coins close to a bot signal) for the office: ALT / BIG go on alert, the wall board lists them.
   // Shared with the Trade page card (radarStore): the last list shows at once, then refreshes every minute
-  // the very same live list as the Trade page radar (radarLive), so the wall board and the card never disagree
-  const { items: radarItems } = useRadarItems();
-  const radar = useMemo<OfficeData['radar']>(() => radarItems.map((i) => ({ sym: i.sym, strat: i.strat, side: i.side, dist: i.dist, stage: i.stage, at: i.at, zt: i.zt, zb: i.zb, atr: i.atr, fundOk: i.fundOk })), [radarItems]);
+  // the very same live list as the Trade page radar (radarLive + journal cooldown + held + bodyAtr/br4), so the wall board and the card never disagree
+  const { items: radarItems } = useRadarItems(j?.trades);
+  const radar = useMemo<OfficeData['radar']>(() => radarItems.map((i) => ({ sym: i.sym, strat: i.strat, side: i.side, dist: i.dist, stage: i.stage, at: i.at, zt: i.zt, zb: i.zb, atr: i.atr, fundOk: i.fundOk, held: i.held, bodyAtr: i.bodyAtr, br4: i.br4 })), [radarItems]);
   // big US news coming up (CPI, FOMC, NFP…) for the countdown board in the lobby (every 30 minutes)
   const [cal, setCal] = useState<Array<{ title: string; at: number }>>([]);
   useEffect(() => {

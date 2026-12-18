@@ -33,6 +33,14 @@ export interface RadarItemView {
   tbr1?: number | null;
   br1?: number | null;
   avgQv168?: number | null;
+  /** P12S forming rolling-H4 candle (first 3 closed H1 bars) + live body/ATR & body/range */
+  h4Open?: number | null;
+  h4Hi3?: number | null;
+  h4Lo3?: number | null;
+  bodyAtr?: number | null;
+  br4?: number | null;
+  /** active 4h cooldown remaining (ms), populated identically for Kantor & Trade */
+  cdMs?: number;
 }
 /** live regime filters: BTC top-trader L/S (P12S, with confirm_live), BTC 4 h return (SQZ-A) */
 export interface RadarConfirmView {

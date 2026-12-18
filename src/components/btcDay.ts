@@ -1,58 +1,109 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { binanceStream, setLivePrice } from './liveTicks';
 
 /* Bitcoin's move today (00:00 UTC daily open) + rolling 24h move (exact match to snr_bot.py btc_24h & P12S -3% gate).
- * One shared poll every 3 s for every component that shows it (office board, Trade page). */
-export type BtcDay = { price: number; open: number; pct: number; pct24: number | null; at: number };
+ * Single Futures-first source (fapi.binance.com, Spot fallback only on error — never raced against Spot) + live
+ * btcusdt@miniTicker WebSocket shared across Kantor, Trade, and Radar so all three always show the exact same number. */
+export type BtcDay = { price: number; open: number; ref24: number | null; pct: number; pct24: number | null; at: number };
 
 let cur: BtcDay | null = null;
 const subs = new Set<(v: BtcDay | null) => void>();
 let timer = 0;
+let stopWs: (() => void) | null = null;
+let wsFlush = 0;
+let latestWsPx: number | null = null;
+let wsDirty = false;
 
 const H24 = 24 * 3_600_000;
 
-async function fetchK(q: string) {
-  return Promise.any([
-    fetch(`https://fapi.binance.com/fapi/v1/klines?${q}`).then((r) => (r.ok ? r.json() : Promise.reject())),
-    fetch(`https://data-api.binance.vision/api/v3/klines?${q}`).then((r) => (r.ok ? r.json() : Promise.reject())),
-  ]).catch(() => null);
+/** Futures-first klines fetch (never races Futures against Spot, preventing random price/open jumps). */
+async function fetchFuturesFirst(q: string) {
+  try {
+    const r = await fetch(`https://fapi.binance.com/fapi/v1/klines?${q}`, { signal: AbortSignal.timeout(6000) });
+    if (r.ok) {
+      const j = await r.json();
+      if (Array.isArray(j) && j.length) return j;
+    }
+  } catch { /* fall through to spot fallback only if futures unreachable */ }
+  try {
+    const r = await fetch(`https://data-api.binance.vision/api/v3/klines?${q}`, { signal: AbortSignal.timeout(6000) });
+    if (r.ok) {
+      const j = await r.json();
+      if (Array.isArray(j) && j.length) return j;
+    }
+  } catch { /* ignore */ }
+  return null;
 }
 
-async function poll() {
+function emit(next: BtcDay) {
+  cur = next;
+  setLivePrice('BTCUSDT', next.price);
+  for (const f of subs) f(cur);
+}
+
+async function pollRefs() {
   if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
   const [dRows, hRows] = await Promise.all([
-    fetchK('symbol=BTCUSDT&interval=1d&limit=1'),
-    fetchK('symbol=BTCUSDT&interval=1h&limit=26'),
+    fetchFuturesFirst('symbol=BTCUSDT&interval=1d&limit=1'),
+    fetchFuturesFirst('symbol=BTCUSDT&interval=1h&limit=26'),
   ]);
   const dk = Array.isArray(dRows) ? dRows[dRows.length - 1] : null;
   const open = Number(dk?.[1]), dPrice = Number(dk?.[4]);
-  let price = dPrice;
-  let pct24: number | null = cur?.pct24 ?? null;
+  let price = latestWsPx ?? dPrice;
+  let ref24: number | null = cur?.ref24 ?? null;
   if (Array.isArray(hRows) && hRows.length >= 25) {
     const last = hRows[hRows.length - 1];
     const hp = Number(last?.[4]);
-    if (hp > 0) price = hp;
+    if (!(price > 0) && hp > 0) price = hp;
+    // Match snr_bot.py btc_24h & radar.ts btcRef24: close of the closed H1 bar 24h before current open H1 bar
     const targetOpen = Number(last?.[0]) - H24;
     const ref = hRows.find((r: unknown[]) => Number(r?.[0]) === targetOpen) ?? hRows[hRows.length - 25];
     const refClose = Number(ref?.[4]);
-    if (refClose > 0 && price > 0) pct24 = ((price - refClose) / refClose) * 100;
+    if (refClose > 0) ref24 = refClose;
   }
   if (!(open > 0) || !(price > 0)) return;
-  cur = { price, open, pct: ((price - open) / open) * 100, pct24, at: Date.now() };
-  for (const f of subs) f(cur);
+  const pct24 = ref24 && ref24 > 0 ? ((price - ref24) / ref24) * 100 : null;
+  emit({ price, open, ref24, pct: ((price - open) / open) * 100, pct24, at: Date.now() });
+}
+
+function startShared() {
+  pollRefs();
+  timer = window.setInterval(pollRefs, 30_000);
+  stopWs = binanceStream(['btcusdt@miniTicker'], (_s, d) => {
+    const c = Number(d?.c);
+    if (Number.isFinite(c) && c > 0) {
+      latestWsPx = c;
+      setLivePrice('BTCUSDT', c);
+      wsDirty = true;
+    }
+  });
+  wsFlush = window.setInterval(() => {
+    if (!wsDirty || !cur || latestWsPx == null) return;
+    wsDirty = false;
+    const p = latestWsPx;
+    const pct24 = cur.ref24 && cur.ref24 > 0 ? ((p - cur.ref24) / cur.ref24) * 100 : cur.pct24;
+    emit({ ...cur, price: p, pct: ((p - cur.open) / cur.open) * 100, pct24, at: Date.now() });
+  }, 1_000);
+}
+
+function stopShared() {
+  window.clearInterval(timer); timer = 0;
+  window.clearInterval(wsFlush); wsFlush = 0;
+  if (stopWs) { stopWs(); stopWs = null; }
 }
 
 export function useBtcDay(): BtcDay | null {
   const [v, setV] = useState<BtcDay | null>(cur);
   useEffect(() => {
     subs.add(setV);
-    if (subs.size === 1) { poll(); timer = window.setInterval(poll, 3000); }
+    if (subs.size === 1) startShared();
     else if (cur) setV(cur);
-    const vis = () => { if (document.visibilityState === 'visible') poll(); };
+    const vis = () => { if (document.visibilityState === 'visible') pollRefs(); };
     document.addEventListener('visibilitychange', vis);
     return () => {
       subs.delete(setV); document.removeEventListener('visibilitychange', vis);
-      if (!subs.size) { window.clearInterval(timer); timer = 0; }
+      if (!subs.size) stopShared();
     };
   }, []);
   return v;

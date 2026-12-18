@@ -5,7 +5,6 @@ import { createPortal } from 'react-dom';
 import { Quiet, SecHead, Seg, Sheet, Spinner } from './Status';
 import { call, usePeek } from './client';
 import type { JournalTrade } from '@/lib/core/journal';
-import { coinOf } from './TradeMeta';
 import type { Candle } from '@/lib/core/types';
 import type { ChartLevel } from './CandleChart';
 import type { ChartBox } from './ChartBoxes';
@@ -186,8 +185,12 @@ function coinChecks(it: Item, v: RadarView | null, cdMs?: number): Check[] | nul
   const cdRow = cdMs && cdMs > 0 ? [{ k: 'Cooldown koin', sub: 'jeda 4 jam', val: `Sisa ${fmtCd(cdMs)}`, st: 'hold' as Gate }] : [];
   if (it.strat === 'xs') {
     const cf = v?.confirm ?? null, top = cf?.top ?? null, r24 = v?.btcDrop ?? null, d50 = v?.btcDistEma50 ?? null;
+    const ba = it.bodyAtr ?? null, br4 = it.br4 ?? null;
+    const bodyOk = ba != null && ba >= 1.2 && (br4 == null || br4 >= 0.45);
     return [
-      brk('Harga tembus low 6 H4', 'H4 tutup merah ≥ 1,2 ATR'),
+      brk('Harga tembus low 6 H4', 'tutup di bawah level'),
+      { k: 'Body candle H4', sub: 'perlu merah ≥ 1,2 ATR · ≥ 45%', val: ba == null ? '–' : `${ba.toFixed(2).replace('.', ',')}× ATR`,
+        st: ba == null ? 'unknown' : bodyOk ? 'pass' : 'wait', meter: ba == null ? undefined : clamp01(ba / 1.2) },
       { k: 'Funding settled', sub: 'perlu ≥ 0', val: fund(it.fundSet), st: gate(it.fundSet, (x) => x >= 0) },
       { k: 'Funding berjalan', sub: 'perlu ≥ 0', val: fund(it.fundCur), st: gate(it.fundCur, (x) => x >= 0) },
       { k: 'BTC H1 vs EMA50', sub: 'perlu < EMA50', val: ret(d50), st: gate(d50, (x) => x < 0) },
@@ -242,32 +245,16 @@ function RadarStatus({ v, checkedAt }: { v: RadarView; checkedAt?: string }) {
 
 export default function Radar({ tz }: { tz: string }) {
   useEffect(() => { import('./CandleChart').catch(() => undefined); }, []);   // chart code ready before the first tap
-  // the same live list as the office board (radarLive): live prices each second + the display rules
-  const { view: v, err, items } = useRadarItems();
   const [j, setJ] = usePeek<{ trades?: JournalTrade[] }>('/api/journal');
-  const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
     let off = false;
     const load = () => call<{ trades?: JournalTrade[] }>('/api/journal').then((d) => { if (!off) setJ(d); }).catch(() => {});
     if (!j) load();
-    const id = window.setInterval(() => { setNowMs(Date.now()); if (document.visibilityState === 'visible') load(); }, 60_000);
+    const id = window.setInterval(() => { if (document.visibilityState === 'visible') load(); }, 60_000);
     return () => { off = true; window.clearInterval(id); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  // Active coin cooldown map from recent journal entries (4h for both P12S 'xs' and SQZ-A 'xb')
-  const cdMap = useMemo(() => {
-    const out: Record<string, number> = {};
-    for (const t of j?.trades ?? []) {
-      if (t.strategy !== 'xs' && t.strategy !== 'xb') continue;
-      const c = coinOf(t); if (!c || !t.openedAt) continue;
-      const cdDur = 4 * 3_600_000;
-      const rem = t.openedAt + cdDur - nowMs;
-      if (rem > 0) {
-        const k = `${t.strategy}:${c}USDT`;
-        if (!out[k] || rem > out[k]) out[k] = rem;
-      }
-    }
-    return out;
-  }, [j, nowMs]);
+  // the exact same live list, cooldown, held flags, bodyAtr/br4 and sort order as Kantor (OfficeDock)
+  const { view: v, err, items } = useRadarItems(j?.trades);
   const [open, setOpen] = useState<Item | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
   // the chart keeps the item it opened with (new levels each tick would redraw it); the checklist follows live WebSocket ticks every second
@@ -291,7 +278,12 @@ export default function Radar({ tz }: { tz: string }) {
       ? liveFlow.tbq1 / liveFlow.qv1
       : base.tbr1;
     const br1 = base.strat === 'xb' && liveFlow.br1 != null ? liveFlow.br1 : base.br1;
-    return { ...base, price, dist, fundCur, fundOk, vs1, tbr1, br1 };
+    const h4o = base.h4Open ?? null;
+    const bodyAtr = base.strat === 'xs' && h4o != null && price != null && base.atr > 0 ? (h4o - price) / base.atr : base.bodyAtr;
+    const hi4 = base.h4Hi3 != null && price != null ? Math.max(base.h4Hi3, price) : null;
+    const lo4 = base.h4Lo3 != null && price != null ? Math.min(base.h4Lo3, price) : null;
+    const br4 = base.strat === 'xs' && h4o != null && price != null && hi4 != null && lo4 != null && hi4 > lo4 ? (h4o - price) / (hi4 - lo4) : base.br4;
+    return { ...base, price, dist, fundCur, fundOk, vs1, tbr1, br1, bodyAtr, br4 };
   }, [open, items, liveFlow]);
   const checkedAt = v?.builtAt ? new Date(v.builtAt).toLocaleTimeString('id-ID', { timeZone: tz, hour: '2-digit', minute: '2-digit' }) : undefined;
   return <section className="group">
@@ -316,11 +308,10 @@ export default function Radar({ tz }: { tz: string }) {
     {!v ? (err ? <Quiet icon="error" title="Radar gagal dimuat" /> : <div style={{ padding: 12 }}><Spinner /></div>)
       : !items.length ? (v.building && !v.builtAt ? <div style={{ padding: 12 }}><Spinner /></div> : null)
       : <div className="hcards">
-        {[...items].sort((a, b) => radarGauge(b).fill - radarGauge(a).fill || (a.dist ?? 9) - (b.dist ?? 9) || (a.at ?? 0) - (b.at ?? 0)).map((it) => {
-          const cdMs = cdMap[`${it.strat}:${it.sym}`];
-          const held = it.held ?? (cdMs ? `Cooldown aktif (sisa ${fmtCd(cdMs)})` : it.fundOk === false ? 'Ditahan: funding belum sesuai' : undefined);
+        {items.map((it) => {
+          const held = it.held ?? (it.fundOk === false ? 'Ditahan: funding belum sesuai' : undefined);
           return (
-            <button key={`${it.strat}-${it.sym}`} className={`hcard opencard${it.conf && !cdMs ? ' rd-ok' : ''}`} onClick={() => setOpen(it)} aria-label={`${coin(it.sym)} ${NAME[it.strat]}${it.conf && !cdMs ? ', konfirmasi lolos' : held ? `, ${held}` : ''}`}>
+            <button key={`${it.strat}-${it.sym}`} className={`hcard opencard${it.conf && !it.cdMs ? ' rd-ok' : ''}`} onClick={() => setOpen(it)} aria-label={`${coin(it.sym)} ${NAME[it.strat]}${it.conf && !it.cdMs ? ', konfirmasi lolos' : held ? `, ${held}` : ''}`}>
               <span className={`hc-side op-badge ${it.side === 'BUY' ? 'b' : 's'}`}>{it.side === 'BUY' ? 'B' : 'S'}</span>
               <span className="op-left">
                 <span className="rd-name-row">
@@ -335,7 +326,7 @@ export default function Radar({ tz }: { tz: string }) {
         })}
       </div>}
     {/* the sheet lives outside the card (portal): a chart inside the card switched the card's :has() styles on and off -> a laggy flash on close */}
-    {open && live ? createPortal(<Sheet title={`${coin(open.sym)} · ${NAME[open.strat]} ${open.side === 'BUY' ? 'Buy' : 'Sell'}`} onClose={() => setOpen(null)}><div className="dt-sheet"><RadarChart it={open} live={live} view={v} tz={tz} cdMs={cdMap[`${open.strat}:${open.sym}`]} /></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
+    {open && live ? createPortal(<Sheet title={`${coin(open.sym)} · ${NAME[open.strat]} ${open.side === 'BUY' ? 'Buy' : 'Sell'}`} onClose={() => setOpen(null)}><div className="dt-sheet"><RadarChart it={open} live={live} view={v} tz={tz} cdMs={live.cdMs} /></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
     {guideOpen ? createPortal(<Sheet title="Info radar" onClose={() => setGuideOpen(false)}><div className="dt-sheet"><div className="stack rd-guide">{v ? <RadarStatus v={v} checkedAt={checkedAt} /> : null}<RadarGuide /></div></div></Sheet>, (document.querySelector('.apple-shell') as HTMLElement | null) ?? document.body) : null}
   </section>;
 }

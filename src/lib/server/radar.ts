@@ -27,7 +27,7 @@ const XB_SLK = 2.0, XB_SL_MIN = 0.004, XB_SL_MAX = 0.12;
 const TOP_MIN = 1.15;
 const NEAR_XS = 1.0, NEAR_XB = 1.5;
 
-export const RADAR_VERSION = 13;
+export const RADAR_VERSION = 14;
 
 export type K = [number, number, number, number, number, number];   // open ms, o, h, l, c, quote volume
 export type K7 = [number, number, number, number, number, number, number]; // + taker buy quote volume (r[10])
@@ -56,6 +56,12 @@ export interface RadarBase {
   tbr1?: number | null;
   br1?: number | null;
   avgQv168?: number | null;
+  /** P12S forming rolling-H4 candle (first 3 closed H1 bars) so live ticks compute exact body/ATR & body/range */
+  h4Open?: number | null;
+  h4Hi3?: number | null;
+  h4Lo3?: number | null;
+  bodyAtr?: number | null;
+  br4?: number | null;
 }
 
 export interface RadarItem extends RadarBase {
@@ -292,13 +298,17 @@ export async function buildRadar(now: number, enabled: { xs: boolean; xb: boolea
       const h4 = rollH4FromH1(h1.length > 3 ? h1.slice(0, -3) : h1);
       const c = xsCandidate(h4);
       if (!c) return;
+      const form = h1.length >= 3 ? h1.slice(-3) : [];
+      const h4Open = form.length === 3 ? form[0][1] : null;
+      const h4Hi3 = form.length === 3 ? Math.max(form[0][2], form[1][2], form[2][2]) : null;
+      const h4Lo3 = form.length === 3 ? Math.min(form[0][3], form[1][3], form[2][3]) : null;
       const fundSet = await settledFunding(sym, now);
       const fundCur = premMap.has(sym) ? (premMap.get(sym) as number) : null;
       const fundOk = fundSet != null && fundCur != null && fundSet >= 0 && fundCur >= 0;
       items.push({
         sym, strat: 'xs', side: 'SELL', level: c.level, trigger: c.trigger, sl: c.sl, tp: c.tp, atr: c.atr,
         note: `Direct SELL jebol low 6 candle H4 (body ≥ ${String(XS_BODY).replace('.', ',')} ATR) · SL 1,4 ATR · Pure 1:2`,
-        stage: 'near', fundSet, fundCur, fundOk,
+        stage: 'near', fundSet, fundCur, fundOk, h4Open, h4Hi3, h4Lo3,
       });
     });
   }
@@ -445,8 +455,13 @@ export async function radarView(data: RadarData, now: number, ob?: ObRadar | nul
       else if (topHeld) held = `Ditahan: L/S top trader BTC ${(cf.top as number).toFixed(2).replace('.', ',')} di bawah 1,15`;
       else if (!fundOk) held = 'Ditahan: funding negatif (P12S butuh settled & berjalan ≥ 0)';
       if (held) status = held;
+      const h4o = b.h4Open ?? null;
+      const bodyAtr = h4o != null && price != null && b.atr > 0 ? (h4o - price) / b.atr : null;
+      const hi4 = b.h4Hi3 != null && price != null ? Math.max(b.h4Hi3, price) : null;
+      const lo4 = b.h4Lo3 != null && price != null ? Math.min(b.h4Lo3, price) : null;
+      const br4 = h4o != null && price != null && hi4 != null && lo4 != null && hi4 > lo4 ? (h4o - price) / (hi4 - lo4) : null;
       const conf = !held && fundOk && (!cfOn || (cf.top != null && cf.top >= TOP_MIN)) && (btcDistEma50 == null || btcDistEma50 < 0);
-      xsOut.push({ ...b, price, dist, fundSet, fundCur: liveCur, fundOk, status, held, conf });
+      xsOut.push({ ...b, price, dist, fundSet, fundCur: liveCur, fundOk, bodyAtr, br4, status, held, conf });
     } else {
       if (dist != null && (dist > NEAR_XB || dist < -1.5)) continue;
       let status = dist != null && dist <= 0
