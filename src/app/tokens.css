@@ -18,7 +18,7 @@
      in light mode it is near-black with white text, in dark mode near-white with black text. */
   --gold: #18181b; --gold-ink: #ffffff; --gold-tint: #e7e7ea; --gold-press: #000000; --gold-bright: #18181b;
   --up: #136f38; --up-tint: #e5f4ea; --down: #b42318; --down-tint: #fcebe9; --warn: #925409; --warn-tint: #fbf0dc;
-  --err-ink: #9b1c13; --ok-ink: #0f5c2e; --on-solid: #ffffff; --bar: #ffffff; --track: #d4d4d8;
+  --err-ink: #9b1c13; --ok-ink: #0f5c2e; --on-solid: #ffffff; --bar: #ffffff; --track: #b8b8c2;
   --sk-a: #e9e9ec; --sk-b: #f4f4f5; --shadow: rgba(24, 24, 27, .10); --scrim: rgba(24, 24, 27, .45);
   --inv-bg: #18181b; --inv-surface: #232328; --inv-ink: #f4f4f5; --inv-mute: #a1a1aa; --inv-line: rgba(255, 255, 255, .10);
   color-scheme: light;
@@ -32,7 +32,7 @@
   --ink: #f2f2f4; --ink-2: #b8b8c0; --mute: #8e8e98; --faint: #4a4a52;
   --gold: #f2f2f4; --gold-ink: #0c0c0e; --gold-tint: #26262b; --gold-press: #d4d4d8; --gold-bright: #f2f2f4;
   --up: #3ddc97; --up-tint: #0f2a1f; --down: #ff6b6b; --down-tint: #2e1517; --warn: #f5a524; --warn-tint: #2a2112;
-  --err-ink: #ffadb5; --ok-ink: #9fe3c4; --on-solid: #0c0c0e; --bar: #16161a; --track: #34343a;
+  --err-ink: #ffadb5; --ok-ink: #9fe3c4; --on-solid: #0c0c0e; --bar: #16161a; --track: #484852;
   --sk-a: #1a1a1e; --sk-b: #232328; --shadow: rgba(0, 0, 0, .5); --scrim: rgba(0, 0, 0, .65);
   --inv-bg: #151518; --inv-surface: #1f1f24; --inv-ink: #f2f2f4; --inv-mute: #9a9aa4; --inv-line: #2a2a30;
   color-scheme: dark;
@@ -46,8 +46,9 @@
     --ink: #f2f2f4; --ink-2: #b8b8c0; --mute: #8e8e98; --faint: #4a4a52;
     --gold: #f2f2f4; --gold-ink: #0c0c0e; --gold-tint: #26262b; --gold-press: #d4d4d8; --gold-bright: #f2f2f4;
     --up: #3ddc97; --up-tint: #0f2a1f; --down: #ff6b6b; --down-tint: #2e1517; --warn: #f5a524; --warn-tint: #2a2112;
-    --err-ink: #ffadb5; --ok-ink: #9fe3c4; --on-solid: #0c0c0e; --bar: #16161a; --track: #34343a;
+    --err-ink: #ffadb5; --ok-ink: #9fe3c4; --on-solid: #0c0c0e; --bar: #16161a; --track: #484852;
     --sk-a: #1a1a1e; --sk-b: #232328; --shadow: rgba(0, 0, 0, .5); --scrim: rgba(0, 0, 0, .65);
+    --inv-bg: #151518; --inv-surface: #1f1f24; --inv-ink: #f2f2f4; --inv-mute: #9a9aa4; --inv-line: #2a2a30;
     color-scheme: dark;
   }
 }

@@ -13,6 +13,9 @@
 /* the starting-balance figure stays small text but gets a full-size invisible hit area */
 .td-startbtn { position: relative; }
 .td-startbtn::after { content: ''; position: absolute; inset: -15px -10px; }
+/* compact round steppers / close buttons keep sleek proportions with >= 44px touch targets */
+.wg-pm button, .bx-dh button, .bc-step button { position: relative; }
+.wg-pm button::after, .wg-add::after, .bx-dh button::after, .bc-step button::after { content: ''; position: absolute; inset: -7px; }
 
 /* ---------------------------------------------------------- 3. PnL calendar on wide screens
    Day cells were square, so at desktop width each became ~150px tall. Fixed
@@ -45,6 +48,14 @@
 .chip .v { font-size: 12px; }
 .bxs-sum small { font-size: 12px; }
 .ap-btn small { font-size: 12px; }
+.perf-side, .perf-tf, .si-side, .si-chip, .dt-grid .k, .rd-g-pct, .rd-gate-k small, .rd-g-sec,
+.apple-site-footer .apple-logout, .apple-shell .section-title, .inv-hero-m, .inv-hero-sub i,
+.ip-sum small, .ip-chips span, .og-tile small, .office-menu em { font-size: 12px; }
+/* consistent tabular numerals across all financial cards and controls */
+.wg-t > b, .wg-t > i.amt, .bx-t b, .at-ver b, .bx-stats b { font-variant-numeric: tabular-nums; }
+/* prevent sticky topbar (52px) & mobile keyboards from obscuring anchored sections or focused inputs */
+h1, h2, h3, [id] { scroll-margin-top: 68px; }
+input, select, textarea { scroll-margin-bottom: 84px; }
 
 /* ---------------------------------------------------------- 7. Backtest: long pair list
    Search box above the chips, a "show all" toggle under them, and the run button

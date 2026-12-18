@@ -835,10 +835,11 @@ body:has(.office-home)::after { display: none; }
 .cs-in { display: flex; align-items: center; gap: 6px; }
 .cs-in input { width: 84px; }
 .cs-in i { font-style: normal; color: var(--mute); font-size: 13px; }
-.cs-amount { text-align: center; padding: 8px 0 16px; }
+.cs-amount { text-align: center; padding: 8px 0 16px; border-radius: var(--r-s); }
+.cs-amount:focus-within { box-shadow: 0 0 0 2px var(--gold); }
 .cs-amount span { font-size: 18px; font-weight: 700; color: var(--mute); margin-right: 4px; }
 .cs-amount input { border: 0; background: none; font: inherit; font-size: 38px; font-weight: 800; letter-spacing: -.03em; width: 70%; text-align: center; color: var(--ink); padding: 0; }
-.cs-amount input:focus { outline: none; }
+.cs-amount input:focus { outline: none; box-shadow: none; }
 .cs-amount small { display: block; font-size: 13px; color: var(--mute); margin-top: 2px; }
 .cs-save { position: sticky; bottom: 0; padding: 12px 0 calc(4px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--bg, #f5f5f7) 30%); }
 
@@ -847,7 +848,7 @@ body:has(.office-home)::after { display: none; }
  
  
 
-.inv-hero { background: radial-gradient(140% 120% at 100% 0%, #3b3a1c 0%, #16161a 55%); color: #fff; border-radius: var(--r); padding: 20px; margin-bottom: 12px; position: relative; }
+.inv-hero { background: var(--inv-bg); color: var(--inv-ink); border: 1px solid var(--inv-line); border-radius: var(--r); padding: 20px; margin-bottom: 12px; position: relative; }
 .inv-hero-m { position: absolute; top: 20px; right: 20px; font-size: 11.5px; font-weight: 700; letter-spacing: .08em; color: #9a9aa2; }
 .inv-hero > small { display: block; font-size: 14px; color: #d4d4d9; font-weight: 600; }
 .inv-hero > b { display: block; font-size: 48px; font-weight: 800; letter-spacing: -.045em; color: #f7cf45; line-height: 1.05; margin-top: 6px; font-variant-numeric: tabular-nums; }
@@ -957,7 +958,7 @@ body:has(.office-home)::after { display: none; }
 .ip-step.eq, .ip-step.sal { border-top: 1px solid var(--line); }
 .ip-op { width: 28px; height: 28px; border-radius: 50%; }
 .ip-step.in .ip-op { background: rgba(34,194,110,.14); } .ip-step.out .ip-op { background: rgba(255,107,112,.14); } .ip-step.cap .ip-op { background: rgba(108,140,255,.14); }
-.ip-sum { border-radius: var(--r); padding: 14px 16px; background: radial-gradient(130% 140% at 100% 0%, #3b3a1c 0%, #16161a 60%); }
+.ip-sum { border-radius: var(--r); padding: 14px 16px; background: var(--inv-bg); color: var(--inv-ink); border: 1px solid var(--inv-line); }
 .ip-sum > b { font-size: 26px; letter-spacing: -.03em; }
 .ip-card { border-radius: var(--r); }
 /* week view C */
@@ -1152,7 +1153,7 @@ input.bx-slider { height: 6px !important; min-height: 0 !important; padding: 0 !
 
 .at-body { display: grid; gap: 12px; }
 
-input.bx-slider { background: linear-gradient(90deg, var(--up) 0%, var(--up) 25%, var(--warn) 55%, var(--down) 100%) !important; }
+input.bx-slider { background: linear-gradient(90deg, var(--up) 0%, var(--up) 11%, var(--warn) 22%, var(--down) 42%, var(--down) 100%) !important; }
  
 .at-ver { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--sunk); border-radius: var(--r-m); padding: 12px 14px; }
 .at-ver small { display: block; font-size: 12px; color: var(--mute); } .at-ver b { font-size: 16px; }
@@ -1310,7 +1311,7 @@ input.bx-slider { background: linear-gradient(90deg, var(--up) 0%, var(--up) 25%
 
 .si-yr-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: var(--ink); font-variant-numeric: tabular-nums; }
 .si-yr-pill { padding: 3px 9px; border-radius: 99px; background: var(--up-tint); color: var(--up); font-size: 12px; font-weight: 700; }
-.si-years { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; align-items: end; }
+.si-years { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; align-items: end; }
 .si-yr { display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 0; }
 .si-bar { height: 64px; width: 100%; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid var(--line); padding-bottom: 3px; }
 .si-years.tall .si-bar { height: 96px; }

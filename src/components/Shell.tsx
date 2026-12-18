@@ -181,6 +181,7 @@ export default function Shell({ children, showLogout = false }: { children: Reac
   if (path === '/') return <>{children}<Toaster /></>;
   return (
     <div className="shell apple-shell">
+      <a href="#main-content" className="skip-link">Lewati ke konten</a>
       <div className="apple-menu-scrim" data-open={menuOpen} onClick={() => setMenuOpen(false)} aria-hidden />
       <header className="apple-topbar">
         <div className="apple-topbar-inner">
@@ -211,7 +212,7 @@ export default function Shell({ children, showLogout = false }: { children: Reac
           {LINKS.map((item) => <Link key={item.href} href={item.href} onClick={go(item.href)} aria-current={active(item.href) ? 'page' : undefined}>{item.label}<span aria-hidden>↗</span></Link>)}
         </nav>
       </header>
-      <main className="main" aria-busy={pending ? true : undefined}>
+      <main id="main-content" className="main" aria-busy={pending ? true : undefined}>
         {/* the research-flow / research-section wrappers carry the page styles (pills, cards, radii) */}
         <div className="page" ref={pageRef}><div className="research-flow"><section className="research-section"><div className="tool-content"><div key={path} className="route">{children}</div></div></section></div></div>
         {showLogout ? <div className="mobile-only-logout"><button className="btn sm ghost" onClick={logout}>Keluar</button></div> : null}

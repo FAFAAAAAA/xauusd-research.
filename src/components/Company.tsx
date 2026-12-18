@@ -288,14 +288,14 @@ export function CompanySettingsView({ now, onDone }: { now: number; onDone: () =
               <b className="y">{idrT(totalIdr)}</b>
               {usd(totalIdr) ? <i>± {usd(totalIdr)}</i> : null}
             </div>
-            <div className={`wg-t wg-mod ${pm ? 'open' : ''}`} role="button" tabIndex={0} onClick={() => setPm((v) => !v)}>
+            <div className={`wg-t wg-mod ${pm ? 'open' : ''}`} role="button" tabIndex={0} onClick={() => setPm((v) => !v)} onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); setPm((v) => !v); } }}>
               <small>Modal</small>
               <b className="m">{modal}%</b>
               <div className="wg-foot"><i>Gaji {100 - modal}%</i>
                 {pm ? <span className="wg-pm"><button type="button" aria-label="Kurangi" onClick={(ev) => { ev.stopPropagation(); step(modal - 5); }}>−</button><button type="button" aria-label="Tambah" onClick={(ev) => { ev.stopPropagation(); step(modal + 5); }}>+</button></span> : null}
               </div>
             </div>
-            <div className={`wg-t wg-bill ${dueNow ? 'warn' : ''}`} role="button" tabIndex={0} onClick={() => setBills(true)}>
+            <div className={`wg-t wg-bill ${dueNow ? 'warn' : ''}`} role="button" tabIndex={0} onClick={() => setBills(true)} onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); setBills(true); } }}>
               <button type="button" className="wg-add" aria-label="Tambah tagihan" onClick={(ev) => { ev.stopPropagation(); setEdit({ id: newId(), name: '', idr: 0, kind: 'monthly', months: 12, day: Number(new Date(now).getDate()), start: cur, end: null, created: now }); }}>＋</button>
               <small>Tagihan</small>
               {nx ? <>
