@@ -27,6 +27,12 @@ export interface JournalTrade {
 }
 
 const STRATS = ['v1', 'v2', 'v3', 'nas', 'ibs', 'n2', 'n1', 'btc', 'alt', 'snr', 'mb', 'lst', 'z7', 'bz', 'v2s', 'v2b', 'a2', 'iv', 'sq', 'bh', 'xs', 'xb', 'l8', 'ob', 'lain'];
+const CRYPTO_STRATS = new Set(['btc', 'alt', 'snr', 'mb', 'lst', 'z7', 'bz', 'v2s', 'v2b', 'a2', 'iv', 'sq', 'bh', 'xs', 'xb', 'l8', 'ob']);
+const UNIT_CONTRACT_STRATS = new Set([...CRYPTO_STRATS, 'nas', 'ibs', 'n2', 'n1']);
+/** Contract multiplier for P&L and planned risk: 1 for crypto (coins) & Nasdaq indices, 100 for Gold (oz/lot). */
+export function contractOf(strategy: string): number {
+  return UNIT_CONTRACT_STRATS.has(strategy) ? 1 : 100;
+}
 /** Validates one journal entry from the browser. Returns an error message or the clean trade. */
 export function cleanTrade(b: Record<string, unknown>, id: string): JournalTrade | string {
   const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : typeof x === 'string' && x.trim() !== '' && Number.isFinite(Number(x)) ? Number(x) : NaN);
@@ -35,7 +41,9 @@ export function cleanTrade(b: Record<string, unknown>, id: string): JournalTrade
   const entry = num(b.entry), sl = num(b.sl), tp = num(b.tp), lot = num(b.lot);
   if (!(entry > 0) || !(sl > 0) || !(tp > 0)) return 'Entry, SL dan TP wajib diisi';
   if (side === 'BUY' ? !(sl < entry && tp > entry) : !(sl > entry && tp < entry)) return 'SL/TP tidak cocok dengan arah';
-  const crypto = ['btc', 'alt', 'snr', 'mb', 'lst', 'z7', 'bz', 'v2s', 'v2b', 'a2', 'iv', 'sq', 'bh', 'xs', 'xb', 'l8', 'ob'].includes(String(b.strategy));   // crypto: quantity in coins (can be large)
+  const strat = STRATS.includes(String(b.strategy)) ? String(b.strategy) : 'lain';
+  const crypto = CRYPTO_STRATS.has(strat);   // crypto: quantity in coins (can be large)
+  const contract = contractOf(strat);
   if (!(lot > 0 && lot <= (crypto ? 1e12 : 100))) return crypto ? 'Jumlah koin tidak valid' : 'Lot harus 0,01–100';
   const openedAt = num(b.openedAt);
   if (!(openedAt > 0)) return 'Waktu buka tidak valid';
@@ -46,23 +54,23 @@ export function cleanTrade(b: Record<string, unknown>, id: string): JournalTrade
   if (result !== 'open' && !(exit > 0)) return 'Harga keluar wajib diisi';
   const closedAt = result === 'open' ? null : (num(b.closedAt) > 0 ? num(b.closedAt) : Date.now());
   const pnlIn = num(b.pnl);
-  // manual trades: gross P&L minus the broker's commission and swap (Exness Raw Spread, src/lib/core/broker.ts);
-  // trades reported by the EA keep the broker's real net profit (pnl given)
-  const fees = result === 'open' ? 0 : BROKER.commissionPerLot * lot + (side === 'BUY' ? BROKER.swapLong : BROKER.swapShort) * swapNights(openedAt, closedAt ?? openedAt) * lot;
-  const pnl = result === 'open' ? null : Number.isFinite(pnlIn) ? pnlIn : Math.round(((side === 'BUY' ? exit - entry : entry - exit) * lot * 100 - fees) * 100) / 100;
+  // manual trades: gross P&L minus the broker's commission and swap (Exness Raw Spread, gold only);
+  // trades reported by the EA/bot keep the broker's real net profit (pnl given)
+  const fees = result === 'open' || contract !== 100 ? 0 : BROKER.commissionPerLot * lot + (side === 'BUY' ? BROKER.swapLong : BROKER.swapShort) * swapNights(openedAt, closedAt ?? openedAt) * lot;
+  const pnl = result === 'open' ? null : Number.isFinite(pnlIn) ? pnlIn : Math.round(((side === 'BUY' ? exit - entry : entry - exit) * lot * contract - fees) * 100) / 100;
   return {
-    id, strategy: STRATS.includes(String(b.strategy)) ? String(b.strategy) : 'lain', side, openedAt, entry, sl, tp, lot,
+    id, strategy: strat, side, openedAt, entry, sl, tp, lot,
     closedAt, exit: result === 'open' ? null : exit, result, pnl, note: typeof b.note === 'string' ? b.note.slice(0, 300) : '',
   };
 }
 
 export interface JournalStats { closed: number; open: number; wins: number; losses: number; winRate: number | null; pnl: number; avgR: number | null }
-/** Win = closed with profit; R uses the planned risk (entry→SL × lot × 100). */
+/** Win = closed with profit; R uses the planned risk (entry→SL × lot × contractOf(strategy)). */
 export function journalStats(trades: readonly JournalTrade[], strategy?: string): JournalStats {
   const t = strategy ? trades.filter((x) => x.strategy === strategy) : trades;
   const closed = t.filter((x) => x.result !== 'open' && x.pnl != null);
   const wins = closed.filter((x) => (x.pnl ?? 0) > 0).length, losses = closed.filter((x) => (x.pnl ?? 0) < 0).length;
-  const rs = closed.map((x) => (x.pnl ?? 0) / (Math.abs(x.entry - x.sl) * x.lot * 100)).filter(Number.isFinite);
+  const rs = closed.map((x) => (x.pnl ?? 0) / (Math.abs(x.entry - x.sl) * x.lot * contractOf(x.strategy))).filter(Number.isFinite);
   return {
     closed: closed.length, open: t.length - closed.length, wins, losses,
     winRate: closed.length ? wins / closed.length : null, pnl: closed.reduce((a, x) => a + (x.pnl ?? 0), 0),

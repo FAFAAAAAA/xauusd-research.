@@ -54,11 +54,17 @@ export default function Shell({ children, showLogout = false }: { children: Reac
   useEffect(() => {
     // the installed app keeps its shell in a service worker, so the next opening is instant
     if ('serviceWorker' in navigator && window.location.hostname !== 'localhost') navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then((r) => r.update()).catch(() => {});
-    // a new deploy: reload by itself (when the app comes back to the front, and every 3 minutes), so changes show up without reinstalling
+    // a new deploy: reload by itself (when the app comes back to the front, and every 3 minutes), so changes show up without reinstalling.
+    // Skip reload while a modal/sheet is open or the user is actively typing in an input so unsaved edits are never wiped.
     let build = '';
+    const isEditing = () => {
+      if (document.querySelector('dialog[open], .sh-back, .sheet')) return true;
+      const el = document.activeElement;
+      return !!el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
+    };
     const check = () => fetch('/api/version', { cache: 'no-store' }).then((r) => r.json()).then((j) => {
       const v = String(j?.data?.build ?? ''); if (!v) return;
-      if (build && v !== build) window.location.reload(); else build = v;
+      if (build && v !== build) { if (!isEditing()) window.location.reload(); } else build = v;
     }).catch(() => {});
     check();
     const vt = window.setInterval(check, 180_000);

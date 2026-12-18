@@ -22,7 +22,7 @@ export const NAS_KEYS = new Set(['nas', 'ibs', 'n2', 'n1']);
 export const isNasKey = (k: string) => NAS_KEYS.has(k);
 /** journal keys of the MetaTrader 5 EA (gold + Nasdaq) */
 export const isMt5Key = (k: string) => k === 'v2' || k === 'v1' || NAS_KEYS.has(k);
-export const RISK_KEYS: Record<Market, Array<'v2' | 'v1' | 'nas' | 'btc' | 'alt' | 'snr' | 'bz' | 'p2'>> = { forex: ['v2', 'v1', 'nas'], crypto: ['p2'] };
+export const RISK_KEYS: Record<Market, Array<'v2' | 'v1' | 'nas' | 'btc' | 'alt' | 'snr' | 'bz' | 'p2' | 'xsxb'>> = { forex: ['v2', 'v1', 'nas'], crypto: ['xsxb'] };
 
 export const marketOfAdapter = (k: string): Market => ADAPTER[k] ?? 'forex';
 export const marketOfStrategy = (s: string): Market => VERSION[s] ?? 'forex';

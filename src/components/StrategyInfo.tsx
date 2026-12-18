@@ -72,7 +72,7 @@ export const STRATEGY_INFO: Record<string, StrategyDossier> = {
     period: '2020–Nov 2026 (7 thn, TopLS utuh 2023–26) · 154 koin · M30+H1 perp · biaya VIP0 + funding nyata',
     strengths: 'Perisai BTC H1 < EMA50 membuang trade lawan arus BTC, lolos uji 6 koin delisted (LUNA/FTT/SRM/WAVES/OMG), dan 100% dari 24 perturbasi acak ±18% tetap profit.',
     risks: 'Semester 2026 H2 sempat datar (−1,1R gabungan) dan 2020 bull ekstrem rugi ringan. Saat BTC mendadak V-reversal, posisi SELL bisa kena SL bersamaan. Pakai risiko awal 0,30% & rem saldo −20%.',
-    note: 'Kaki SELL bot 2026.12.18.1 (aturan beku sejak v2026.12.16.2 · Pure 1:2). Ekspektasi realistis live sekitar PF 1,35–1,45; review tiap 100 trade.',
+    note: 'Kaki SELL bot 2026.12.18.2 (aturan beku sejak v2026.12.16.2 · Pure 1:2). Ekspektasi realistis live sekitar PF 1,35–1,45; review tiap 100 trade.',
   },
   xb: {
     name: 'SQZ-A',
@@ -107,7 +107,7 @@ export const STRATEGY_INFO: Record<string, StrategyDossier> = {
     period: '2020–Nov 2026 (7 thn penuh) · 154 koin · M30+H1 perp · biaya VIP0 + funding nyata',
     strengths: 'Tidak pernah rugi di satu tahun pun selama 7 tahun (2020–2026), mengalahkan kontrol entry acak di atas persentil 97,8% pada 5 dari 7 tahun (termasuk bear market 2022), dan lolos uji 6 koin delisted.',
     risks: 'Frekuensi lebih jarang (~7,7/bln) karena ketat butuh funding ≤ 0 & BTC H1 > EMA20; di 2020–2022 hasil lebih tipis (+16,6R, DD 17,8R) dibanding 2023–2026.',
-    note: 'Kaki BUY bot 2026.12.18.1 (aturan beku sejak v2026.12.16.2 · Pure 1:2). Hasil live biasanya lebih rendah dari backtest; pakai risiko awal 0,30%.',
+    note: 'Kaki BUY bot 2026.12.18.2 (aturan beku sejak v2026.12.16.2 · Pure 1:2). Hasil live biasanya lebih rendah dari backtest; pakai risiko awal 0,30%.',
   },
   l8: {
     name: 'L8',

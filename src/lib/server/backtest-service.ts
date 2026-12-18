@@ -186,6 +186,9 @@ export async function runBacktest(db: Db, v: BacktestInput) {
   }
 
   // ---- 3. persist events (one row per RR session so each session is self-contained)
+  const completedIds = new Set<string>();
+  const summary: Array<{ rr: number; backtestSessionId: string; trades: number; skipped: Record<string, number> }> = [];
+  try {
   const eventRows: repo.NewEvent[] = [];
   const meta = signals.map((s) => {
     const snap = snapshotAt(news, s.now);
@@ -217,7 +220,6 @@ export async function runBacktest(db: Db, v: BacktestInput) {
   const eventIds = file ? new Map<string, string>() : await repo.insertEventsBulk(db, eventRows);
 
   // ---- 4. simulate trades
-  const summary: Array<{ rr: number; backtestSessionId: string; trades: number; skipped: Record<string, number> }> = [];
   for (const ses of sessions) {
     const trades: repo.TradeInsert[] = [];
     const skipped: Record<string, number> = { posisi_masih_terbuka: 0, gap_weekend: 0, sl_tidak_valid: 0, tanpa_candle_berikut: 0 };
@@ -258,7 +260,16 @@ export async function runBacktest(db: Db, v: BacktestInput) {
     }
     await repo.insertTradesBulk(db, trades);
     await repo.finishBacktestSession(db, ses.id, { periodStart: v.from, periodEnd: v.to, status: 'completed' });
+    completedIds.add(ses.id);
     summary.push({ rr: ses.rr, backtestSessionId: ses.id, trades: trades.length, skipped });
+  }
+  } catch (e) {
+    for (const ses of sessions) {
+      if (!completedIds.has(ses.id)) {
+        await repo.finishBacktestSession(db, ses.id, { periodStart: v.from, periodEnd: v.to, status: 'failed' }).catch(() => {});
+      }
+    }
+    throw e;
   }
 
   return {

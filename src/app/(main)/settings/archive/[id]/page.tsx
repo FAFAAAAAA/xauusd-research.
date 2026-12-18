@@ -141,7 +141,6 @@ export default function StrategyArchivePage() {
         live={null}
         cashflow={flowsAll}
         fallbackStart={archive.fallbackStart}
-        groupOf={(t) => coinOf(t) || NAME[t.strategy] || t.strategy}
         renderTrades={(list) => <div className="hcards">{list.map(tradeRow)}</div>}
       />
 

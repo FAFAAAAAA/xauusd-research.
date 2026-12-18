@@ -9,12 +9,24 @@ export default function Login() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true); setErr(null);
-    const r = await fetch('/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: pw }) });
-    const b = await r.json().catch(() => ({}));
-    setBusy(false);
-    if (!r.ok) return setErr(b.error ?? 'Gagal masuk');
-    const next = new URLSearchParams(window.location.search).get('next');
-    window.location.href = next && next.startsWith('/') && !next.startsWith('//') ? next : '/';
+    try {
+      const r = await fetch('/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: pw }) });
+      const b = await r.json().catch(() => ({}));
+      if (!r.ok) { setErr(b.error ?? 'Gagal masuk'); return; }
+      const rawNext = new URLSearchParams(window.location.search).get('next');
+      let dest = '/';
+      if (rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//') && !rawNext.includes('\\')) {
+        try {
+          const parsed = new URL(rawNext, window.location.origin);
+          if (parsed.origin === window.location.origin) dest = parsed.pathname + parsed.search + parsed.hash;
+        } catch { /* fallback to '/' */ }
+      }
+      window.location.href = dest;
+    } catch {
+      setErr('Jaringan gagal, coba lagi');
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <main className="login">

@@ -30,7 +30,12 @@ export async function analytics(db: Db, backtestSessionId: string | string[] | n
     const sym = String((s0?.cost_config as Record<string, unknown> | undefined)?.symbol ?? s0?.symbol ?? 'XAUUSD');
     const ds = datasets().find((d) => d.symbol === sym && d.tf === 'M15') ?? datasets().find((d) => d.symbol === sym);
     if (ds && trades.length) {
-      const t0 = Math.min(...trades.map((t) => t.entryTime)), t1 = Math.max(...trades.map((t) => t.entryTime));
+      let t0 = trades[0].entryTime, t1 = trades[0].entryTime;
+      for (let i = 1; i < trades.length; i++) {
+        const et = trades[i].entryTime;
+        if (et < t0) t0 = et;
+        if (et > t1) t1 = et;
+      }
       const d1 = fileProvider(ds.symbol, ds.tf).between('D1', t0 - 400 * 86_400_000, t1 + 86_400_000);
       const ser = regimeSeries(d1);
       byRegime = groupMetrics(trades, (t) => regimeAt(d1, ser, t.entryTime));

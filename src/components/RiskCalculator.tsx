@@ -20,10 +20,10 @@ export function RiskCalculator() {
   const [cap, setCap] = useState('1000');
   const [unit, setUnit] = useState<'usd' | 'cent'>('usd');
   const [mode, setMode] = useState<'pct' | 'lot'>('pct');
-  const [val, setVal] = useState('0.5');
+  const [val, setVal] = useState('0.30');
   const [go, setGo] = useState(false);
   const s = RISK_STATS[k], meta = RISK_META[k];
-  useEffect(() => { if (RISK_META[k].noLot && mode === 'lot') { setMode('pct'); setVal('0.5'); } }, [k, mode]);   // v1 ALT: many coins, no single lot size
+  useEffect(() => { if (RISK_META[k].noLot && mode === 'lot') { setMode('pct'); setVal('0.30'); } }, [k, mode]);   // crypto: many coins, no single lot size
   const modal = num(cap) / (unit === 'cent' ? 100 : 1);
   const v = num(val);
   // dollar risk per trade: percent of capital, or a fixed lot at the strategy's median SL distance
@@ -51,7 +51,7 @@ export function RiskCalculator() {
       <div className="grid two">
         <label className="field">Modal<input inputMode="decimal" value={cap} onChange={(e) => setCap(e.target.value)} /></label>
         <label className="field">Satuan modal<select value={unit} onChange={(e) => setUnit(e.target.value as 'usd' | 'cent')}><option value="usd">Dolar (USD)</option><option value="cent">Cent (akun cent)</option></select></label>
-        {meta.noLot ? null : <label className="field">Hitung dari<select value={mode} onChange={(e) => { setMode(e.target.value as 'pct' | 'lot'); setVal(e.target.value === 'lot' ? String(minLot) : '0.5'); }}>
+        {meta.noLot ? null : <label className="field">Hitung dari<select value={mode} onChange={(e) => { setMode(e.target.value as 'pct' | 'lot'); setVal(e.target.value === 'lot' ? String(minLot) : '0.30'); }}>
           <option value="pct">Risiko % per trade</option><option value="lot">Lot tetap</option></select></label>}
         <label className="field">{mode === 'pct' ? 'Risiko per trade (%)' : `Lot${unit === 'cent' ? ' (akun cent)' : ''}`}<input inputMode="decimal" value={val} onChange={(e) => setVal(e.target.value)} /></label>
         {mode === 'lot' && minLot > 0.01 ? <p className="mute small" style={{ gridColumn: '1 / -1' }}>Lot minimum {RISK_LABEL[k]} di {meta.broker ?? 'Exness'}: {minLot}</p> : null}

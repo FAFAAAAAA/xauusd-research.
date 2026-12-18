@@ -52,8 +52,11 @@ export default function LiveTradeChart({ symbol, t, tz }: { symbol: string; t: J
       const all: Candle[] = [];
       for (const rows of res) if (rows) for (const k of rows) all.push(toCandle(k));
       const seen = new Set<number>(), out = all.filter((c) => (seen.has(c.time) ? false : (seen.add(c.time), true))).sort((x, y) => x.time - y.time);
-      if (out.length) setData({ iv, candles: out });
-      else setData((cur) => { if (!cur) setErr(true); return cur; });
+      if (out.length) {
+        setData({ iv, candles: out });
+      } else {
+        setErr(true);
+      }
     })();
     return () => { off = true; };
   }, [symbol, t.openedAt, t.closedAt, iv]);

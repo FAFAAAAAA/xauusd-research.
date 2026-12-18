@@ -252,7 +252,6 @@ export default function TradePage() {
         </>}
         openPnl={openTotal}
         fallbackStart={market === 'crypto' ? cryptoFallbackStart : 209.99}
-        groupOf={market === 'crypto' ? (t) => coinOf(t) || NAME[t.strategy] || t.strategy : (t) => NAME[t.strategy] ?? t.strategy}
         renderTrades={(list) => <div className="hcards">{list.map(tradeRow)}</div>} />
 
 

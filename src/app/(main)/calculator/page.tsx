@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { call, px, usePeek } from '@/components/client';
 import { ErrorBox, Loading, PageHead, SecHead, Seg, toast } from '@/components/Status';
@@ -17,7 +17,10 @@ export default function CalculatorPage() {
   useEffect(() => { load(); }, [load]);
 
   const [cap, setCap] = useState(''); const [rp, setRp] = useState(''); const [saved, setSaved] = useState<string | null>(null);
-  useEffect(() => { if (d?.risk && cap === '' && rp === '') { setCap(String(d.risk.capital)); setRp(String(d.risk.riskPct)); } }, [d, cap, rp]);
+  const filledRef = useRef(false);
+  useEffect(() => {
+    if (d?.risk && !filledRef.current) { filledRef.current = true; setCap(String(d.risk.capital)); setRp(String(d.risk.riskPct)); }
+  }, [d]);
   const riskUsd = (num(cap) * num(rp)) / 100;
   const saveRisk = async () => {
     setSaved(null);

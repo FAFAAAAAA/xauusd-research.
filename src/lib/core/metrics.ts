@@ -122,7 +122,9 @@ export function groupMetrics<K extends string>(
   for (const t of trades) {
     const k = keyOf(t);
     if (k == null) continue;
-    groups.set(k, [...(groups.get(k) ?? []), t]);
+    let list = groups.get(k);
+    if (!list) { list = []; groups.set(k, list); }
+    list.push(t);
   }
   return [...groups.entries()]
     .map(([key, list]) => ({ key, metrics: computeMetrics(list) }))

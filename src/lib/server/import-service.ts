@@ -165,15 +165,35 @@ export async function importStrategyReportCsv(db: Db, text: string, opts: { name
     notes: 'Diimpor dari laporan TradingView Strategy Tester',
   });
   let n = 0;
-  for (const [k, tr] of trades) {
-    if (!tr.entry) { issues.push({ line: 0, message: `Trade ${k} tanpa entry` }); continue; }
-    await repo.insertTrade(db, {
-      backtest_session_id: sessionId, origin: 'tradingview_import', side: tr.side ?? 'long',
-      timeframe: isTimeframe(opts.timeframe) ? opts.timeframe : null, entry_time: tr.entry.t, entry_price: tr.entry.p,
-      exit_time: tr.exit?.t ?? null, exit_price: tr.exit?.p ?? null, exit_reason: tr.exit ? 'imported' : 'open', pnl: tr.pnl ?? null,
-      session_label: sessionOf(tr.entry.t), setup_reason: { imported_trade_no: k }, costs: {}, is_test: opts.isTest,
+  let periodStart = Infinity, periodEnd = -Infinity;
+  try {
+    for (const [k, tr] of trades) {
+      if (!tr.entry) { issues.push({ line: 0, message: `Trade ${k} tanpa entry` }); continue; }
+      if (tr.entry.t < periodStart) periodStart = tr.entry.t;
+      const endT = tr.exit?.t ?? tr.entry.t;
+      if (endT > periodEnd) periodEnd = endT;
+      await repo.insertTrade(db, {
+        backtest_session_id: sessionId, origin: 'tradingview_import', side: tr.side ?? 'long',
+        timeframe: isTimeframe(opts.timeframe) ? opts.timeframe : null, entry_time: tr.entry.t, entry_price: tr.entry.p,
+        exit_time: tr.exit?.t ?? null, exit_price: tr.exit?.p ?? null, exit_reason: tr.exit ? 'imported' : 'open', pnl: tr.pnl ?? null,
+        session_label: sessionOf(tr.entry.t), setup_reason: { imported_trade_no: k }, costs: {}, is_test: opts.isTest,
+      });
+      n++;
+    }
+    const now = Date.now();
+    await repo.finishBacktestSession(db, sessionId, {
+      periodStart: Number.isFinite(periodStart) ? periodStart : now,
+      periodEnd: Number.isFinite(periodEnd) ? periodEnd : now,
+      status: 'completed',
     });
-    n++;
+  } catch (e) {
+    const now = Date.now();
+    await repo.finishBacktestSession(db, sessionId, {
+      periodStart: Number.isFinite(periodStart) ? periodStart : now,
+      periodEnd: Number.isFinite(periodEnd) ? periodEnd : now,
+      status: 'failed',
+    }).catch(() => {});
+    throw e;
   }
   return { backtestSessionId: sessionId, trades: n, issues };
 }

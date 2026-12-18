@@ -172,9 +172,6 @@ export async function handleEaReport(db: Db, raw: string, opts: { fetchImpl?: Fe
   const ticket = String(b.ticket ?? '').replace(/[^0-9A-Za-z_-]/g, '').slice(0, 40);
   if (!ticket) return { status: 422, body: { ok: false, error: 'ticket wajib' } };
   const id = `ea-${ticket}`;
-  const all = await repo.getAppSetting<JournalTrade[]>(db, 'live_journal', []);
-  const list = Array.isArray(all) ? all : [];
-  const i = list.findIndex((x) => x.id === id);
   const event = b.event === 'close' ? 'close' : b.event === 'open' ? 'open' : null;
   if (!event) return { status: 422, body: { ok: false, error: 'event harus open atau close' } };
   const timeMs = num(b.time) > 0 ? num(b.time) * (num(b.time) < 1e12 ? 1000 : 1) : now;
@@ -193,33 +190,42 @@ export async function handleEaReport(db: Db, raw: string, opts: { fetchImpl?: Fe
   const who = bot ? `Bot ${lbl}${symbol ? ` ${symbol}` : ''}` : `EA ${lbl}`;
   // prices of small coins need more than 2 decimals
   const fp = (x: number) => (Math.abs(x) >= 100 ? x.toFixed(2) : Math.abs(x) >= 1 ? x.toFixed(4) : x.toPrecision(5));
-  let trade: JournalTrade | string;
-  if (event === 'open') {
-    if (i >= 0) return { status: 200, body: { ok: true, duplicate: true } };
-    trade = cleanTrade({ strategy: strat, side: b.side, entry: num(b.price), sl: num(b.sl), tp: num(b.tp), lot: num(b.lot), openedAt: timeMs, result: 'open', note: src }, id);
-  } else {
-    const prev = i >= 0 ? list[i] : null;
-    if (prev && prev.result !== 'open') return { status: 200, body: { ok: true, duplicate: true } };
-    let reason: 'tp' | 'sl' | 'manual' = b.reason === 'tp' ? 'tp' : b.reason === 'sl' ? 'sl' : 'manual';
-    const base = prev ? { ...prev } : { strategy: strat, side: b.side, entry: num(b.entry), sl: num(b.sl), tp: num(b.tp), lot: num(b.lot), openedAt: timeMs, note: src };
-    // the Binance bot sends its real average entry price with the close (the open report could carry the signal close price)
-    if (prev && bot && num(b.entry) > 0) base.entry = num(b.entry);
-    // a stop that filled PAST its level (slippage in a fast spike, 23 Nov 2026 WLD: SL 0.2469, filled 0.2509) is still a stop:
-    // the bot / EA only calls it SL within 0.25R of the level, so a close at or beyond SL (TP) − 0.25R is booked as SL (TP)
-    if (reason === 'manual') {
-      const d = base.side === 'BUY' ? 1 : -1, x = num(b.price), sl = Number(base.sl), tp = Number(base.tp), r1 = Math.abs(Number(base.entry) - sl);
-      if (x > 0 && r1 > 0 && Number.isFinite(sl) && (x - sl) * d <= 0.25 * r1) reason = 'sl';
-      else if (x > 0 && r1 > 0 && Number.isFinite(tp) && (x - tp) * d >= -0.25 * r1) reason = 'tp';
+
+  type LockedRes = { kind: 'dup' } | { kind: 'err'; error: string } | { kind: 'ok'; trade: JournalTrade };
+  const { result: locked } = await repo.updateAppSettingLocked<JournalTrade[], LockedRes>(db, 'live_journal', [], (all) => {
+    const list = Array.isArray(all) ? [...all] : [];
+    const i = list.findIndex((x) => x.id === id);
+    let tr: JournalTrade | string;
+    if (event === 'open') {
+      if (i >= 0) return { next: list, result: { kind: 'dup' }, save: false };
+      tr = cleanTrade({ strategy: strat, side: b.side, entry: num(b.price), sl: num(b.sl), tp: num(b.tp), lot: num(b.lot), openedAt: timeMs, result: 'open', note: src }, id);
+    } else {
+      const prev = i >= 0 ? list[i] : null;
+      if (prev && prev.result !== 'open') return { next: list, result: { kind: 'dup' }, save: false };
+      let reason: 'tp' | 'sl' | 'manual' = b.reason === 'tp' ? 'tp' : b.reason === 'sl' ? 'sl' : 'manual';
+      const base = prev ? { ...prev } : { strategy: strat, side: b.side, entry: num(b.entry), sl: num(b.sl), tp: num(b.tp), lot: num(b.lot), openedAt: timeMs, note: src };
+      // the Binance bot sends its real average entry price with the close (the open report could carry the signal close price)
+      if (prev && bot && num(b.entry) > 0) base.entry = num(b.entry);
+      // a stop that filled PAST its level (slippage in a fast spike, 23 Nov 2026 WLD: SL 0.2469, filled 0.2509) is still a stop:
+      // the bot / EA only calls it SL within 0.25R of the level, so a close at or beyond SL (TP) − 0.25R is booked as SL (TP)
+      if (reason === 'manual') {
+        const d = base.side === 'BUY' ? 1 : -1, x = num(b.price), sl = Number(base.sl), tp = Number(base.tp), r1 = Math.abs(Number(base.entry) - sl);
+        if (x > 0 && r1 > 0 && Number.isFinite(sl) && (x - sl) * d <= 0.25 * r1) reason = 'sl';
+        else if (x > 0 && r1 > 0 && Number.isFinite(tp) && (x - tp) * d >= -0.25 * r1) reason = 'tp';
+      }
+      // keep the broker's real exit price and net result (incl. commission & swap)
+      // v2 breakeven: a stop that closes at (about) the entry price is the moved SL → record as BE, not SL
+      const isBe = strat === 'v2' && reason === 'sl' && Math.abs(num(b.price) - Number(base.entry)) < 0.25 * Math.abs(Number(base.entry) - Number(base.sl));
+      tr = cleanTrade({ ...base, result: reason === 'tp' ? 'manual' : isBe ? 'be' : reason, exit: num(b.price), pnl: num(b.profit), closedAt: timeMs }, id);
+      if (typeof tr !== 'string' && reason === 'tp') tr = { ...tr, result: 'tp' };
     }
-    // keep the broker's real exit price and net result (incl. commission & swap)
-    // v2 breakeven: a stop that closes at (about) the entry price is the moved SL → record as BE, not SL
-    const isBe = strat === 'v2' && reason === 'sl' && Math.abs(num(b.price) - Number(base.entry)) < 0.25 * Math.abs(Number(base.entry) - Number(base.sl));
-    trade = cleanTrade({ ...base, result: reason === 'tp' ? 'manual' : isBe ? 'be' : reason, exit: num(b.price), pnl: num(b.profit), closedAt: timeMs }, id);
-    if (typeof trade !== 'string' && reason === 'tp') trade = { ...trade, result: 'tp' };
-  }
-  if (typeof trade === 'string') return { status: 422, body: { ok: false, error: trade } };
-  if (i >= 0) list[i] = trade; else list.push(trade);
-  await repo.setAppSetting(db, 'live_journal', list.slice(-3000));
+    if (typeof tr === 'string') return { next: list, result: { kind: 'err', error: tr }, save: false };
+    if (i >= 0) list[i] = tr; else list.push(tr);
+    return { next: list.slice(-3000), result: { kind: 'ok', trade: tr }, save: true };
+  });
+  if (locked.kind === 'dup') return { status: 200, body: { ok: true, duplicate: true } };
+  if (locked.kind === 'err') return { status: 422, body: { ok: false, error: locked.error } };
+  const trade = locked.trade;
   await repo.setAppSetting(db, 'ea_last_report', { at: now, event, ticket });
 
   // Telegram (same switch as live signals)
@@ -284,11 +290,12 @@ export async function sendBotTest(db: Db, opts: { fetchImpl?: FetchLike; now?: n
     closedAt: now, exit: 0.2211, result: 'tp', pnl: 7.95, note: 'Bot Binance SANDUSDT' };
   const msgs = [snrMessage({ ...t, result: 'open', exit: null, closedAt: null, pnl: null }, 'SANDUSDT', 'open', tz, now, 'P12S'), snrMessage(t, 'SANDUSDT', 'close', tz, now, 'P12S'),
     `<b>📊 Ringkasan 08:00 (waktu Korea)</b>\n${LINE}\nSaldo     $207,95\nHasil     +$7,95 · 1 trade (TP 1 · SL 0)\nTerbuka   tidak ada\nKalah beruntun  0 / 25\n\n<i>Bot Binance · ${escapeHtml(formatInTz(now, tz))}</i>`];
-  // a TEST row in the journal (closed at TP) so the owner can see how bot trades look there; deletable like any trade
-  const all = await repo.getAppSetting<JournalTrade[]>(db, 'live_journal', []);
-  const list = Array.isArray(all) ? all : [];
-  list.push({ ...t, id: `ea-TEST-${now}`, note: 'Bot Binance SANDUSDT (TES — boleh dihapus)' });
-  await repo.setAppSetting(db, 'live_journal', list.slice(-3000));
+  // a TEST row in the journal (closed at TP, strategy 'lain' so it never skews live P12S drift/stats); deletable like any trade
+  await repo.updateAppSettingLocked<JournalTrade[], void>(db, 'live_journal', [], (all) => {
+    const list = Array.isArray(all) ? [...all] : [];
+    list.push({ ...t, id: `ea-TEST-${now}`, strategy: 'lain', note: 'Bot Binance SANDUSDT (TES — boleh dihapus)' });
+    return { next: list.slice(-3000), result: undefined, save: true };
+  });
   const sent: string[] = [];
   for (const [i, text] of msgs.entries()) {
     const r = await sendTelegram(db, { deliveryKey: `ea:test:${now}:${i}`, mode: 'LIVE', text: `🧪 <i>CONTOH (tes)</i>\n${text}` }, { fetchImpl: opts.fetchImpl });

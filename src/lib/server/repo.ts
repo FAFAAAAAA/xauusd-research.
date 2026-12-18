@@ -21,6 +21,32 @@ export async function setAppSetting(db: Db, key: string, value: unknown) {
     [key, JSON.stringify(value)],
   );
 }
+/** Atomic read-modify-write on one app_settings row (SELECT ... FOR UPDATE inside a transaction when db.tx is available). */
+export async function updateAppSettingLocked<T, R = void>(
+  db: Db,
+  key: string,
+  fallback: T,
+  fn: (cur: T) => { next: T; result: R; save?: boolean } | Promise<{ next: T; result: R; save?: boolean }>,
+): Promise<{ value: T; result: R }> {
+  const run = async (d: Db) => {
+    await d.query(
+      `insert into app_settings (key, value, updated_at) values ($1, $2::jsonb, now())
+       on conflict (key) do nothing returning key`,
+      [key, JSON.stringify(fallback)],
+    );
+    const r = await d.query<{ value: T }>('select value from app_settings where key = $1 for update', [key]);
+    const cur = r[0]?.value ?? fallback;
+    const out = await fn(cur);
+    if (out.save !== false) {
+      await d.query(
+        'update app_settings set value = $2::jsonb, updated_at = now() where key = $1 returning key',
+        [key, JSON.stringify(out.next)],
+      );
+    }
+    return { value: out.next, result: out.result };
+  };
+  return db.tx ? db.tx(run) : run(db);
+}
 
 export async function getInstrumentId(db: Db, symbol = 'XAUUSD'): Promise<string> {
   const r = await db.query<{ id: string }>('select id from instruments where symbol = $1', [symbol]);
@@ -723,11 +749,14 @@ export async function listBacktestSessions(db: Db) {
   if (changed || Object.keys(cache).length !== Object.keys(keep).length) await setAppSetting(db, 'session_stats', keep);
   return out;
 }
-/** Deletes backtest sessions with their trades and the signal events they produced. Returns deleted ids. */
+/** Deletes backtest sessions with their trades and the signal events they produced in one atomic statement. Returns deleted ids. */
 export async function deleteBacktestSessions(db: Db, ids: string[]): Promise<string[]> {
   if (!ids.length) return [];
-  await db.query('delete from market_events where backtest_session_id = any($1::uuid[]) returning id', [ids]);
-  const r = await db.query<{ id: string }>('delete from backtest_sessions where id = any($1::uuid[]) returning id', [ids]);
+  const r = await db.query<{ id: string }>(
+    `with e as (delete from market_events where backtest_session_id = any($1::uuid[]) returning id)
+     delete from backtest_sessions where id = any($1::uuid[]) returning id`,
+    [ids],
+  );
   return r.map((x) => x.id);
 }
 export async function insertTrade(db: Db, t: Record<string, unknown>) {
@@ -766,7 +795,7 @@ export async function finishBacktestSession(db: Db, id: string, v: { periodStart
 export async function createBacktestSession(db: Db, v: { name: string; strategyVersionId: string | null; sourceId: string | null; instrumentId: string; timeframe: string | null; profile: string; costConfig: unknown; isTest: boolean; notes: string | null }) {
   const r = await db.query<{ id: string }>(
     `insert into backtest_sessions (name, strategy_version_id, source_id, instrument_id, timeframe, confirmation_profile, cost_config, is_test, notes, status)
-     values ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,'completed') returning id`,
+     values ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,'running') returning id`,
     [v.name, v.strategyVersionId, v.sourceId, v.instrumentId, v.timeframe, v.profile, JSON.stringify(v.costConfig ?? {}), v.isTest, v.notes]);
   return r[0].id;
 }

@@ -169,8 +169,10 @@ class ObOrderApi:
             if not self.pos or (self.sl_fails and p['type'] == 'STOP_MARKET'): raise RuntimeError('Binance POST /fapi/v1/algoOrder: -4509')
             return {'algoId': len(self.calls)}
         return {'orderId': 77}
-    def get(self, path, p, signed=False):
-        self.calls.append(('GET', path, dict(p))); return {'executedQty': '6.7', 'status': 'FILLED', 'avgPrice': '87.58'}
+    def get(self, path, p=None, signed=False):
+        if path == '/fapi/v2/balance':
+            return [{'asset': 'USDT', 'balance': '1000.0'}]
+        self.calls.append(('GET', path, dict(p or {}))); return {'executedQty': '6.7', 'status': 'FILLED', 'avgPrice': '87.58'}
     def delete(self, path, p):
         self.calls.append(('DELETE', path, dict(p))); return {}
 
@@ -262,7 +264,7 @@ class ObSwitchOffTest(unittest.TestCase):
 
 class V20261214UpgradeTest(unittest.TestCase):
     def test_defaults_and_remote_bounds_for_direct_p12s_and_sqza(self):
-        self.assertEqual(snr_bot.BOT_VERSION, '2026.12.18.1')
+        self.assertEqual(snr_bot.BOT_VERSION, '2026.12.18.2')
         self.assertEqual(snr_bot.D1_LIMIT, 300)
         self.assertEqual(snr_bot.X1S_DON, 6)
         self.assertEqual(snr_bot.X1S_MIN_VOL, 30_000_000)
@@ -273,6 +275,7 @@ class V20261214UpgradeTest(unittest.TestCase):
         self.assertEqual(snr_bot.SQZ_CD_H, 4)
         self.assertEqual(snr_bot.DEFAULT_CONFIG['min_volume_usdt'], 20_000_000)
         self.assertAlmostEqual(snr_bot.DEFAULT_CONFIG['risk_percent'], 0.30, places=6)
+        self.assertAlmostEqual(snr_bot.DEFAULT_CONFIG['equity_stop_pct'], 20.0, places=6)
         self.assertFalse(snr_bot.DEFAULT_CONFIG['auto_update'])
         self.assertEqual(snr_bot.DEFAULT_CONFIG['max_xs_positions'], 8)
         self.assertEqual(snr_bot.DEFAULT_CONFIG['max_xb_positions'], 6)
@@ -281,6 +284,9 @@ class V20261214UpgradeTest(unittest.TestCase):
         self.assertFalse(snr_bot.DEFAULT_CONFIG['ob_enabled'])
         self.assertEqual(snr_bot.DEFAULT_CONFIG['max_ob_positions'], 0)
         self.assertEqual(snr_bot.STRAT_NAME['xb'], 'SQZ-A')
+        self.assertEqual(snr_bot.Bot.REMOTE['risk_percent'], ('num', 0.1, 2.0, 2))
+        self.assertNotIn('confirm_live', snr_bot.Bot.REMOTE)
+        self.assertNotIn('auto_update', snr_bot.Bot.REMOTE)
         self.assertEqual(snr_bot.Bot.REMOTE['max_xs_positions'], ('num', 0, 8, 0))
         self.assertEqual(snr_bot.Bot.REMOTE['max_loss_streak'], ('num', 0, 40, 0))
 
@@ -670,3 +676,59 @@ class ExecutionSafety20261218Test(unittest.TestCase):
                     snr_bot.load_state()
             finally:
                 snr_bot.STATE_FILE = orig
+
+    def test_risk_usdt_mode_is_capped_at_2pct_of_live_balance(self):
+        b = object.__new__(snr_bot.Bot)
+        b.cfg = {**snr_bot.DEFAULT_CONFIG, 'risk_mode': 'usdt', 'risk_usdt': 500.0, 'dry_run': False, 'api_key': 'k'}
+        b.balance = lambda: 200.0
+        self.assertAlmostEqual(b.risk_usdt(), 4.0, places=6)
+        b.cfg['risk_usdt'] = 1.5
+        self.assertAlmostEqual(b.risk_usdt(), 1.5, places=6)
+
+    def test_equity_stop_pct_blocks_new_entries_at_20pct_drawdown(self):
+        b = self._make_bot(api=None)
+        b.cfg['dry_run'] = False
+        b.cfg['equity_stop_pct'] = 20.0
+        b.cfg['stop_balance_usdt'] = 0
+        b.cfg['xs_enabled'] = True
+        b.cfg['max_xs_positions'] = 8
+        b.cfg['gross_r_max'] = 12
+        b.st['peak_balance'] = 500.0
+        b.positions = lambda: {}
+        b.balance = lambda: 390.0  # -22% drawdown -> below $400 floor
+        opened = []
+        b.open_pos = lambda *a, **k: (opened.append(a), True)[1]
+        alerts = []
+        orig_notify, orig_save = snr_bot.notify, snr_bot.save_state
+        snr_bot.notify = lambda cfg, msg, level='info': alerts.append((level, msg))
+        snr_bot.save_state = lambda st: None
+        try:
+            b.open_signals([('SOLUSDT', 'SELL', 105.0, 100.0, 101.0, 'xs', {})])
+            self.assertEqual(opened, [])
+            self.assertEqual(b.st.get('eq_brake_sent'), 1)
+            self.assertEqual(len(alerts), 1)
+            self.assertIn('Rem drawdown 20%', alerts[0][1])
+        finally:
+            snr_bot.notify, snr_bot.save_state = orig_notify, orig_save
+
+    def test_binance_req_sanitizes_connection_error_without_leaking_signature(self):
+        b = snr_bot.Binance({'testnet': True, 'api_key': 'key', 'api_secret': 'super_secret'})
+        class FakeSession:
+            headers = {}
+            def request(self, *a, **k):
+                raise snr_bot.requests.ConnectionError('HTTPSConnectionPool: signature=deadbeef123456')
+        b._local.s = FakeSession()
+        with self.assertRaises(RuntimeError) as ctx:
+            b.post('/fapi/v1/order', {'symbol': 'SOLUSDT'})
+        self.assertNotIn('deadbeef', str(ctx.exception))
+        self.assertIn('ConnectionError', str(ctx.exception))
+
+    def test_ob_brake_fails_closed_when_balance_unreadable(self):
+        b = self._make_bot(api=None)
+        b.paused = False
+        b.cfg['dry_run'] = False
+        b.cfg['stop_balance_usdt'] = 100.0
+        b.ob_bal_at = 0
+        def boom(): raise RuntimeError('api down')
+        b.balance = boom
+        self.assertEqual(b.ob_brake(), 'saldo tidak terbaca')

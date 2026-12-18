@@ -13,19 +13,22 @@ const LIMIT = 35 * 60_000;
 /** bot version 2026.11.15+ also checks the website every ~60 s (Kontrol bot), so it can be watched much more tightly */
 const LIMIT_CONTROL = 10 * 60_000;
 const SRC = [
-  { key: 'binance_balance', also: 'bot_control_seen', name: 'Bot Binance (ALTS + BIGB)', fix: 'Cek VPS: buka Command Prompt → cd C:\\snrbot → python snr_bot.py --status' },
+  { key: 'binance_balance', also: 'bot_control_seen', name: 'Bot Binance (P12S + SQZ-A)', fix: 'Cek VPS: buka Command Prompt → cd C:\\snrbot → python snr_bot.py --status' },
   { key: 'mt5_balance', also: null, name: 'EA MT5 (FundingPips)', fix: 'Cek VPS: MT5 masih terbuka, tombol Algo Trading hijau, ikon topi biru di chart XAUUSD.' },
 ] as const;
 
 export async function runWatchdog(db: Db, now = Date.now(), fetchImpl?: FetchLike) {
-  const state = await repo.getAppSetting<Record<string, number | null>>(db, 'watchdog_state', {});
-  const tz = await repo.getAppSetting<string>(db, 'display_timezone', 'UTC');
-  const tg = await repo.getTelegramSettings(db);
+  const [bag, tg] = await Promise.all([
+    repo.getAppSettings(db, ['watchdog_state', 'display_timezone', 'binance_balance', 'bot_control_seen', 'mt5_balance']),
+    repo.getTelegramSettings(db),
+  ]);
+  const state: Record<string, number | null> = (bag.watchdog_state && typeof bag.watchdog_state === 'object' ? { ...(bag.watchdog_state as Record<string, number | null>) } : {});
+  const tz = typeof bag.display_timezone === 'string' ? bag.display_timezone : 'UTC';
   const out: Record<string, string> = {};
   let changed = false;
   for (const s of SRC) {
-    const bal = await repo.getAppSetting<{ at?: number } | null>(db, s.key, null);
-    const ctl = s.also ? await repo.getAppSetting<{ at?: number } | null>(db, s.also, null) : null;
+    const bal = (bag[s.key] ?? null) as { at?: number } | null;
+    const ctl = (s.also ? (bag[s.also] ?? null) : null) as { at?: number } | null;
     const lastAt = Math.max(bal?.at ?? 0, ctl?.at ?? 0);
     if (!lastAt) { out[s.key] = 'never'; continue; }
     const last = { at: lastAt };

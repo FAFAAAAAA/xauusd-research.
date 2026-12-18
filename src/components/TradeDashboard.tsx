@@ -13,15 +13,14 @@ import type { JournalTrade } from '@/lib/core/journal';
 const usd = (n: number, sign = true) => `${n < 0 ? '−' : sign && n > 0 ? '+' : ''}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const tone = (n: number) => (n > 0 ? 'pos' : n < 0 ? 'neg' : '');
 const pct = (n: number) => `${n < 0 ? '−' : n > 0 ? '+' : ''}${Math.abs(n).toFixed(1)}%`;
-const dur = (ms: number) => { const h = ms / 3_600_000; return h < 1 ? `${Math.round(h * 60)} mnt` : h < 48 ? `${h.toFixed(1)} jam` : `${(h / 24).toFixed(1)} hari`; };
 const key = (m: string) => `start_balance_${m}`;
 const readStart = (m: string, fallback: number) => { try { const v = Number(localStorage.getItem(key(m))); return v > 0 ? v : fallback; } catch { return fallback; } };
 
 export interface CashFlow { id: string; at: number; amount: number; asset: string; type: string }
 
-export default function TradeDashboard({ trades, market, tz, fallbackStart, groupOf, renderTrades, live = null, cashflow = [], openSlot = null, openPnl = null, startKey, label }: {
+export default function TradeDashboard({ trades, market, tz, fallbackStart, renderTrades, live = null, cashflow = [], openSlot = null, openPnl = null, startKey }: {
   trades: JournalTrade[]; cashflow?: CashFlow[]; openSlot?: React.ReactNode; openPnl?: number | null; market: string; tz: string; fallbackStart: number; live?: { wallet: number; upnl: number; at: number } | null;
-  groupOf: (t: JournalTrade) => string; groupLabel?: string; renderTrades: (list: JournalTrade[]) => React.ReactNode; startKey?: string; label?: string;
+  renderTrades: (list: JournalTrade[]) => React.ReactNode; startKey?: string; label?: string;
 }) {
   const storageKey = startKey ?? market;
   // read the saved starting balance on the first render (this component only renders on the client, after the
@@ -39,19 +38,9 @@ export default function TradeDashboard({ trades, market, tz, fallbackStart, grou
 
   const s = useMemo(() => {
     const T = trades.filter((t) => t.result !== 'open' && t.pnl != null).slice().sort((a, b) => (a.closedAt ?? a.openedAt) - (b.closedAt ?? b.openedAt));
-    const pnl = T.map((t) => Number(t.pnl));
-    const total = pnl.reduce((a, b) => a + b, 0);
-    const W = pnl.filter((x) => x > 0), L = pnl.filter((x) => x < 0);
-    const gw = W.reduce((a, b) => a + b, 0), gl = -L.reduce((a, b) => a + b, 0);
-    // balance, peak and deepest drop
-    let bal = start, peak = start, dd = 0, ddPct = 0;
-    for (const x of pnl) { bal += x; if (bal > peak) peak = bal; if (peak - bal > dd) { dd = peak - bal; ddPct = (peak - bal) / peak * 100; } }
-    // streaks
-    let cur = 0, bestW = 0, bestL = 0, run = 0;
-    for (const x of pnl) {
-      if (x > 0) { run = run > 0 ? run + 1 : 1; bestW = Math.max(bestW, run); } else if (x < 0) { run = run < 0 ? run - 1 : -1; bestL = Math.max(bestL, -run); }
-      cur = run;
-    }
+    let total = 0;
+    for (const t of T) total += Number(t.pnl);
+    const bal = start + total;
     // today / this week / this month in the display timezone
     const wall = (ms: number) => new Date(ms + tzOffsetMinutes(ms, tz) * 60_000);
     const now = wall(Date.now());
@@ -65,23 +54,9 @@ export default function TradeDashboard({ trades, market, tz, fallbackStart, grou
       if (w.getTime() >= monday.getTime()) week += x;
       if (monK(w) === monK(now)) month += x;
     }
-    const holds = T.filter((t) => t.closedAt).map((t) => (t.closedAt as number) - t.openedAt);
-    // per coin / method
-    const groups = new Map<string, { n: number; w: number; l: number; pnl: number }>();
-    for (const t of T) {
-      const g = groupOf(t) || '—', c = groups.get(g) ?? { n: 0, w: 0, l: 0, pnl: 0 };
-      c.n++; c.pnl += Number(t.pnl); if (Number(t.pnl) > 0) c.w++; else if (Number(t.pnl) < 0) c.l++;
-      groups.set(g, c);
-    }
     const closed: ClosedTrade[] = T.map((t) => ({ entry: t.openedAt, exit: t.closedAt ?? t.openedAt, pnl: Number(t.pnl), pnlR: null, side: t.side }));
-    return {
-      n: T.length, total, bal, wins: W.length, losses: L.length, be: T.length - W.length - L.length,
-      winRate: W.length + L.length ? W.length / (W.length + L.length) : null, pf: gl > 0 ? gw / gl : gw > 0 ? Infinity : null,
-      avgW: W.length ? gw / W.length : null, avgL: L.length ? -gl / L.length : null, best: pnl.length ? Math.max(...pnl) : null, worst: pnl.length ? Math.min(...pnl) : null,
-      dd, ddPct, cur, bestW, bestL, today, week, month, hold: holds.length ? holds.reduce((a, b) => a + b, 0) / holds.length : null,
-      groups: [...groups.entries()].sort((a, b) => b[1].pnl - a[1].pnl), closed, form: pnl.slice(-24),
-    };
-  }, [trades, start, tz, groupOf]);
+    return { n: T.length, total, bal, today, week, month, closed };
+  }, [trades, start, tz]);
 
   const rs = useResultStats(s.closed, start);
   // deposits / withdrawals / Spot transfers after the first trade (the starting balance already holds everything before it).

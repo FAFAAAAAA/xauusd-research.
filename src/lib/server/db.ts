@@ -8,6 +8,8 @@
  */
 export interface Db {
   query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>;
+  /** Optional transaction helper (implemented by the pg pool; absent on simple mock executors). */
+  tx?<T>(fn: (db: Db) => Promise<T>): Promise<T>;
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -30,6 +32,26 @@ export async function getDb(): Promise<Db> {
     async query<T>(sql: string, params: unknown[] = []) {
       const r = await p.query(sql, params as unknown[]);
       return r.rows as T[];
+    },
+    async tx<T>(fn: (db: Db) => Promise<T>): Promise<T> {
+      const client = await p.connect();
+      const txDb: Db = {
+        async query<R>(sql: string, params: unknown[] = []) {
+          const r = await client.query(sql, params as unknown[]);
+          return r.rows as R[];
+        },
+      };
+      try {
+        await client.query('BEGIN');
+        const res = await fn(txDb);
+        await client.query('COMMIT');
+        return res;
+      } catch (e) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw e;
+      } finally {
+        client.release();
+      }
     },
   };
   return pool;

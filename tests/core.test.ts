@@ -296,7 +296,7 @@ test('bot control: values are clamped, missing means "use the VPS config"', asyn
   // BZ and older parts (incl. IQBA) are retired; active strategies are P12S + P12B (PAIR A FINAL).
   const off = { bz_enabled: false, max_bz_positions: 0, ...RETIRED_OFF };
   const c = cleanBotControl({ set: { risk_percent: 9, max_positions: 3, max_buy_positions: 7, risk_mode: 'x', buy_enabled: 'yes', mb_enabled: true, max_mb_positions: 9, max_a2_positions: 9, xs_enabled: true, max_xs_positions: 9, xb_enabled: false, max_xb_positions: 9, gross_r_max: 20, exclude: ['arbusdt', 'bad', 'ARBUSDT'], summary_hours_kst: [23, 8, 30] }, paused: 'yes' }, 5);
-  assert.deepEqual(c, { set: { risk_percent: 5, max_buy_positions: 4, max_mb_positions: 4, max_a2_positions: 6, xs_enabled: true, max_xs_positions: 8, xb_enabled: false, max_xb_positions: 6, gross_r_max: 12, ...off, summary_hours_kst: [8, 23], exclude: ["ARBUSDT"] }, paused: false, resetAt: 0, closeAllAt: 0, updatedAt: 5 });
+  assert.deepEqual(c, { set: { risk_percent: 2, max_buy_positions: 4, max_mb_positions: 4, max_a2_positions: 6, xs_enabled: true, max_xs_positions: 8, xb_enabled: false, max_xb_positions: 6, gross_r_max: 12, ...off, summary_hours_kst: [8, 23], exclude: ["ARBUSDT"] }, paused: false, resetAt: 0, closeAllAt: 0, updatedAt: 5 });
   assert.deepEqual(cleanBotControl({ riskPercent: '0.754', maxSell: null, paused: true }, 7), { set: { risk_mode: "percent", risk_percent: 0.75, ...off }, paused: true, resetAt: 0, closeAllAt: 0, updatedAt: 7 });
 });
 
@@ -429,4 +429,45 @@ test('radar visibility: P12S Direct within 0.35 ATR, SQZ-A within 1.2 ATR', asyn
   assert.equal(radarShow({ strat: 'xs', stage: 'near', dist: -0.01 }), true);
   assert.equal(radarShow({ strat: 'xb', stage: 'sqz', dist: 0.5 }), true);
   assert.equal(radarShow({ strat: 'xb', stage: 'sqz', dist: 1.5 }), false);
+});
+
+test('journal: contractOf uses 1 for crypto & NAS and 100 for gold (fixes 100x R & fallback PnL bug)', async () => {
+  const { cleanTrade, contractOf, journalStats } = await import('../src/lib/core/journal');
+  assert.equal(contractOf('xs'), 1);
+  assert.equal(contractOf('xb'), 1);
+  assert.equal(contractOf('nas'), 1);
+  assert.equal(contractOf('v2'), 100);
+  // Crypto SELL TP 2R: entry 10, sl 11, tp 8, lot 5 coins -> risk $5, profit $10 -> avgR = +2.0 (not 0.02!)
+  const cryptoT = cleanTrade({ strategy: 'xs', side: 'SELL', entry: 10, sl: 11, tp: 8, lot: 5, openedAt: T0, closedAt: T0 + H, result: 'tp' }, 'c1');
+  assert.equal(typeof cryptoT, 'object');
+  if (typeof cryptoT === 'object') {
+    assert.equal(cryptoT.pnl, 10);
+    const st = journalStats([cryptoT], 'xs');
+    assert.ok(st.avgR != null && Math.abs(st.avgR - 2.0) < 1e-9);
+  }
+  // NAS BUY TP 2R: entry 20000, sl 19950, tp 20100, lot 0.1 -> risk $5, profit $10 -> avgR = +2.0
+  const nasT = cleanTrade({ strategy: 'nas', side: 'BUY', entry: 20000, sl: 19950, tp: 20100, lot: 0.1, openedAt: T0, closedAt: T0 + H, result: 'tp' }, 'n1');
+  assert.equal(typeof nasT, 'object');
+  if (typeof nasT === 'object') {
+    assert.equal(nasT.pnl, 10);
+    const st = journalStats([nasT], 'nas');
+    assert.ok(st.avgR != null && Math.abs(st.avgR - 2.0) < 1e-9);
+  }
+  // Gold BUY with explicit net PnL: entry 2500, sl 2490, tp 2520, lot 0.01 -> risk $10, pnl $20 -> avgR = +2.0
+  const goldT = cleanTrade({ strategy: 'v2', side: 'BUY', entry: 2500, sl: 2490, tp: 2520, lot: 0.01, openedAt: T0, closedAt: T0 + H, result: 'tp', pnl: 20 }, 'g1');
+  assert.equal(typeof goldT, 'object');
+  if (typeof goldT === 'object') {
+    const st = journalStats([goldT], 'v2');
+    assert.ok(st.avgR != null && Math.abs(st.avgR - 2.0) < 1e-9);
+  }
+});
+
+test('radar gauge: held regime/shield flag forces red far state even when dist <= 0', async () => {
+  const { radarGauge } = await import('../src/lib/core/radar-gauge');
+  const g1 = radarGauge({ strat: 'xs', stage: 'near', dist: -0.2, fundOk: true, held: 'Ditahan: BTC H1 di atas EMA50' });
+  assert.equal(g1.tone, 'far');
+  assert.equal(g1.label, 'Ditahan: BTC H1 di atas EMA50');
+  const g2 = radarGauge({ strat: 'xb', stage: 'sqz', dist: -0.1, fundOk: true, held: 'Ditahan: BTC H1 di bawah EMA20' });
+  assert.equal(g2.tone, 'far');
+  assert.equal(g2.label, 'Ditahan: BTC H1 di bawah EMA20');
 });

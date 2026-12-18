@@ -6,6 +6,8 @@ export interface RadarGaugeInput {
   dist: number | null;
   /** dual funding gate passed (xs: both >= 0, xb: both <= 0); false holds the gauge at red/far */
   fundOk?: boolean;
+  /** regime / shield hold message (e.g. BTC H1 EMA shield or TopLS < 1.15); holds gauge at red/far */
+  held?: string;
   /** OB only: zone edges and the SL distance (dist is in SL units) */
   zt?: number;
   zb?: number;
@@ -50,6 +52,9 @@ export function radarGauge(it: RadarGaugeInput): RadarGaugeState {
     if (it.stage === 'wait_green') {
       return { fill: 0.5, tone: 'near', label: 'Low 6 candle H4 sudah jebol kuat, tunggu 1 candle H1 hijau' };
     }
+    if (it.held) {
+      return { fill: 0.25, tone: 'far', label: it.held };
+    }
     if (it.fundOk === false) {
       return { fill: 0.25, tone: 'far', label: 'Ditahan: funding belum ≥ 0 (dual funding fail-closed)' };
     }
@@ -62,6 +67,9 @@ export function radarGauge(it: RadarGaugeInput): RadarGaugeState {
     return { fill: 0.25, tone: 'far', label: 'Menuju low 6 candle H4' };
   }
   // xb = SQZ-A Direct BUY
+  if (it.held) {
+    return { fill: 0.25, tone: 'far', label: it.held };
+  }
   if (it.fundOk === false) {
     return { fill: 0.25, tone: 'far', label: 'Ditahan: funding positif (SQZ-A butuh funding ≤ 0)' };
   }

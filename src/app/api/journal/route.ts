@@ -52,10 +52,6 @@ const fixSlipped = async (db: Db, all: JournalTrade[]) => {
   await repo.setAppSetting(db, SLIP_KEY, true);
   return all;
 };
-const load = async (db: Db) => {
-  const v = await repo.getAppSetting<JournalTrade[]>(db, KEY, []);
-  return fixSlipped(db, await applyFixes(db, Array.isArray(v) ? v : []));
-};
 const view = (trades: JournalTrade[]) => ({
   trades: [...trades].sort((a, b) => b.openedAt - a.openedAt),
   stats: { all: journalStats(trades), v1: journalStats(trades, 'v1'), v2: journalStats(trades, 'v2'), v3: journalStats(trades, 'v3'), nas: journalStats(trades, 'nas'), ibs: journalStats(trades, 'ibs'), n2: journalStats(trades, 'n2'), n1: journalStats(trades, 'n1'), btc: journalStats(trades, 'btc'), alt: journalStats(trades, 'alt'), snr: journalStats(trades, 'snr'), mb: journalStats(trades, 'mb'), lst: journalStats(trades, 'lst'), z7: journalStats(trades, 'z7'), bz: journalStats(trades, 'bz'), v2s: journalStats(trades, 'v2s'), v2b: journalStats(trades, 'v2b'), a2: journalStats(trades, 'a2'), iv: journalStats(trades, 'iv'), sq: journalStats(trades, 'sq'), bh: journalStats(trades, 'bh'), xs: journalStats(trades, 'xs'), xb: journalStats(trades, 'xb'), l8: journalStats(trades, 'l8'), ob: journalStats(trades, 'ob') },
@@ -77,10 +73,12 @@ export async function POST(req: Request) {
   return api(async (db) => {
     const t = cleanTrade(await readJson(req), randomUUID());
     if (typeof t === 'string') throw new HttpError(422, t);
-    const all = await load(db);
-    if (all.length >= MAX) throw new HttpError(422, `Jurnal penuh (${MAX} trade)`);
-    all.push(t);
-    await repo.setAppSetting(db, KEY, all);
+    const { value: all } = await repo.updateAppSettingLocked<JournalTrade[], void>(db, KEY, [], (cur) => {
+      const list = Array.isArray(cur) ? [...cur] : [];
+      if (list.length >= MAX) throw new HttpError(422, `Jurnal penuh (${MAX} trade)`);
+      list.push(t);
+      return { next: list, result: undefined, save: true };
+    });
     return view(all);
   });
 }
@@ -88,13 +86,15 @@ export async function POST(req: Request) {
 export async function PUT(req: Request) {
   return api(async (db) => {
     const b = await readJson(req);
-    const all = await load(db);
-    const i = all.findIndex((x) => x.id === b.id);
-    if (i < 0) throw new HttpError(404, 'Trade tidak ditemukan');
-    const t = cleanTrade({ ...all[i], ...b }, all[i].id);
-    if (typeof t === 'string') throw new HttpError(422, t);
-    all[i] = t;
-    await repo.setAppSetting(db, KEY, all);
+    const { value: all } = await repo.updateAppSettingLocked<JournalTrade[], void>(db, KEY, [], (cur) => {
+      const list = Array.isArray(cur) ? [...cur] : [];
+      const i = list.findIndex((x) => x.id === b.id);
+      if (i < 0) throw new HttpError(404, 'Trade tidak ditemukan');
+      const t = cleanTrade({ ...list[i], ...b }, list[i].id);
+      if (typeof t === 'string') throw new HttpError(422, t);
+      list[i] = t;
+      return { next: list, result: undefined, save: true };
+    });
     return view(all);
   });
 }
@@ -115,10 +115,12 @@ export async function DELETE(req: Request) {
       return null;
     }
     const id = u.searchParams.get('id');
-    const all = await load(db);
-    const next = all.filter((x) => x.id !== id);
-    if (next.length === all.length) throw new HttpError(404, 'Trade tidak ditemukan');
-    await repo.setAppSetting(db, KEY, next);
+    const { value: next } = await repo.updateAppSettingLocked<JournalTrade[], void>(db, KEY, [], (cur) => {
+      const list = Array.isArray(cur) ? cur : [];
+      const filtered = list.filter((x) => x.id !== id);
+      if (filtered.length === list.length) throw new HttpError(404, 'Trade tidak ditemukan');
+      return { next: filtered, result: undefined, save: true };
+    });
     return view(next);
   });
 }

@@ -27,7 +27,7 @@ export interface OfficeData {
   btc?: number | null;                                       // Bitcoin % change today (from the 00:00 UTC daily open), realtime
   btc24?: number | null;                                     // Bitcoin rolling 24h % change (exact match to P12S -3% gate), realtime
   cashflow?: { crypto?: CashMove[]; forex?: CashMove[] };    // deposits / withdrawals / transfers reported by the bot and the EA
-  radar?: Array<{ sym: string; strat: string; side: string; dist: number | null; stage?: 'near' | 'sqz' | 'wait_green' | 'rtx' | 'l8_gate' | 'l8_ready' | 'ob_limit' | 'ob_held'; at?: number; zt?: number; zb?: number; atr?: number; fundOk?: boolean }>;   // coins close to a bot signal (the Trade page radar)
+  radar?: Array<{ sym: string; strat: string; side: string; dist: number | null; stage?: 'near' | 'sqz' | 'wait_green' | 'rtx' | 'l8_gate' | 'l8_ready' | 'ob_limit' | 'ob_held'; at?: number; zt?: number; zb?: number; atr?: number; fundOk?: boolean; held?: string }>;   // coins close to a bot signal (the Trade page radar)
 }
 export type ScreenLine = { k: string; v: string; color?: string; sub?: string; subColor?: string };
 
@@ -250,7 +250,7 @@ function sfx(kind: 'clap' | 'whip' | 'ding' | 'fanfare' | 'chirp') {
 /** Radar (bot 2026.12.16.1): coins close to a signal, from the Trade page radar. ALT watches P12S (SELL), BIG watches SQZ-A (BUY).
  *  A coin held by its dual funding gate (fundOk false) stays red ('far') in radarGauge, so it never raises an alert here. */
 let RADAR: NonNullable<OfficeData['radar']> = [];
-const radarGaugeOf = (x: NonNullable<OfficeData['radar']>[number]) => radarGauge({ strat: x.strat === 'xb' || x.strat === 'l8' || x.strat === 'ob' ? x.strat : 'xs', stage: x.stage, dist: x.dist, zt: x.zt, zb: x.zb, atr: x.atr, fundOk: x.fundOk });
+const radarGaugeOf = (x: NonNullable<OfficeData['radar']>[number]) => radarGauge({ strat: x.strat === 'xb' || x.strat === 'l8' || x.strat === 'ob' ? x.strat : 'xs', stage: x.stage, dist: x.dist, zt: x.zt, zb: x.zb, atr: x.atr, fundOk: x.fundOk, held: x.held });
 const radarFor = (id: string) => RADAR.filter((x) => (id === 'big' ? x.strat === 'xb' || (x.strat === 'ob' && x.side === 'BUY') : id === 'alt' ? x.strat === 'xs' || (x.strat === 'ob' && x.side === 'SELL') : false) && radarGaugeOf(x).tone !== 'far')
   .sort((a, b) => radarGaugeOf(b).fill - radarGaugeOf(a).fill || (a.dist ?? 9) - (b.dist ?? 9) || (a.at ?? 0) - (b.at ?? 0));
 const REKOR = { at: 0 };
@@ -986,8 +986,8 @@ export function biz(data: OfficeData, now: number, botRisk?: BotRiskInfo | null)
   const stopBal = botRisk?.stopBal ?? null;
   const brakeHit = stopBal != null && stopBal > 0 && bWallet > 0 && bWallet <= stopBal;
   const brakeNear = !brakeHit && stopBal != null && stopBal > 0 && bWallet > 0 && (bWallet - stopBal) / bWallet <= 0.15;
-  const riskDanger = riskPct != null && riskPct > 0.5;
-  const riskWarn = !riskDanger && riskPct != null && riskPct > 0.3;
+  const riskDanger = riskPct != null && riskPct > 0.5 + 1e-9;
+  const riskWarn = !riskDanger && riskPct != null && riskPct > 0.3 + 1e-9;
   const level: 'RISIKO AMAN' | 'WASPADA' | 'BAHAYA' =
     streak >= 5 || todayPct <= -10 || brakeHit || riskDanger ? 'BAHAYA'
       : streak >= 3 || todayPct <= -5 || brakeNear || riskWarn ? 'WASPADA'
@@ -3046,9 +3046,12 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
       }
     };
     let tap: { x: number; y: number; t: number } | null = null;
-    cv.addEventListener('touchstart', (e) => { tap = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() } : null; }, { passive: true });
-    cv.addEventListener('touchend', (e) => { const c0 = e.changedTouches[0]; if (tap && c0 && Date.now() - tap.t < 500 && Math.hypot(c0.clientX - tap.x, c0.clientY - tap.y) < 14) pick(c0.clientX, c0.clientY); tap = null; });
-    cv.addEventListener('click', (e) => pick(e.clientX, e.clientY));
+    const onTapStart = (e: TouchEvent) => { tap = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() } : null; };
+    const onTapEnd = (e: TouchEvent) => { const c0 = e.changedTouches[0]; if (tap && c0 && Date.now() - tap.t < 500 && Math.hypot(c0.clientX - tap.x, c0.clientY - tap.y) < 14) pick(c0.clientX, c0.clientY); tap = null; };
+    const onTapClick = (e: MouseEvent) => pick(e.clientX, e.clientY);
+    cv.addEventListener('touchstart', onTapStart, { passive: true });
+    cv.addEventListener('touchend', onTapEnd);
+    cv.addEventListener('click', onTapClick);
     const te = (e: TouchEvent) => {
       if (sw && !e.touches.length && e.changedTouches[0]) {      // horizontal swipe on the full-screen office opens Trade
         const dx = e.changedTouches[0].clientX - sw.x, dy = e.changedTouches[0].clientY - sw.y;
@@ -3067,6 +3070,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
     cv.addEventListener('wheel', wheel, { passive: false }); cv.addEventListener('mousedown', md); window.addEventListener('mousemove', mm); window.addEventListener('mouseup', mu); cv.addEventListener('dblclick', dbl);
     clamp();
     return () => {
+      cv.removeEventListener('touchstart', onTapStart); cv.removeEventListener('touchend', onTapEnd); cv.removeEventListener('click', onTapClick);
       cv.removeEventListener('touchstart', ts); cv.removeEventListener('touchmove', tm); cv.removeEventListener('touchend', te); cv.removeEventListener('touchcancel', te);
       cv.removeEventListener('wheel', wheel); cv.removeEventListener('mousedown', md); window.removeEventListener('mousemove', mm); window.removeEventListener('mouseup', mu); cv.removeEventListener('dblclick', dbl);
     };

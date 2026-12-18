@@ -10,7 +10,11 @@ export interface RiskStats {
   maxDdR: number; maxLossStreak: number; worstMonthR: number; bestMonthR: number; negMonthsPct: number;
   worstYearR: number; worst12mR: number; maxOpen: number; medianSl: number; p25Sl: number; p75Sl: number;
 }
-export const RISK_STATS: Record<'v1' | 'v2' | 'v3' | 'v1v2' | 'v1v2v3' | 'nas' | 'btc' | 'alt' | 'snr' | 'bz' | 'p2', RiskStats> = {
+export const RISK_STATS: Record<'v1' | 'v2' | 'v3' | 'v1v2' | 'v1v2v3' | 'nas' | 'btc' | 'alt' | 'snr' | 'bz' | 'p2' | 'xsxb', RiskStats> = {
+  // PAIR A = P12S (SELL, cap 8) + SQZ-A (BUY, cap 6), total cap 12, Pure 1:2 TP/SL, Perisai BTC H1 EMA + TopLS >= 1.15 (frozen v2026.12.16.2 rules).
+  // Exact M30+H1 live-fidelity replay on 154 Binance USDT-M coins, Jan 2020 – Nov 2026 (6.6 yr, VIP0 + slippage + real funding).
+  // medianSl / p25Sl / p75Sl = SL in % of price. Generated 18 Dec 2026.
+  "xsxb": {"trades": 1810, "years": 6.6, "perMonth": 22.69, "winRate": 0.4508, "avgR": 0.3112, "perMonthR": 7.062, "maxDdR": 32.2, "maxLossStreak": 19, "worstMonthR": -13.8, "bestMonthR": 60.2, "negMonthsPct": 0.362, "worstYearR": -2.5, "worst12mR": -8.9, "maxOpen": 11, "medianSl": 3.62, "p25Sl": 2.74, "p75Sl": 4.42},
   // IQBA = IFVG + SQZ + BIGB + ALTS (bot 2026.12.06.2, equal risk per trade, max 3 per strategy, max 10 open),
   // 155 Binance coins M30, Jan 2021 - Oct 2026, fee + slippage + real funding (6 Dec 2026).
   // medianSl / p25Sl / p75Sl = SL in % of price.
@@ -166,7 +170,7 @@ export const RISK_STATS: Record<'v1' | 'v2' | 'v3' | 'v1v2' | 'v1v2v3' | 'nas' |
     "p75Sl": 11.73
   }
 };
-export const RISK_LABEL: Record<keyof typeof RISK_STATS, string> = { v1: 'v1 Level', v2: 'v1 XAU', v3: 'v3 BOS', v1v2: 'v1 + v2 bersamaan', v1v2v3: 'v1 + v2 + v3 bersamaan', nas: 'v1 NAS', btc: 'BIG', alt: 'v2 ALT (lama)', snr: 'ALT', bz: 'BZ', p2: 'IFVG + SQZ + BIGB + ALTS' };
+export const RISK_LABEL: Record<keyof typeof RISK_STATS, string> = { v1: 'v1 Level', v2: 'v1 XAU', v3: 'v3 BOS', v1v2: 'v1 + v2 bersamaan', v1v2v3: 'v1 + v2 + v3 bersamaan', nas: 'v1 NAS', btc: 'BIG', alt: 'v2 ALT (lama)', snr: 'ALT', bz: 'BZ', p2: 'IFVG + SQZ + BIGB + ALTS', xsxb: 'P12S + SQZ-A (PAIR A)' };
 /** Instrument facts per entry: USD per 1.00 price move per 1 lot, the broker's minimum lot (Exness) and the backtest period. */
 export const RISK_META: Record<keyof typeof RISK_STATS, { contract: number; minLot: number; period: string; unit: string; dp?: number; broker?: string; noLot?: boolean }> = {
   v1: { contract: 100, minLot: 0.01, period: '2004–2026', unit: '$' }, v2: { contract: 100, minLot: 0.01, period: '2004–2026', unit: '$' },
@@ -177,6 +181,7 @@ export const RISK_META: Record<keyof typeof RISK_STATS, { contract: number; minL
   snr: { contract: 1, minLot: 0, period: '2020–2026', unit: '%', broker: 'Binance', noLot: true },   // many coins → no single lot; % risk only
   bz: { contract: 1, minLot: 0, period: '2020–2026', unit: '%', broker: 'Binance', noLot: true },
   p2: { contract: 1, minLot: 0, period: '2021–2026', unit: '%', broker: 'Binance', noLot: true },
+  xsxb: { contract: 1, minLot: 0, period: '2020–2026', unit: '%', broker: 'Binance', noLot: true },
 };
 /** Owner-facing rule: the historical max drawdown should stay at or below this share of the capital. */
 export const IDEAL_DD_SHARE = 0.4;

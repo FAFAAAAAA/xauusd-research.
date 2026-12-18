@@ -13,7 +13,7 @@ function ago(ms: number) {
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const nf = (x: number) => String(x).replace('.', ',');
 
-/** 7-year audit (2020 to Nov 2026) + Perisai BTC H1 EMA + Round 3 consensus (18 Dec 2026), bot 2026.12.18.1:
+/** 7-year audit (2020 to Nov 2026) + Perisai BTC H1 EMA + Round 3 consensus (18 Dec 2026), bot 2026.12.18.2:
  *  P12S-HF Direct SELL (n6, >=$30M, BTC H1 < EMA50, cap 8) + SQZ-A BUY (CD 4h, body >=45%, BTC H1 > EMA20, cap 6), max 12 together, Pure 1:2, 100% Market.
  *  154 coins 2020 to Nov 2026, M30+H1 perp + VIP0 fees + real funding + -0.04R live delay/slippage haircut. 12-month compounding, 10,000 paths 5-day block-bootstrap MC.
  *  [risk %, median ×, P10 ×, P90 ×, historical max DD %, 12m MC 95% max DD %]. The 0 row is the trivial anchor. */
@@ -201,7 +201,7 @@ export function BotControlCard() {
           <span className="bc-seg">{(['percent', 'usdt'] as const).map((m) => <button key={m} type="button" className={mode === m ? 'on' : ''} onClick={() => put('risk_mode', m)}>{m === 'percent' ? '%' : 'USD'}</button>)}</span></div>
         <div className="bx-pct">{mode === 'percent' ? <>{nf(riskPct)}%<span>± ${nf(Math.round(riskUsd * 100) / 100)}</span></> : <>${nf(v<number>('risk_usdt', DEFAULT_RISK_USDT))}<span>{bal ? `± ${nf(Math.round(riskPct * 10) / 10)}% saldo` : ''}</span></>}<em className={`z-${zone}`}>{zone}</em></div>
         {mode === 'percent'
-          ? <input className="bx-slider" type="range" min={0.1} max={3} step={0.05} value={Math.min(3, riskPct)} onChange={(e) => put('risk_percent', Math.round(Number(e.target.value) * 100) / 100)} aria-label="Risiko per trade (%)" />
+          ? <input className="bx-slider" type="range" min={0.1} max={2} step={0.05} value={Math.min(2, riskPct)} onChange={(e) => put('risk_percent', Math.round(Number(e.target.value) * 100) / 100)} aria-label="Risiko per trade (%)" />
           : <input className="bx-slider" type="range" min={1} max={bal ? Math.max(5, Math.round(bal * 0.05)) : 50} step={1} value={v<number>('risk_usdt', DEFAULT_RISK_USDT)} onChange={(e) => put('risk_usdt', Number(e.target.value))} aria-label="Risiko per trade (USD)" />}
         <div className="bx-zones"><span>Aman</span><span>Seimbang</span><span>Agresif</span></div>
         {safe ? <button type="button" className={`bx-safe ${isSafe ? 'on' : ''}`} onClick={() => setSet({ ...set, ...safe })}>{isSafe ? '✓ Sudah setelan aman' : `✓ Setelan aman untuk ${fmtUsd(bal!)}`}</button> : null}
