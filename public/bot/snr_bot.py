@@ -63,7 +63,7 @@ STOP_FILE = os.path.join(HERE, 'stop.flag')
 RESET_FILE = os.path.join(HERE, 'reset.flag')
 BAT_FILE = os.path.join(HERE, 'start_bot.bat')
 TASK = 'SNR Bot'
-BOT_VERSION = '2026.12.18.3'
+BOT_VERSION = '2026.12.19.1'
 LOCK_PORT = 47219
 
 DEFAULT_CONFIG = {
@@ -337,14 +337,27 @@ def compute_current_funding(prem_rows, last_settle_ms, h1_close_ms, iv_h):
     return pm + max(-0.0005, min(0.0005, interest - pm))
 
 
-def dual_funding_check(sym, h1_close_ms, iv_map=None, get_fn=None, retry_sleep=3.0):
+def dual_funding_check(sym, h1_close_ms, iv_map=None, get_fn=None, retry_sleep=3.0, retry_delays=None):
     """Read real Binance settled funding (/fapi/v1/fundingRate) and self-computed current funding (/fapi/v1/premiumIndexKlines).
-    Always reads from PUB (real market, also on testnet). FAIL-CLOSED: returns (None, None) on any error, lag, or stale data."""
+    Always reads from PUB (real market, also on testnet). FAIL-CLOSED: returns (None, None) on any error, lag, or stale data.
+    E1 (v2026.12.19.1): retries transient GET errors twice and settlement-hour publish lag up to 45s (3/5/7/10/20s)."""
     def _pub_get(path, params):
-        r = requests.get(PUB + path, params=params, timeout=8)
-        r.raise_for_status()
-        return r.json()
+        last_err = None
+        for att in range(3):
+            try:
+                r = requests.get(PUB + path, params=params, timeout=8)
+                r.raise_for_status()
+                return r.json()
+            except Exception as e:
+                last_err = e
+                if att < 2:
+                    time.sleep(0.7 * (att + 1))
+        raise last_err
     getter = get_fn or _pub_get
+    if retry_delays is None:
+        delays = (3.0, 5.0, 7.0, 10.0, 20.0) if (retry_sleep and retry_sleep > 0 and get_fn is None) else ((retry_sleep,) if retry_sleep and retry_sleep > 0 else ())
+    else:
+        delays = tuple(retry_delays)
     try:
         def _load_settled():
             rows = getter('/fapi/v1/fundingRate', {'symbol': sym, 'limit': 3})
@@ -359,12 +372,17 @@ def dual_funding_check(sym, h1_close_ms, iv_map=None, get_fn=None, retry_sleep=3
             if 1 <= gap_h <= 24: iv_h = float(gap_h)
         if not iv_h: iv_h = 8.0
         iv_ms = int(round(iv_h)) * 3_600_000
-        # On a settlement hour, if Binance hasn't published the new settlement row yet, wait briefly and retry once, else fail-closed
+        # On a settlement hour, wait with backoff (3/5/7/10/20s, max 45s) for Binance to publish the new settlement row
         if iv_ms > 0 and h1_close_ms % iv_ms == 0 and int(settled[-1]['fundingTime']) < h1_close_ms - 60_000:
-            if retry_sleep > 0: time.sleep(retry_sleep)
-            settled = _load_settled()
+            waited = 0.0
+            for dly in delays:
+                time.sleep(dly); waited += dly
+                settled = _load_settled()
+                if settled and int(settled[-1]['fundingTime']) >= h1_close_ms - 60_000:
+                    log.info('Dual funding %s: baris settlement terbit setelah tunggu %.0f dtk', sym, waited)
+                    break
             if not settled or int(settled[-1]['fundingTime']) < h1_close_ms - 60_000:
-                log.warning('Dual funding %s ditunda: baris settlement %d belum terbit (fail-closed)', sym, h1_close_ms)
+                log.warning('Dual funding %s ditunda: baris settlement %d belum terbit setelah %.0f dtk (fail-closed)', sym, h1_close_ms, waited)
                 return None, None
         last_s = settled[-1]
         last_settle_ms = int(last_s['fundingTime'])
@@ -541,18 +559,19 @@ _D2_CACHE = {'at_ms': 0, 'val': None}
 
 
 def confirm_shadow_enrich(sym, at_ms, out):
-    """Post-order shadow enrichment (OI 24h & 4h Spot vs Perp TBR divergence).
-    Runs AFTER open_pos so slow shadow-only network calls never delay market order fills."""
+    """Post-order shadow enrichment (OI 24h, 4h & 1h Spot vs Perp TBR divergence for BOTH legs).
+    Runs AFTER burst entries complete so slow shadow-only network calls never delay market order fills."""
     def g(path, params):
         r = requests.get(PUB + path, params=params, timeout=6); r.raise_for_status(); return r.json()
     def last(path, sym_, end_ms, key, max_age_ms=6 * 3_600_000):
         rows = [x for x in g(path, {'symbol': sym_, 'period': '5m', 'limit': 3, 'endTime': end_ms - 1}) if int(x['timestamp']) < end_ms]
         if not rows or end_ms - int(rows[-1]['timestamp']) > max_age_ms: return None
         return float(rows[-1][key])
-    try:
-        a, b = last('/futures/data/openInterestHist', sym, at_ms, 'sumOpenInterest'), last('/futures/data/openInterestHist', sym, at_ms - 24 * 3_600_000, 'sumOpenInterest')
-        if a and b: out['oi24'] = a / b - 1
-    except Exception as e: log.warning('Konfirmasi OI %s gagal: %s', sym, e)
+    if out.get('side', 'SELL') == 'SELL':
+        try:
+            a, b = last('/futures/data/openInterestHist', sym, at_ms, 'sumOpenInterest'), last('/futures/data/openInterestHist', sym, at_ms - 24 * 3_600_000, 'sumOpenInterest')
+            if a and b: out['oi24'] = a / b - 1
+        except Exception as e: log.warning('Konfirmasi OI %s gagal: %s', sym, e)
     try:
         pk = [x for x in g('/fapi/v1/klines', {'symbol': sym, 'interval': '1h', 'endTime': at_ms - 1, 'limit': 5}) if int(x[6]) < at_ms][-4:]
         sr = requests.get('https://data-api.binance.vision/api/v3/klines', params={'symbol': sym, 'interval': '1h', 'endTime': at_ms - 1, 'limit': 5}, timeout=6)
@@ -562,10 +581,13 @@ def confirm_shadow_enrich(sym, at_ms, out):
             sv, stb = sum(float(x[5]) for x in sk), sum(float(x[9]) for x in sk)
             if len(sk) == 4 and pv > 0 and sv > 0:
                 out['spot_div'] = (stb / sv) - (ptb / pv)
+            if sk and float(pk[-1][5]) > 0 and float(sk[-1][5]) > 0:
+                out['spot_div1'] = (float(sk[-1][9]) / float(sk[-1][5])) - (float(pk[-1][9]) / float(pk[-1][5]))
     except Exception: pass
-    oi = out.get('oi24')
-    out['oi_ok'] = oi is not None and oi <= -0.06
-    out['score'] = int(bool(out.get('d2_ok'))) + int(out['oi_ok'])
+    if out.get('side', 'SELL') == 'SELL':
+        oi = out.get('oi24')
+        out['oi_ok'] = oi is not None and oi <= -0.06
+        out['score'] = int(bool(out.get('d2_ok'))) + int(out['oi_ok'])
     return out
 
 
@@ -578,7 +600,14 @@ def confirm_snapshot(sym, side, at_ms, include_shadow=True):
       oi24 = coin open interest change over 24h; SELL ok when <= -6% (deferred to post-order when include_shadow=False)
     score = d2 ok + oi24 ok (SELL 0..2, BUY 0..1)."""
     def g(path, params):
-        r = requests.get(PUB + path, params=params, timeout=8); r.raise_for_status(); return r.json()
+        last_err = None
+        for att in range(3):
+            try:
+                r = requests.get(PUB + path, params=params, timeout=8); r.raise_for_status(); return r.json()
+            except Exception as e:
+                last_err = e
+                if att < 2: time.sleep(0.5 * (att + 1))
+        raise last_err
     def last(path, sym_, end_ms, key, max_age_ms=6 * 3_600_000):
         rows = [x for x in g(path, {'symbol': sym_, 'period': '5m', 'limit': 3, 'endTime': end_ms - 1}) if int(x['timestamp']) < end_ms]
         if not rows or end_ms - int(rows[-1]['timestamp']) > max_age_ms: return None
@@ -636,11 +665,13 @@ def shadow_write(at_ms, sym, side, strat, status, c):
     try:
         new = not os.path.exists(SHADOW_FILE)
         with open(SHADOW_FILE, 'a', encoding='utf-8') as f:
-            if new: f.write('h1_close_utc,symbol,side,part,status,btc_top_ls,btc_delta_2h,coin_oi_24h,top_ok,score,score_max,weight,spot_perp_div_4h\n')
+            if new: f.write('h1_close_utc,symbol,side,part,status,btc_top_ls,btc_delta_2h,coin_oi_24h,top_ok,score,score_max,weight,spot_perp_div_4h,spot_perp_div_1h,sig_px,sl_px,tp_px,entry_slip_bps,fill_delay_s\n')
             fx = lambda x: '' if x is None else f'{x:.5f}'
+            f1 = lambda x: '' if x is None else f'{x:.2f}'
             f.write(','.join([datetime.fromtimestamp(at_ms / 1000, timezone.utc).strftime('%Y-%m-%d %H:%M'), sym, side, STRAT_NAME[strat], status,
                               fx(c.get('top')), fx(c.get('d2')), fx(c.get('oi24')), str(int(bool(c.get('top_ok')))) if side == 'SELL' else '',
-                              str(c.get('score', '')), str(c.get('max', '')), str(c.get('w', '')), fx(c.get('spot_div'))]) + '\n')
+                              str(c.get('score', '')), str(c.get('max', '')), str(c.get('w', '')), fx(c.get('spot_div')), fx(c.get('spot_div1')),
+                              fx(c.get('sig_px')), fx(c.get('sl_px')), fx(c.get('tp_px')), f1(c.get('entry_slip_bps')), f1(c.get('fill_delay_s'))]) + '\n')
     except OSError as e: log.warning('confirm_shadow.csv tidak bisa ditulis: %s', e)
 
 
@@ -731,8 +762,13 @@ class Bot:
 
     def load_symbols(self):
         info = self.api.get('/fapi/v1/exchangeInfo')
+        now_ms = int(time.time() * 1000)
         for s in info['symbols']:
             if s.get('contractType') != 'PERPETUAL' or s.get('quoteAsset') != 'USDT' or s.get('status') != 'TRADING': continue
+            # E6 (v2026.12.19.1): skip INDEX perps (e.g. ALLUSDT) and contracts expiring/delisting within 7 days
+            if s.get('underlyingType', 'COIN') != 'COIN': continue
+            dd = int(s.get('deliveryDate') or 0)
+            if 0 < dd < now_ms + 7 * 86_400_000: continue
             f = {x['filterType']: x for x in s['filters']}
             self.filters[s['symbol']] = {
                 'tick': float(f['PRICE_FILTER']['tickSize']), 'step': float(f['MARKET_LOT_SIZE']['stepSize'] if 'MARKET_LOT_SIZE' in f else f['LOT_SIZE']['stepSize']),
@@ -742,6 +778,31 @@ class Bot:
         ex = set(self.cfg['exclude'])
         self.all_coins = [x for x in self.filters if x not in ex and x not in NOT_COINS]
         self.liq['syms'] = [x for x in self.liq['syms'] if x in set(self.all_coins)]
+
+    def load_brackets(self, force=False):
+        """Cache /fapi/v1/leverageBracket daily for E2 liquidation-buffer sizing."""
+        day = int(time.time()) // 86400
+        if not force and getattr(self, '_brk_day', -1) == day and getattr(self, '_brackets', None):
+            return self._brackets
+        if self.cfg.get('dry_run') or not self.cfg.get('api_key'):
+            return getattr(self, '_brackets', {})
+        try:
+            rows = self.api.get('/fapi/v1/leverageBracket', signed=True)
+            if isinstance(rows, list):
+                self._brackets = {r['symbol']: r.get('brackets', []) for r in rows if r.get('symbol')}
+                self._brk_day = day
+        except Exception as e:
+            log.warning('leverageBracket gagal dibaca (%s), pakai fallback MMR 2%%.', e)
+        return getattr(self, '_brackets', {})
+
+    def tier_mmr_and_maxlev(self, sym, notional):
+        """Return (mmr, tier_max_lev) for notional; conservative fallback (0.020, 20) if unknown."""
+        brks = getattr(self, '_brackets', None) or {}
+        for b in brks.get(sym, []):
+            cap = float(b.get('notionalCap') or 0)
+            if notional <= cap or cap <= 0:
+                return float(b.get('maintMarginRatio') or 0.020), int(b.get('initialLeverage') or 20)
+        return 0.020, 20
 
     # ----- account -----
     def positions(self):
@@ -758,6 +819,17 @@ class Bot:
         for b in self.api.get('/fapi/v2/balance', signed=True):
             if b['asset'] == 'USDT': return float(b['balance'])
         return 0.0
+
+    def equity_snapshot(self):
+        """Return (wallet, min(wallet, equity)) so brakes count unrealised losses (E5)."""
+        try:
+            a = self.api.get('/fapi/v2/account', signed=True)
+            w = float(a.get('totalWalletBalance') or 0)
+            up = float(a.get('totalUnrealizedProfit') or 0)
+            return w, min(w, w + up)
+        except Exception:
+            w = self.balance()
+            return w, w
 
     def push_balance(self):
         """send the real Binance Futures balance to the website (Trade page shows it as the balance)"""
@@ -1304,93 +1376,117 @@ class Bot:
         n_side = {g: ({k for k, v in own.items() if strat_of(v) == g} | {k for k, v in pend.items() if v.get('strat') == g}) for g in PARTS}
         cap = {p: int(self.cfg.get(f'max_{p}_positions') or 0) if self.cfg.get(f'{p}_enabled') else 0 for p in PARTS}
         gross_max = float(self.cfg.get('gross_r_max') or 0)
-        GP = ('xs', 'xb')                                           # the total cap covers P12S + P12B; OB has its own caps (max_ob_positions / max_ob_side)
-        gross = sum(float(v.get('w', 1.0)) for v in own.values() if strat_of(v) in GP) + sum(float(v.get('w', 1.0)) for v in pend.values() if v.get('strat') in GP)
+        GP = ('xs', 'xb')                                           # the total cap counts positions (not sum of w) so multipliers never silently block SELL
+        gross = sum(1 for v in own.values() if strat_of(v) in GP) + sum(1 for v in pend.values() if v.get('strat') in GP)
         stop = float(self.cfg.get('stop_balance_usdt') or 0)
         eq_pct = float(self.cfg.get('equity_stop_pct') or 0)
-        if (stop > 0 or eq_pct > 0) and not self.cfg['dry_run']:
-            bal = self.balance()
-            if stop > 0:
-                if bal >= stop: self.st['brake_sent'] = 0
-                if bal < stop:
-                    log.error('REM SALDO: saldo %.2f USDT di bawah %.2f, %d sinyal dilewati', bal, stop, len(sigs))
-                    if not self.st.get('brake_sent'):
-                        notify(self.cfg, f'🛑 Rem saldo aktif\nSaldo ${usd(bal)} di bawah batas ${usd(stop)}.\nBot tidak membuka posisi baru. Posisi terbuka tetap jalan.', 'error')
-                        self.st['brake_sent'] = 1; save_state(self.st)
-                    return
-            if eq_pct > 0 and bal > 0:
-                peak = float(self.st.get('peak_balance') or 0)
-                if bal > peak:
-                    peak = bal; self.st['peak_balance'] = peak; save_state(self.st)
-                floor = peak * (1.0 - eq_pct / 100.0)
-                if bal >= floor: self.st['eq_brake_sent'] = 0
-                else:
-                    dd_pct = (peak - bal) / peak * 100.0
-                    log.error('REM DRAWDOWN %.1f%%: saldo %.2f USDT di bawah batas %.2f (puncak %.2f), %d sinyal dilewati', dd_pct, bal, floor, peak, len(sigs))
-                    if not self.st.get('eq_brake_sent'):
-                        notify(self.cfg, f'🛑 Rem drawdown {eq_pct:.0f}% aktif\nSaldo ${usd(bal)} turun {dd_pct:.1f}% dari puncak ${usd(peak)} (batas ${usd(floor)}).\nBot tidak membuka posisi baru. Evaluasi sebelum --reset.', 'error')
-                        self.st['eq_brake_sent'] = 1; save_state(self.st)
-                    return
+        cached_wallet = None
+        if not self.cfg['dry_run']:
+            if stop > 0 or eq_pct > 0:
+                cached_wallet, brake_bal = self.equity_snapshot()
+                if stop > 0:
+                    if brake_bal >= stop: self.st['brake_sent'] = 0
+                    if brake_bal < stop:
+                        log.error('REM SALDO: saldo efektif %.2f USDT di bawah %.2f, %d sinyal dilewati', brake_bal, stop, len(sigs))
+                        if not self.st.get('brake_sent'):
+                            notify(self.cfg, f'🛑 Rem saldo aktif\nSaldo efektif ${usd(brake_bal)} di bawah batas ${usd(stop)}.\nBot tidak membuka posisi baru. Posisi terbuka tetap jalan.', 'error')
+                            self.st['brake_sent'] = 1; save_state(self.st)
+                        return
+                if eq_pct > 0 and brake_bal > 0:
+                    peak = float(self.st.get('peak_balance') or 0)
+                    if cached_wallet > peak:
+                        peak = cached_wallet; self.st['peak_balance'] = peak; save_state(self.st)
+                    floor = peak * (1.0 - eq_pct / 100.0)
+                    if brake_bal >= floor: self.st['eq_brake_sent'] = 0
+                    else:
+                        dd_pct = (peak - brake_bal) / peak * 100.0
+                        log.error('REM DRAWDOWN %.1f%%: saldo efektif %.2f USDT di bawah batas %.2f (puncak %.2f), %d sinyal dilewati', dd_pct, brake_bal, floor, peak, len(sigs))
+                        if not self.st.get('eq_brake_sent'):
+                            notify(self.cfg, f'🛑 Rem drawdown {eq_pct:.0f}% aktif\nSaldo efektif ${usd(brake_bal)} turun {dd_pct:.1f}% dari puncak ${usd(peak)} (batas ${usd(floor)}).\nBot tidak membuka posisi baru. Evaluasi sebelum --reset.', 'error')
+                            self.st['eq_brake_sent'] = 1; save_state(self.st)
+                        return
+            else:
+                try: cached_wallet = self.balance()
+                except Exception as e: log.warning('Baca saldo burst gagal: %s', e)
         if self.paused:
             log.info('JEDA dari website: %d sinyal dilewati.', len(sigs)); return
         mx = int(self.cfg.get('max_loss_streak') or 0)
         if mx > 0 and self.st.get('loss_streak', 0) >= mx:
             log.error('REM KALAH BERUNTUN aktif (%d SL berturut-turut): %d sinyal dilewati. Lanjut: python snr_bot.py --reset', self.st['loss_streak'], len(sigs)); return
         at_ms = int((hb if hb else time.time() // H1 * H1) * 1000)
+        post_tasks = []   # E3 fast-path: defer report(), shadow enrichment, and CSV writes until ALL burst orders finish!
         for sym, side, sl, close, level, strat, meta in sigs:
             if sym in busy: continue
             nm = STRAT_NAME[strat]
             if strat == 'xs':
                 cf = confirm_snapshot(sym, side, at_ms, include_shadow=False)
+                cf['side'] = side; cf['sig_px'] = close; cf['sl_px'] = sl
                 cw = confirm_weight(side, cf) if self.cfg.get('confirm_live', True) else 1.0
                 cf['w'] = cw
                 if meta.get('f_set') is not None and meta.get('f_cur') is not None:
                     cf['text'] += f" · Fund {meta['f_set']*100:+.3f}%/{meta['f_cur']*100:+.3f}%✓"
                 log.info('%s %s %s %s -> %s', nm, side, sym, cf['text'], 'DILEWATI (top trader BTC < 1,15)' if cw == 0 else 'lolos')
                 if cw == 0:
-                    shadow_write(at_ms, sym, side, strat, 'lewat_konfirmasi', cf); continue
+                    post_tasks.append(('shadow_only', sym, side, strat, 'lewat_konfirmasi', cf, None)); continue
             else:
                 vs1 = float(meta.get('vs1') or 0); tbr1 = float(meta.get('tbr1') or 0); br1 = float(meta.get('br1') or 0)
                 f_set = meta.get('f_set'); f_cur = meta.get('f_cur')
                 f_txt = f" Fund {f_set*100:+.3f}%/{f_cur*100:+.3f}%✓" if (f_set is not None and f_cur is not None) else ''
                 b_txt = f" Body {br1*100:.0f}%" if br1 > 0 else ''
-                cf = {'w': 1.0, 'score': 1, 'max': 1, 'text': f"Konf: Vol {vs1:.1f}× TBR {tbr1*100:.0f}%{b_txt}{f_txt}"}
+                cf = {'side': side, 'w': 1.0, 'score': 1, 'max': 1, 'sig_px': close, 'sl_px': sl, 'text': f"Konf: Vol {vs1:.1f}× TBR {tbr1*100:.0f}%{b_txt}{f_txt}"}
                 cw = 1.0
                 log.info('%s %s %s %s -> lolos', nm, side, sym, cf['text'])
             if not self.cfg['dry_run'] and len(n_side[strat]) >= cap[strat]:
-                shadow_write(at_ms, sym, side, strat, 'lewat_maks', cf)
+                post_tasks.append(('shadow_only', sym, side, strat, 'lewat_maks', cf, None))
                 log.info('Sinyal %s %s %s dilewati: sudah %d posisi %s', nm, side, sym, len(n_side[strat]), nm); continue
             w = float(self.cfg.get(f'{strat}_risk_mult') or 0) * cw
-            if not w > 0: shadow_write(at_ms, sym, side, strat, 'mati', cf); continue
-            if not self.cfg['dry_run'] and strat in GP and gross_max > 0 and gross + w > gross_max + 1e-9:
-                shadow_write(at_ms, sym, side, strat, 'lewat_maks', cf)
-                log.info('Sinyal %s %s %s dilewati: sudah %.0f posisi terbuka (maks %.0f)', nm, side, sym, gross, gross_max); continue
+            if not w > 0:
+                post_tasks.append(('shadow_only', sym, side, strat, 'mati', cf, None)); continue
+            if not self.cfg['dry_run'] and strat in GP and gross_max > 0 and gross + 1 > gross_max + 1e-9:
+                post_tasks.append(('shadow_only', sym, side, strat, 'lewat_maks', cf, None))
+                log.info('Sinyal %s %s %s dilewati: sudah %d posisi terbuka (maks %.0f)', nm, side, sym, gross, gross_max); continue
             why = f'Direct H4 jebol low {level}' if strat == 'xs' else f"SQZ-A break 24j {level} · vol {meta.get('vs1', 0):.1f}× · TBR {meta.get('tbr1', 0)*100:.0f}%"
             log.info('Sinyal %s %s %s: harga %s, %s', nm, side, sym, close, why)
-            ok = False
-            for _ in range(4):    # P12S/P12B go first: when resting OB limits hold the margin, free it (farthest limit first) and try again
+            ok = False; open_rep = None
+            for _ in range(4):    # P12S/SQZ-A go first: when resting OB limits hold the margin, free it and try again
                 try:
-                    ok = self.open_pos(sym, side, sl, close, strat, w, rr=meta.get('rr', RR), confirm=cf); break
-                except RuntimeError as e:
+                    res = self.open_pos(sym, side, sl, close, strat, w, rr=meta.get('rr', RR), confirm=cf, sig_t=int(at_ms // 1000), wallet=cached_wallet, defer_report=True)
+                    if isinstance(res, tuple):
+                        ok, open_rep = res
+                    else:
+                        ok = bool(res)
+                    break
+                except Exception as e:
                     if is_margin_err(e) and self.ob_free_margin(nm): continue
                     log.error('%s: order gagal: %s', sym, e); break
             else: log.error('%s: order gagal: margin tetap kurang setelah limit OB dibatalkan', sym)
-            if strat == 'xs':
-                confirm_shadow_enrich(sym, at_ms, cf)
-            shadow_write(at_ms, sym, side, strat, 'buka' if ok else ('dry_run' if self.cfg['dry_run'] else 'gagal'), cf)
+            status = 'buka' if ok else ('dry_run' if self.cfg['dry_run'] else 'gagal')
+            post_tasks.append(('full', sym, side, strat, status, cf, open_rep))
             busy.add(sym)
             if ok:
                 n_side[strat].add(sym)
-                if strat in GP: gross += w
+                if strat in GP: gross += 1
+        # Phase 2 (E3): send website reports + shadow enrichment AFTER all market orders & SL/TP are placed!
+        for kind, sym, side, strat, status, cf, open_rep in post_tasks:
+            if open_rep:
+                try: report(self.cfg, open_rep)
+                except Exception as e: log.warning('%s: laporan open gagal: %s', sym, e)
+            try:
+                if kind == 'full' or (strat == 'xs' and status == 'lewat_konfirmasi'):
+                    confirm_shadow_enrich(sym, at_ms, cf)
+            except Exception as e: log.warning('%s: shadow enrich gagal: %s', sym, e)
+            shadow_write(at_ms, sym, side, strat, status, cf)
 
-    def prep_symbol_margin_lev(self, sym, sl_frac):
+    def prep_symbol_margin_lev(self, sym, sl_frac, notional=0.0):
         if self.cfg.get('margin_isolated', True):
             try: self.api.post('/fapi/v1/marginType', {'symbol': sym, 'marginType': 'ISOLATED'})
             except RuntimeError as e:
                 if '-4046' not in str(e): log.warning('%s: margin isolated: %s', sym, e)
         if self.cfg.get('leverage_auto', True):
-            lev = int(max(2, min(20, 0.5 / max(sl_frac, 1e-4))))
-            tries = [lev] + [x for x in (10, 5, 3, 2) if x < lev]
+            # E2 (v2026.12.19.1): enforce MMR buffer so liquidation sits safely beyond the stop (fallback MMR=2.0%)
+            mmr, tier_max = self.tier_mmr_and_maxlev(sym, notional)
+            lev = int(max(1, min(20, tier_max, 1.0 / (2.0 * max(sl_frac, 1e-4) + mmr + 0.005))))
+            tries = [lev] + [x for x in (10, 5, 3, 2, 1) if x < lev]
         else: tries = [int(self.cfg['leverage'])]
         for lv in tries:
             try: self.api.post('/fapi/v1/leverage', {'symbol': sym, 'leverage': lv}); return True
@@ -1408,36 +1504,53 @@ class Bot:
             del pend[sym]
         save_state(self.st)
 
-    def open_pos(self, sym, side, sl, close, strat, w=1.0, rr=RR, confirm=None):
-        """market order, then SL and TP (RR = rr) as Binance algo orders (closePosition). Returns True when open with SL/TP."""
+    def open_pos(self, sym, side, sl, close, strat, w=1.0, rr=RR, confirm=None, sig_t=None, wallet=None, defer_report=False):
+        """market order, then SL and TP (RR = rr) as Binance algo orders (closePosition).
+        v2026.12.19.1: deterministic clientOrderId recovery (E4), MMR leverage buffer (E2), live slippage logging (P2), protect-or-flatten."""
         f = self.filters[sym]
         s = 1 if side == 'BUY' else -1; ex = 'SELL' if side == 'BUY' else 'BUY'
         if not s * (close - sl) > 0: log.warning('%s: SL %.8f di sisi yang salah dari harga %.8f, dilewati', sym, sl, close); return False
-        risk = self.risk_usdt() * w
+        if self.cfg['risk_mode'] == 'usdt':
+            risk = float(self.cfg['risk_usdt']) * w
+        elif wallet is not None and wallet > 0:
+            risk = float(wallet) * float(self.cfg['risk_percent']) / 100 * w
+        else:
+            risk = self.risk_usdt() * w
         qty = step_floor(risk / (s * (close - sl)), f['step'])
         qty = min(qty, f['maxQty'])
         if qty < f['minQty'] or qty * close < f['minNotional']:
             log.info('%s: jumlah %.8f di bawah minimum Binance untuk risiko %.2f USDT, dilewati', sym, qty, risk); return False
         if self.cfg['dry_run']:
             log.info('[DRY RUN] %s %s qty %s ~%s SL %s TP %s (RR %s)', side, sym, fmt(qty, f['step']), close, fmt(sl, f['tick']), fmt(close + s * rr * s * (close - sl), f['tick']), rr); return False
-        if not self.prep_symbol_margin_lev(sym, s * (close - sl) / close):
+        if not self.prep_symbol_margin_lev(sym, s * (close - sl) / close, notional=qty * close):
             return False
+        sig_ts = int(sig_t or time.time())
+        cid = f"snr-{strat}-{sym[:12]}-{sig_ts}"
         o = None
         try:
-            o = self.api.post('/fapi/v1/order', {'symbol': sym, 'side': side, 'type': 'MARKET', 'quantity': fmt(qty, f['step']), 'newOrderRespType': 'RESULT'})
-        except RuntimeError as e:
-            # Unknown order status / timeout: check Binance positionRisk before assuming the market order did NOT fill!
+            o = self.api.post('/fapi/v1/order', {'symbol': sym, 'side': side, 'type': 'MARKET', 'quantity': fmt(qty, f['step']), 'newClientOrderId': cid, 'newOrderRespType': 'RESULT'})
+        except Exception as e:
+            # E4: Look up exact deterministic origClientOrderId first, then positionRisk fallback!
             try:
-                pr = self.api.get('/fapi/v2/positionRisk', {'symbol': sym}, signed=True)
-                row = next((r for r in (pr if isinstance(pr, list) else []) if r.get('symbol') == sym), None)
-                amt = float(row.get('positionAmt', 0)) if row else 0.0
-                if (amt > 0 and side == 'BUY') or (amt < 0 and side == 'SELL'):
-                    log.warning('%s: order POST error (%s) tapi posisi SUDAH terbuka di Binance (qty=%.6f) — lanjut pasang SL/TP!', sym, e, abs(amt))
-                    o = {'orderId': f'rec-{int(time.time())}', 'avgPrice': row.get('entryPrice', 0), 'executedQty': abs(amt)}
+                q = self.api.get('/fapi/v1/order', {'symbol': sym, 'origClientOrderId': cid}, signed=True)
+                exq = float(q.get('executedQty') or 0)
+                if exq > 0:
+                    log.warning('%s: order POST error (%s) tapi origClientOrderId=%s SUDAH terisi (qty=%.6f) — lanjut pasang SL/TP!', sym, e, cid, exq)
+                    o = q
                 else:
-                    raise
-            except RuntimeError:
-                raise e
+                    raise e
+            except Exception:
+                try:
+                    pr = self.api.get('/fapi/v2/positionRisk', {'symbol': sym}, signed=True)
+                    row = next((r for r in (pr if isinstance(pr, list) else []) if r.get('symbol') == sym), None)
+                    amt = float(row.get('positionAmt', 0)) if row else 0.0
+                    if (amt > 0 and side == 'BUY') or (amt < 0 and side == 'SELL'):
+                        log.warning('%s: order POST error (%s) tapi posisi SUDAH terbuka di Binance (qty=%.6f) — lanjut pasang SL/TP!', sym, e, abs(amt))
+                        o = {'orderId': f'rec-{int(time.time())}', 'avgPrice': row.get('entryPrice', 0), 'executedQty': abs(amt)}
+                    else:
+                        raise e
+                except Exception:
+                    raise e
         entry = float(o.get('avgPrice') or 0)
         filled = float(o.get('executedQty') or 0)
         for _ in range(5):                                   # the market order answer can come before the fill: ask again for the real fill price
@@ -1452,12 +1565,12 @@ class Bot:
         if not s * (entry - sl) > 0:
             log.warning('%s: harga isi %.8f sudah melewati SL %.8f, posisi ditutup lagi', sym, entry, sl); self.close_now(sym, filled, side); return False
         # risk was sized on the signal close; if the real fill is further from the SL, buy back the excess so the loss at SL stays ≈ the planned risk
-        want = step_floor(risk / (s * (entry - sl)), f['step']); trim_id = None
+        want = step_floor(risk / (s * (entry - sl)), f['step']); trim_id = None; trimmed = False
         if filled - want >= f['minQty'] and filled * s * (entry - sl) > 1.05 * risk:
             try:
                 trim_id = self.api.post('/fapi/v1/order', {'symbol': sym, 'side': ex, 'type': 'MARKET', 'quantity': fmt(filled - want, f['step']), 'reduceOnly': 'true'}).get('orderId')
                 log.info('%s: harga isi %.8f (sinyal %.8f), jumlah dikurangi %s -> %s supaya rugi di SL tetap ±%.2f USDT', sym, entry, close, fmt(filled, f['step']), fmt(want, f['step']), risk)
-                filled = want
+                filled = want; trimmed = True
             except RuntimeError as e: log.warning('%s: gagal mengurangi jumlah: %s', sym, e)
         tp = entry + s * rr * s * (entry - sl)
         if s < 0: sl_r = math.ceil(sl / f['tick'] - 1e-9) * f['tick']; tp_r = math.floor(tp / f['tick'] + 1e-9) * f['tick']
@@ -1467,7 +1580,7 @@ class Bot:
                                                      'closePosition': 'true', 'workingType': 'CONTRACT_PRICE'})
             b = self.api.post('/fapi/v1/algoOrder', {'algoType': 'CONDITIONAL', 'symbol': sym, 'side': ex, 'type': 'TAKE_PROFIT_MARKET', 'triggerPrice': fmt(tp_r, f['tick']),
                                                      'closePosition': 'true', 'workingType': 'CONTRACT_PRICE'})
-        except RuntimeError as e:
+        except Exception as e:
             log.error('%s: SL/TP gagal dipasang (%s), posisi ditutup dulu sebelum bersihkan algo order', sym, e)
             closed_ok = self.close_now(sym, filled, side)
             if closed_ok:
@@ -1476,15 +1589,32 @@ class Bot:
             notify(self.cfg, f"⚠️ {coin(sym)}: SL/TP gagal dipasang\n{e}\n{'Posisi langsung ditutup demi keamanan.' if closed_ok else 'GAGAL tutup posisi — CEK BINANCE SEKARANG!'}", 'error')
             return False
         t = int(time.time())
+        fill_delay_s = max(0, t - sig_ts)
+        entry_slip_bps = s * (entry - close) / close * 10000.0
+        scale = abs(entry - sl) / max(abs(close - sl), 1e-12)
+        if isinstance(confirm, dict):
+            confirm['sig_px'] = close; confirm['sl_px'] = sl_r; confirm['tp_px'] = tp_r
+            confirm['entry_slip_bps'] = round(entry_slip_bps, 2); confirm['fill_delay_s'] = fill_delay_s
         ticket = f"{sym}-{o['orderId']}"
         exp = (t + 3600 * EXPIRE_HOURS[strat]) if strat in EXPIRE_HOURS else None
-        self.st['positions'][sym] = {'ticket': ticket, 'side': side, 'strat': strat, 'entry': entry, 'sl': sl_r, 'sl0': sl_r, 'tp': tp_r, 'qty': filled, 'opened': t,
-                                     'trim_id': trim_id, 'sl_id': a.get('algoId'), 'tp_id': b.get('algoId'), 'w': w, 'expire': exp,
-                                     'confirm': {k: v for k, v in (confirm or {}).items() if k != 'text'} or None}
+        self.st['positions'][sym] = {
+            'ticket': ticket, 'side': side, 'strat': strat,
+            'entry': entry, 'sig_px': close, 'sig_t': sig_ts, 'fill_t': t, 'fill_delay_s': fill_delay_s,
+            'entry_slip_bps': round(entry_slip_bps, 2), 'scale': round(scale, 4), 'trimmed': trimmed, 'risk_usdt': round(risk, 4),
+            'sl': sl_r, 'sl0': sl_r, 'tp': tp_r, 'qty': filled, 'opened': t,
+            'trim_id': trim_id, 'sl_id': a.get('algoId'), 'tp_id': b.get('algoId'), 'w': w, 'expire': exp,
+            'confirm': {k: v for k, v in (confirm or {}).items() if k != 'text'} or None,
+        }
         save_state(self.st)
-        log.info('%s %s %s qty %s @ %s | SL %s | TP %s (tanpa auto-close)', STRAT_NAME[strat], side, sym, filled, entry, fmt(sl_r, f['tick']), fmt(tp_r, f['tick']))
-        report(self.cfg, {'event': 'open', 'strategy': strat, 'ver': BOT_VERSION, 'ticket': ticket, 'symbol': sym, 'side': side, 'price': entry, 'sl': sl_r, 'tp': tp_r, 'lot': filled, 'time': t,
-                          **({'confirm': confirm['text']} if confirm else {})})
+        log.info('%s %s %s qty %s @ %s (sig %s, slip %+.1fbps, +%ds) | SL %s | TP %s (tanpa auto-close)',
+                 STRAT_NAME[strat], side, sym, filled, entry, close, entry_slip_bps, fill_delay_s, fmt(sl_r, f['tick']), fmt(tp_r, f['tick']))
+        open_rep = {'event': 'open', 'strategy': strat, 'ver': BOT_VERSION, 'ticket': ticket, 'symbol': sym, 'side': side,
+                    'price': entry, 'sig_px': close, 'entry_slip_bps': round(entry_slip_bps, 2), 'fill_delay_s': fill_delay_s,
+                    'risk_usdt': round(risk, 4), 'scale': round(scale, 4), 'sl': sl_r, 'tp': tp_r, 'lot': filled, 'time': t,
+                    **({'confirm': confirm['text']} if confirm and confirm.get('text') else {})}
+        if defer_report:
+            return True, open_rep
+        report(self.cfg, open_rep)
         return True
 
     def close_now(self, sym, qty, side='SELL'):
@@ -1497,20 +1627,69 @@ class Bot:
             return False
 
     def check_unprotected_positions(self):
-        """Alert immediately if any open Binance position lacks an active STOP_MARKET algo order."""
+        """Check both STOP_MARKET and TAKE_PROFIT_MARKET on open Binance positions.
+        Re-place missing SL/TP for bot-owned positions (or close reduce-only if already crossed); alert-only for manual positions."""
         if self.cfg['dry_run'] or not self.cfg['api_key']: return
         try:
             live = self.positions()
             if not live: return
             algos = self.api.get('/fapi/v1/openAlgoOrders', signed=True)
-            has_sl = {a.get('symbol') for a in (algos if isinstance(algos, list) else []) if a.get('orderType') == 'STOP_MARKET' or a.get('type') == 'STOP_MARKET'}
-            naked = [s for s in live if s not in has_sl]
-            if naked:
-                msg = f"🚨 Posisi TANPA SL terdeteksi di Binance: {', '.join(coin(s) for s in naked)}\nSegera cek & pasang SL manual di app Binance!"
+            alist = algos if isinstance(algos, list) else []
+            has_sl = {a.get('symbol') for a in alist if a.get('orderType') == 'STOP_MARKET' or a.get('type') == 'STOP_MARKET'}
+            has_tp = {a.get('symbol') for a in alist if a.get('orderType') == 'TAKE_PROFIT_MARKET' or a.get('type') == 'TAKE_PROFIT_MARKET'}
+            own = self.st.get('positions') or {}
+            naked_manual = []
+            for sym, amt in live.items():
+                p = own.get(sym)
+                if not p:
+                    if sym not in has_sl: naked_manual.append(sym)
+                    continue
+                side = p.get('side', 'SELL'); ex = 'SELL' if side == 'BUY' else 'BUY'; s = 1 if side == 'BUY' else -1
+                f = self.filters.get(sym)
+                if not f: continue
+                missing_sl = sym not in has_sl and p.get('sl')
+                missing_tp = sym not in has_tp and p.get('tp')
+                if not (missing_sl or missing_tp): continue
+                try:
+                    last_px = float(self.api.get('/fapi/v1/ticker/price', {'symbol': sym}).get('price') or 0)
+                except Exception:
+                    last_px = 0.0
+                if missing_sl:
+                    sl_px = float(p['sl'])
+                    if last_px > 0 and s * (last_px - sl_px) <= 0:
+                        log.error('%s: SL hilang & harga %.8f sudah melewati SL %.8f — tutup posisi!', sym, last_px, sl_px)
+                        self.close_now(sym, abs(amt), side)
+                        notify(self.cfg, f'🚨 {coin(sym)}: SL hilang & sudah lewat batas — posisi ditutup market!', 'error')
+                        continue
+                    try:
+                        a = self.api.post('/fapi/v1/algoOrder', {'algoType': 'CONDITIONAL', 'symbol': sym, 'side': ex, 'type': 'STOP_MARKET',
+                                                                 'triggerPrice': fmt(sl_px, f['tick']), 'closePosition': 'true', 'workingType': 'CONTRACT_PRICE'})
+                        p['sl_id'] = a.get('algoId'); save_state(self.st)
+                        log.warning('%s: SL hilang terdeteksi dan dipasang ulang @ %s', sym, fmt(sl_px, f['tick']))
+                        notify(self.cfg, f'🛠 {coin(sym)}: SL hilang dipasang ulang @ {fmt(sl_px, f["tick"])}', 'error')
+                    except Exception as e:
+                        log.error('%s: gagal pasang ulang SL: %s', sym, e)
+                        notify(self.cfg, f'🚨 {coin(sym)}: SL hilang & gagal dipasang ulang: {e}', 'error')
+                if missing_tp:
+                    tp_px = float(p['tp'])
+                    if last_px > 0 and s * (tp_px - last_px) <= 0:
+                        log.warning('%s: TP hilang & harga %.8f sudah melewati TP %.8f — tutup posisi!', sym, last_px, tp_px)
+                        self.close_now(sym, abs(amt), side)
+                        notify(self.cfg, f'✅ {coin(sym)}: TP hilang & target tercapai — posisi ditutup market!', 'info')
+                        continue
+                    try:
+                        b = self.api.post('/fapi/v1/algoOrder', {'algoType': 'CONDITIONAL', 'symbol': sym, 'side': ex, 'type': 'TAKE_PROFIT_MARKET',
+                                                                 'triggerPrice': fmt(tp_px, f['tick']), 'closePosition': 'true', 'workingType': 'CONTRACT_PRICE'})
+                        p['tp_id'] = b.get('algoId'); save_state(self.st)
+                        log.warning('%s: TP hilang terdeteksi dan dipasang ulang @ %s', sym, fmt(tp_px, f['tick']))
+                    except Exception as e:
+                        log.warning('%s: gagal pasang ulang TP: %s', sym, e)
+            if naked_manual:
+                msg = f"🚨 Posisi manual TANPA SL di Binance: {', '.join(coin(s) for s in naked_manual)}\nSegera cek & pasang SL manual di app Binance!"
                 log.error(msg)
                 notify(self.cfg, msg, 'error')
-        except RuntimeError as e:
-            log.warning('Cek SL posisi terbuka gagal: %s', e)
+        except Exception as e:
+            log.warning('Cek SL/TP posisi terbuka gagal: %s', e)
 
     def move_sl_to_be(self, sym, p, live_qty):
         """After X1B TP1 (70%) fills, move SL on remaining 30% runner to Breakeven (+0.15% fee cover)."""
@@ -1584,13 +1763,14 @@ class Bot:
             except RuntimeError: pass
             try: self.api.delete('/fapi/v1/allOpenOrders', {'symbol': sym})    # also cancel leftover TP1 limit if full SL hit first
             except RuntimeError: pass
-            pnl, exit_px, reason = 0.0, None, 'manual'
+            pnl, funding_pnl, exit_px, reason = 0.0, 0.0, None, 'manual'
             try:
                 pnl = sum(float(x['realizedPnl']) - float(x['commission']) for x in trades if x['commissionAsset'] == 'USDT')
                 if closes:
                     q = sum(float(x['qty']) for x in closes); exit_px = sum(float(x['price']) * float(x['qty']) for x in closes) / q
                 inc = self.api.get('/fapi/v1/income', {'symbol': sym, 'incomeType': 'FUNDING_FEE', 'startTime': p['opened'] * 1000}, signed=True)
-                pnl += sum(float(x['income']) for x in inc)
+                funding_pnl = sum(float(x['income']) for x in inc)
+                pnl += funding_pnl
             except RuntimeError as e:
                 log.warning('%s: hasil trade tidak terbaca: %s', sym, e)
             if p.get('trail') or (p.get('partial') and p['partial'].get('be_done')):
@@ -1599,9 +1779,21 @@ class Bot:
                 r1 = abs(p.get('sl0', p['sl']) - p['entry'])               # 1R in price
                 reason = 'tp' if abs(exit_px - p['tp']) <= 0.25 * r1 else 'sl' if abs(exit_px - p['sl']) <= 0.25 * r1 else 'manual'
             if reason == 'manual' and p.get('time_close_at'): reason = 'time'
-            log.info('Posisi %s ditutup (%s) | hasil %.2f USDT', sym, reason.upper(), pnl)
+            s_dir = 1 if side == 'BUY' else -1
+            exit_slip_bps = None
+            if exit_px is not None and reason in ('tp', 'sl'):
+                trig = float(p['tp']) if reason == 'tp' else float(p.get('sl0', p['sl']))
+                if trig > 0:
+                    exit_slip_bps = round(s_dir * (trig - exit_px) / trig * 10000.0, 2)
+            risk_u = float(p.get('risk_usdt') or 0)
+            r_realized = round(pnl / risk_u, 4) if risk_u > 0 else None
+            log.info('Posisi %s ditutup (%s) | hasil %.2f USDT | R=%s | exit_slip=%s bps',
+                     sym, reason.upper(), pnl, f'{r_realized:+.2f}' if r_realized is not None else 'n/a',
+                     f'{exit_slip_bps:+.1f}' if exit_slip_bps is not None else 'n/a')
             self.bal_pushed = 0                                   # send the new balance on the next loop
-            report(self.cfg, {'event': 'close', 'strategy': strat_of(p), 'ticket': p['ticket'], 'symbol': sym, 'side': side, 'price': exit_px or p['entry'], 'profit': round(pnl, 2),
+            report(self.cfg, {'event': 'close', 'strategy': strat_of(p), 'ver': BOT_VERSION, 'ticket': p['ticket'], 'symbol': sym, 'side': side, 'price': exit_px or p['entry'], 'profit': round(pnl, 2),
+                              'funding_pnl': round(funding_pnl, 4), 'r_realized': r_realized, 'exit_slip_bps': exit_slip_bps,
+                              'entry_slip_bps': p.get('entry_slip_bps'), 'fill_delay_s': p.get('fill_delay_s'), 'sig_px': p.get('sig_px'),
                               'reason': reason, 'lot': p['qty'], 'entry': p['entry'], 'sl': p.get('sl0', p['sl']), 'tp': p['tp'], 'trail': bool(p.get('trail')),
                               'time': int(max(float(x['time']) for x in closes) / 1000) if closes else int(time.time())})
             cl = self.st.setdefault('closed', []); cl.append([int(time.time()), round(pnl, 4), reason]); del cl[:-300]
@@ -1790,9 +1982,11 @@ class Bot:
         if any(v.get('trail') for v in self.st['positions'].values()):
             log.warning('Ada posisi BIG lama dengan SL ikut naik: versi ini tidak menggeser SL lagi, posisi itu selesai di SL terakhirnya.')
         notify(self.cfg, self.start_text())
+        self.load_brackets()
         self.push_balance()
         self.check_unprotected_positions()
         last_sync = time.time()
+        last_guard = time.time()
         while True:
             if time.time() - self.ctl_at > 60: self.control()
             if time.time() - getattr(self, 'bal_pushed', 0) > (60 if self.st['positions'] else 900): self.push_balance()   # every minute while positions are open, else every 15 min
@@ -1810,18 +2004,33 @@ class Bot:
             if hb > self.st.get('last_x1', 0) and now_s - hb >= 20:            # 20 s after every H1 close: P12S Direct (B-F2) & SQZ-A
                 self.st['last_x1'] = hb; save_state(self.st)
                 log.info('H1 %s UTC tutup: cek P12S Direct & SQZ-A', datetime.fromtimestamp(hb, timezone.utc).strftime('%Y-%m-%d %H:%M'))
-                s_xs = self.scan_x1s(now_s, hb)
-                if s_xs: sigs += s_xs
-                s_xb = self.scan_x1b(now_s, hb)
-                if s_xb: sigs += s_xb
+                # E1 + E3: scan SELL and BUY in parallel so SELL settlement wait never delays BUY; E4: isolate exceptions
+                with ThreadPoolExecutor(max_workers=2) as scan_ex:
+                    f_xs = scan_ex.submit(self.scan_x1s, now_s, hb)
+                    f_xb = scan_ex.submit(self.scan_x1b, now_s, hb)
+                    for nm_sc, fut in (('P12S', f_xs), ('SQZ-A', f_xb)):
+                        try:
+                            res_sc = fut.result()
+                            if res_sc: sigs += res_sc
+                        except Exception as e:
+                            log.exception('Scan %s gagal: %s', nm_sc, e)
+                            notify(self.cfg, f'⚠️ Scan {nm_sc} gagal\n{e}', 'error')
                 if not sigs: log.info('PAIR A: belum ada entry di jam ini.')
-                if sigs: self.open_signals(sigs, hb); sigs = []
+                if sigs:
+                    try: self.open_signals(sigs, hb)
+                    except Exception as e:
+                        log.exception('open_signals gagal: %s', e)
+                        notify(self.cfg, f'🚨 Eksekusi sinyal gagal: {e}', 'error')
+                    sigs = []
                 try: self.scan_ob(now_s, hb); self.st.pop('ob_err', None)
                 except Exception as e:
                     log.exception('Scan OB gagal: %s', e); self.st['ob_err'] = f'scan: {type(e).__name__}: {e}'[:200]
                     try: self.ob_report(now_s)
                     except Exception: pass
-            if sigs: self.open_signals(sigs, hb)
+            if sigs:
+                try: self.open_signals(sigs, hb)
+                except Exception as e:
+                    log.exception('open_signals gagal: %s', e)
             # Refresh daily liquid universe away from the H1 close (minute :30..:50) so 00:00 entries never stall
             if 1800 <= now_s - hb <= 3000 and (now_s // 86400) > self.liq.get('day', -1):
                 try: self.liquid_coins(now_s, force=True)
@@ -1831,7 +2040,10 @@ class Bot:
                 except Exception as e:
                     log.exception('Cek order OB gagal: %s', e); self.st['ob_err'] = f'cek: {type(e).__name__}: {e}'[:200]
             try: self.manage()
-            except RuntimeError as e: log.warning('Cek posisi gagal: %s', e)
+            except Exception as e: log.warning('Cek posisi gagal: %s', e)
+            if self.st.get('positions') and time.time() - last_guard > 300:
+                self.check_unprotected_positions()
+                last_guard = time.time()
             try: self.summary()
             except Exception as e: log.warning('Ringkasan gagal: %s', e)
             if self.cfg.get('auto_update', True) and 600 <= now_s - hb <= 3000 and now_s // H1 != self.st.get('upd_h'):   # once per hour, away from the H1 close
@@ -1842,8 +2054,8 @@ class Bot:
                     except OSError: pass
                 if try_update(self.cfg): save_state(self.st); return
             if time.time() - last_sync > 3600:
-                try: self.api.sync_time(); self.load_symbols(); self.check_unprotected_positions()
-                except RuntimeError as e: log.warning('%s', e)
+                try: self.api.sync_time(); self.load_symbols(); self.load_brackets(); self.check_unprotected_positions()
+                except Exception as e: log.warning('%s', e)
                 last_sync = time.time()
             resting = any(v.get('order_id') for v in self.st.get('ob_setups', {}).values())
             time.sleep(3 if resting else max(1, min(30, (int(time.time()) // H1 + 1) * H1 + 20 - time.time())))   # 3 s while OB limits rest: SL goes on right after the fill

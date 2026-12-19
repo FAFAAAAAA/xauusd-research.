@@ -264,7 +264,7 @@ class ObSwitchOffTest(unittest.TestCase):
 
 class V20261214UpgradeTest(unittest.TestCase):
     def test_defaults_and_remote_bounds_for_direct_p12s_and_sqza(self):
-        self.assertEqual(snr_bot.BOT_VERSION, '2026.12.18.3')
+        self.assertEqual(snr_bot.BOT_VERSION, '2026.12.19.1')
         self.assertEqual(snr_bot.D1_LIMIT, 300)
         self.assertEqual(snr_bot.X1S_DON, 6)
         self.assertEqual(snr_bot.X1S_MIN_VOL, 30_000_000)
@@ -567,8 +567,8 @@ class V20261214UpgradeTest(unittest.TestCase):
                                      {'top': 1.25, 'd2': -0.01, 'oi24': 0.02, 'top_ok': True, 'score': 2, 'max': 2, 'w': 1.0, 'spot_div': -0.0025})
                 with open(snr_bot.SHADOW_FILE, 'r', encoding='utf-8') as f:
                     lines = [ln.strip() for ln in f.readlines()]
-                self.assertTrue(lines[0].endswith(',spot_perp_div_4h'))
-                self.assertTrue(lines[1].endswith(',-0.00250'))
+                self.assertIn(',spot_perp_div_4h,spot_perp_div_1h,sig_px,sl_px,tp_px,entry_slip_bps,fill_delay_s', lines[0])
+                self.assertIn(',-0.00250,', lines[1])
             finally:
                 snr_bot.SHADOW_FILE = orig
 
@@ -732,3 +732,97 @@ class ExecutionSafety20261218Test(unittest.TestCase):
         def boom(): raise RuntimeError('api down')
         b.balance = boom
         self.assertEqual(b.ob_brake(), 'saldo tidak terbaca')
+
+    def test_e2_leverage_respects_mmr_buffer(self):
+        calls = []
+        class Api:
+            def post(self, path, params=None):
+                calls.append((path, params))
+                return {}
+        b = self._make_bot(api=Api())
+        b._brackets = {'SOLUSDT': [{'notionalCap': 50000, 'maintMarginRatio': 0.025, 'initialLeverage': 20}]}
+        # At sl=2.5% and mmr=2.5%: 1 / (2*0.025 + 0.025 + 0.005) = 12.5 -> 12x (NOT 20x!)
+        self.assertTrue(b.prep_symbol_margin_lev('SOLUSDT', 0.025, notional=100.0))
+        lev_call = next(p for path, p in calls if path == '/fapi/v1/leverage')
+        self.assertEqual(lev_call['leverage'], 12)
+
+    def test_e6_load_symbols_skips_index_and_expiring_contracts(self):
+        import time
+        now_ms = int(time.time() * 1000)
+        filt = [
+            {'filterType': 'PRICE_FILTER', 'tickSize': '0.01'},
+            {'filterType': 'LOT_SIZE', 'stepSize': '0.1', 'minQty': '0.1', 'maxQty': '1000'},
+            {'filterType': 'MIN_NOTIONAL', 'notional': '5'},
+        ]
+        class Api:
+            def get(self, path, params=None, signed=False):
+                return {'symbols': [
+                    {'symbol': 'SOLUSDT', 'contractType': 'PERPETUAL', 'quoteAsset': 'USDT', 'status': 'TRADING', 'underlyingType': 'COIN', 'deliveryDate': 0, 'filters': filt},
+                    {'symbol': 'ALLUSDT', 'contractType': 'PERPETUAL', 'quoteAsset': 'USDT', 'status': 'TRADING', 'underlyingType': 'INDEX', 'deliveryDate': 0, 'filters': filt},
+                    {'symbol': 'OLDUSDT', 'contractType': 'PERPETUAL', 'quoteAsset': 'USDT', 'status': 'TRADING', 'underlyingType': 'COIN', 'deliveryDate': now_ms + 2 * 86_400_000, 'filters': filt},
+                ]}
+        b = self._make_bot(api=Api())
+        b.liq = {'syms': []}
+        b.load_symbols()
+        self.assertEqual(b.all_coins, ['SOLUSDT'])
+
+    def test_e1_dual_funding_backoff_recovers_late_settlement_row(self):
+        h1_ms = 1_700_006_400_000  # divisible by 8h
+        calls = {'fr': 0}
+        def fake_get(path, params):
+            if path == '/fapi/v1/fundingRate':
+                calls['fr'] += 1
+                if calls['fr'] < 3:
+                    return [{'fundingTime': h1_ms - 8 * 3_600_000, 'fundingRate': '0.0001'}]
+                return [{'fundingTime': h1_ms, 'fundingRate': '0.0002'}]
+            return [[h1_ms - 3_600_000, '0', '0', '0', '0.00015']]
+        f_set, f_cur = snr_bot.dual_funding_check('SOLUSDT', h1_ms, iv_map={'SOLUSDT': 8.0}, get_fn=fake_get, retry_delays=(0, 0, 0))
+        self.assertEqual(calls['fr'], 3)
+        self.assertAlmostEqual(f_set, 0.0002, places=6)
+        self.assertIsNotNone(f_cur)
+
+    def test_gross_r_max_counts_positions_not_weight_sum(self):
+        b = self._make_bot(api=None)
+        b.paused = False
+        b.cfg.update({'xs_enabled': True, 'xb_enabled': True, 'max_xs_positions': 8, 'max_xb_positions': 6,
+                      'xs_risk_mult': 1.0, 'xb_risk_mult': 2.0, 'gross_r_max': 12.0, 'stop_balance_usdt': 0, 'equity_stop_pct': 0})
+        # 6 open BUY positions with w=2.0 each (sum w = 12.0, count = 6 < 12) -> SELL must NOT be blocked!
+        b.st['positions'] = {f'C{i}USDT': {'strat': 'xb', 'side': 'BUY', 'w': 2.0} for i in range(6)}
+        b.positions = lambda: {f'C{i}USDT': 1.0 for i in range(6)}
+        b.balance = lambda: 500.0
+        opened = []
+        b.open_pos = lambda sym, *a, **k: (opened.append(sym), (True, None))[1]
+        orig_cf, orig_sw, orig_en = snr_bot.confirm_snapshot, snr_bot.shadow_write, snr_bot.confirm_shadow_enrich
+        snr_bot.confirm_snapshot = lambda *a, **k: {'top': 1.5, 'top_ok': True, 'score': 1, 'max': 2, 'text': 'ok'}
+        snr_bot.shadow_write = lambda *a, **k: None
+        snr_bot.confirm_shadow_enrich = lambda *a, **k: None
+        try:
+            b.open_signals([('SOLUSDT', 'SELL', 105.0, 100.0, 101.0, 'xs', {})])
+            self.assertEqual(opened, ['SOLUSDT'])
+        finally:
+            snr_bot.confirm_snapshot, snr_bot.shadow_write, snr_bot.confirm_shadow_enrich = orig_cf, orig_sw, orig_en
+
+    def test_check_unprotected_replaces_missing_sl_and_tp_on_bot_positions(self):
+        posted = []
+        class Api:
+            def get(self, path, params=None, signed=False):
+                if path == '/fapi/v1/openAlgoOrders':
+                    return []  # both SL & TP missing
+                if path == '/fapi/v1/ticker/price':
+                    return {'price': '100.0'}
+                return []
+            def post(self, path, params=None):
+                posted.append((path, params))
+                return {'algoId': len(posted)}
+        b = self._make_bot(api=Api())
+        b.positions = lambda: {'SOLUSDT': -1.0}
+        b.st['positions'] = {'SOLUSDT': {'side': 'SELL', 'sl': 105.0, 'tp': 90.0}}
+        orig_notify, orig_save = snr_bot.notify, snr_bot.save_state
+        snr_bot.notify = lambda *a, **k: None
+        snr_bot.save_state = lambda st: None
+        try:
+            b.check_unprotected_positions()
+            types = [p['type'] for path, p in posted if path == '/fapi/v1/algoOrder']
+            self.assertEqual(types, ['STOP_MARKET', 'TAKE_PROFIT_MARKET'])
+        finally:
+            snr_bot.notify, snr_bot.save_state = orig_notify, orig_save
