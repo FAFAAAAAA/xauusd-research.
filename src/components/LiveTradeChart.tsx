@@ -61,7 +61,7 @@ export default function LiveTradeChart({ symbol, t, tz }: { symbol: string; t: J
     return () => { off = true; };
   }, [symbol, t.openedAt, t.closedAt, iv]);
   const isOpen = t.result === 'open' && !t.closedAt;
-  // open trade: real-time WebSocket candle updates (500 ms) identical to Radar, plus 30 s REST fallback
+  // open trade: real-time WebSocket candle updates (every Binance push, about 250 ms) identical to Radar, plus 30 s REST fallback
   useLiveKline(symbol, iv, (c) => setData((cur) => {
     if (!cur || cur.iv !== iv || !cur.candles.length) return cur;
     const L = cur.candles, last = L[L.length - 1];

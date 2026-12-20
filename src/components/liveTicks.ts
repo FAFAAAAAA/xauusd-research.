@@ -73,19 +73,21 @@ export function useLivePrices(syms: string[]): Record<string, number> {
   return px;
 }
 
-/** the forming candle of one symbol and interval, live; onBar gets each update (at most every 500 ms) */
+/** the forming candle of one symbol and interval, live; onBar gets each update on the next frame */
 export function useLiveKline(sym: string, iv: string, onBar: (c: Candle) => void, enabled = true) {
   const cb = useRef(onBar);
   cb.current = onBar;
   useEffect(() => {
     if (!enabled || !sym) return;
     const pending = new Map<number, Candle>();   // keyed by open time, so a candle's final tick is not lost when the next one starts
+    let raf = 0;
+    const flush = () => { raf = 0; for (const c of pending.values()) cb.current(c); pending.clear(); };
     const stop = binanceStream([`${sym.toLowerCase()}@kline_${iv}`], (_s, d) => {
       const k = d?.k; if (!k) return;
       pending.set(Number(k.t), { time: Number(k.t), open: Number(k.o), high: Number(k.h), low: Number(k.l), close: Number(k.c), volume: Number(k.v) });
+      if (!raf) raf = window.requestAnimationFrame(flush);   // drawn on the next frame (Binance pushes the candle about every 250 ms)
     });
-    const id = window.setInterval(() => { for (const c of pending.values()) cb.current(c); pending.clear(); }, 500);
-    return () => { stop(); window.clearInterval(id); };
+    return () => { stop(); window.cancelAnimationFrame(raf); };
   }, [sym, iv, enabled]);
 }
 
