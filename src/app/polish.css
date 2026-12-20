@@ -98,3 +98,7 @@ input, select, textarea { scroll-margin-bottom: 84px; }
 /* BUY / SELL side badges: same on-solid ink as the calendar (bright fills in dark mode take dark text) */
 .hc-side.b, .hc-side.s { color: var(--on-solid); }
 .apple-site-footer { font-size: 12px; }
+
+/* Bitcoin card on Trade: just the logo and today's % side by side, centred */
+.hcard.opencard.btcday { display: flex; justify-content: center; align-items: center; gap: 14px; }
+.hcard.opencard.btcday .btc-badge { margin-left: 0; }
