@@ -100,5 +100,5 @@ input, select, textarea { scroll-margin-bottom: 84px; }
 .apple-site-footer { font-size: 12px; }
 
 /* Bitcoin card on Trade: just the logo and today's % side by side, centred */
-.hcard.opencard.btcday { display: flex; justify-content: center; align-items: center; gap: 14px; }
+.hcard.opencard.btcday { display: flex; flex-direction: row; justify-content: center; align-items: center; gap: 14px; }
 .hcard.opencard.btcday .btc-badge { margin-left: 0; }
