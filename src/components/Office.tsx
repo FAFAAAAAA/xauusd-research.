@@ -2841,7 +2841,7 @@ export default function Office({ data, now, screen = [], full = false, onSwipe, 
         }
       }).catch(() => {});
     getBot.current = get;
-    get(); const t = setInterval(() => { if (typeof document === 'undefined' || document.visibilityState === 'visible') get(); }, 60_000);
+    get(); const t = setInterval(() => { if (typeof document === 'undefined' || document.visibilityState === 'visible') get(); }, 15_000);
     return () => { dead = true; clearInterval(t); };
   }, []);
   const botRisk = useMemo<BotRiskInfo | null>(() => {

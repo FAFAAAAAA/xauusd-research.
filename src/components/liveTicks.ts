@@ -43,7 +43,7 @@ export function getLivePrice(sym: string): number | null {
   return Number.isFinite(p) && p > 0 ? p : null;
 }
 
-/** last trade price of each symbol, refreshed at most once a second (initialized immediately from shared LIVE_PX cache) */
+/** last trade price of each symbol, refreshed up to 4 times a second (initialized immediately from shared LIVE_PX cache) */
 export function useLivePrices(syms: string[]): Record<string, number> {
   const key = [...new Set(syms)].sort().join(',');
   const [px, setPx] = useState<Record<string, number>>(() => {
@@ -67,7 +67,7 @@ export function useLivePrices(syms: string[]): Record<string, number> {
         dirty = true;
       }
     });
-    const id = window.setInterval(() => { if (dirty) { dirty = false; setPx({ ...buf }); } }, 1_000);
+    const id = window.setInterval(() => { if (dirty) { dirty = false; setPx({ ...buf }); } }, 250);   // 4x a second: smooth without redrawing on every trade
     return () => { stop(); window.clearInterval(id); };
   }, [key]);
   return px;
@@ -116,8 +116,35 @@ export function useLiveCoinFlow(sym: string | null): LiveCoinFlow {
         }
       }
     });
-    const id = window.setInterval(() => { if (dirty) { dirty = false; setFlow({ ...buf }); } }, 1_000);
+    const id = window.setInterval(() => { if (dirty) { dirty = false; setFlow({ ...buf }); } }, 250);
     return () => { stop(); window.clearInterval(id); };
   }, [sym]);
   return flow;
+}
+
+/** Binance mark price (what Binance uses for unrealized P&L) of each symbol, pushed every second over the WebSocket
+ *  (<sym>@markPrice@1s is Binance's fastest mark-price stream). One REST read first so a number shows before the first push.
+ *  `key` = comma-joined sorted symbols, e.g. "ETHUSDT,TRXUSDT". */
+export function useMarkPrices(key: string): Record<string, number> {
+  const [mark, setMark] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (!key) return;
+    let off = false;
+    const syms = key.split(',');
+    Promise.all(syms.map(async (sym) => {
+      const p = await fetch(`https://fapi.binance.com/fapi/v1/premiumIndex?symbol=${sym}`).then((r) => (r.ok ? r.json() : null)).then((x) => Number(x?.markPrice))
+        .catch(() => fetch(`https://data-api.binance.vision/api/v3/ticker/price?symbol=${sym}`).then((r) => (r.ok ? r.json() : null)).then((x) => Number(x?.price)).catch(() => NaN));
+      return [sym, p] as const;
+    })).then((rows) => {
+      const got: Record<string, number> = {};
+      for (const [sym, p] of rows) if (Number.isFinite(p) && p > 0) got[sym] = p;
+      if (!off && Object.keys(got).length) setMark((m) => ({ ...got, ...m }));   // a WebSocket push that already arrived wins
+    });
+    const stop = binanceStream(syms.map((x) => `${x.toLowerCase()}@markPrice@1s`), (_st, d) => {
+      const p = Number(d?.p), sym = String(d?.s ?? '');
+      if (!off && sym && Number.isFinite(p) && p > 0) setMark((m) => (m[sym] === p ? m : { ...m, [sym]: p }));
+    });
+    return () => { off = true; stop(); };
+  }, [key]);
+  return mark;
 }

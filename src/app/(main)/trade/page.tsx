@@ -13,7 +13,7 @@ import BtcChart from '@/components/BtcChart';
 import Radar from '@/components/Radar';
 import Mt5Chart, { instOf, useMt5, NAME_INST, type Inst } from '@/components/Mt5Chart';
 import { useBtcDay, pctText } from '@/components/btcDay';
-import { binanceStream } from '@/components/liveTicks';
+import { useMarkPrices } from '@/components/liveTicks';
 import StrategyInfo, { STRATEGY_INFO } from '@/components/StrategyInfo';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -112,26 +112,7 @@ export default function TradePage() {
   // one REST read first so the number is there before the first push. Funding is not included, so it can differ by a few cents.
   const openSyms = (market === 'crypto' && j ? j.trades.filter((t) => t.result === 'open' && marketOfJournal(t.strategy) !== 'forex' && coinOf(t)).map((t) => `${coinOf(t)}USDT`) : [])
     .filter((x, i, a) => a.indexOf(x) === i).sort().join(',');
-  const [mark, setMark] = useState<Record<string, number>>({});
-  useEffect(() => {
-    if (!openSyms) return;
-    let off = false;
-    const syms = openSyms.split(',');
-    Promise.all(syms.map(async (sym) => {
-      const p = await fetch(`https://fapi.binance.com/fapi/v1/premiumIndex?symbol=${sym}`).then((r) => (r.ok ? r.json() : null)).then((x) => Number(x?.markPrice))
-        .catch(() => fetch(`https://data-api.binance.vision/api/v3/ticker/price?symbol=${sym}`).then((r) => (r.ok ? r.json() : null)).then((x) => Number(x?.price)).catch(() => NaN));
-      return [sym, p] as const;
-    })).then((rows) => {
-      const got: Record<string, number> = {};
-      for (const [sym, p] of rows) if (Number.isFinite(p) && p > 0) got[sym] = p;
-      if (!off && Object.keys(got).length) setMark((m) => ({ ...got, ...m }));   // a WebSocket push that already arrived wins
-    });
-    const stop = binanceStream(syms.map((x) => `${x.toLowerCase()}@markPrice@1s`), (_st, d) => {
-      const p = Number(d?.p), sym = String(d?.s ?? '');
-      if (!off && sym && Number.isFinite(p) && p > 0) setMark((m) => (m[sym] === p ? m : { ...m, [sym]: p }));
-    });
-    return () => { off = true; stop(); };
-  }, [openSyms]);
+  const mark = useMarkPrices(openSyms);
 
   if (err && !d) return <><PageHead title="Trade" /><ErrorBox error={err} retry={load} /></>;
   if (!d || !j) return <><PageHead title="Trade" /><Loading /></>;

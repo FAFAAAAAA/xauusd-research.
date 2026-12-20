@@ -250,7 +250,7 @@ export default function Radar({ tz }: { tz: string }) {
     let off = false;
     const load = () => call<{ trades?: JournalTrade[] }>('/api/journal').then((d) => { if (!off) setJ(d); }).catch(() => {});
     if (!j) load();
-    const id = window.setInterval(() => { if (document.visibilityState === 'visible') load(); }, 60_000);
+    const id = window.setInterval(() => { if (document.visibilityState === 'visible') load(); }, 10_000);
     return () => { off = true; window.clearInterval(id); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // the exact same live list, cooldown, held flags, bodyAtr/br4 and sort order as Kantor (OfficeDock)

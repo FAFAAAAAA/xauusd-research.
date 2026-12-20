@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { call, usePeek } from '@/components/client';
 import Office, { type OfficeData, type ScreenLine } from '@/components/Office';
 import { useBtcDay } from '@/components/btcDay';
+import { getLivePrice, setLivePrice, useLivePrices, useMarkPrices } from '@/components/liveTicks';
 import { useRadarItems } from '@/components/radarLive';
 import { isMt5Key } from '@/lib/core/markets';
 
@@ -15,38 +16,45 @@ const coinOf = (t: { note?: string | null }) => (/Bot Binance ([0-9A-Z]+)/.exec(
 export default function OfficeDock({ full = false, onSwipe }: { full?: boolean; onSwipe?: () => void } = {}) {
   const [j, setJ] = usePeek<OfficeData>('/api/journal');
   const [now, setNow] = useState(() => Date.now());
-  const [mark, setMark] = useState<Record<string, number>>({});
   const btcDay = useBtcDay();
   const btc = btcDay?.pct ?? null;           // Bitcoin % today (00:00 UTC), left side of the wall board
   const btc24 = btcDay?.pct24 ?? null;       // Bitcoin 24h % (matches P12S -3% gate), right side of the wall board
   useEffect(() => {
     const load = () => call<OfficeData>('/api/journal').then(setJ).catch(() => {});
     load();
-    const a = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 30_000);
+    const a = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 5_000);   // same as the Trade page
     const b = setInterval(() => setNow(Date.now()), 1000);
     const vis = () => { if (document.visibilityState === 'visible') load(); };
     document.addEventListener('visibilitychange', vis);
     return () => { clearInterval(a); clearInterval(b); document.removeEventListener('visibilitychange', vis); };
   }, []);
-  // market watch for the office: gold (PAXG, a token that tracks the gold price) and BTC, % change over the last 15 minutes (every minute)
-  const [market, setMarket] = useState<Array<{ name: string; move: number }>>([]);
+  // market watch for the office: gold (PAXG, a token that tracks the gold price) and BTC, % change over the last 15 minutes.
+  // The price 15 minutes ago is read every minute; the current price is live from the WebSocket.
+  const [ref15, setRef15] = useState<Record<string, number>>({});
   useEffect(() => {
     let off = false;
     const tick = async () => {
       if (document.visibilityState !== 'visible') return;
-      const got = await Promise.all([['EMAS', 'PAXGUSDT'], ['BTC', 'BTCUSDT']].map(async ([name, sym]) => {
+      const got: Record<string, number> = {};
+      await Promise.all(['PAXGUSDT', 'BTCUSDT'].map(async (sym) => {
         try {
-          const r = await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${sym}&interval=1m&limit=16`); if (!r.ok) return null;
-          const k = await r.json() as Array<[number, string, string, string, string]>; if (!Array.isArray(k) || k.length < 16) return null;
-          const a = Number(k[0][4]), b = Number(k[k.length - 1][4]);
-          return a > 0 && b > 0 ? { name, move: ((b - a) / a) * 100 } : null;
-        } catch { return null; }
+          const r = await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${sym}&interval=1m&limit=16`); if (!r.ok) return;
+          const k = await r.json() as Array<[number, string, string, string, string]>; if (!Array.isArray(k) || k.length < 16) return;
+          const a = Number(k[0][4]), last = Number(k[k.length - 1][4]);
+          if (a > 0) got[sym] = a;
+          if (last > 0 && !(getLivePrice(sym) ?? 0)) setLivePrice(sym, last);
+        } catch { /* keep the last one */ }
       }));
-      if (!off) setMarket(got.filter((x): x is { name: string; move: number } => !!x));
+      if (!off) setRef15((m) => ({ ...m, ...got }));
     };
     tick(); const id = window.setInterval(tick, 60_000);
     return () => { off = true; window.clearInterval(id); };
   }, []);
+  const livePx = useLivePrices(['PAXGUSDT', 'BTCUSDT']);
+  const market = useMemo(() => ([['EMAS', 'PAXGUSDT'], ['BTC', 'BTCUSDT']] as const).flatMap(([name, sym]) => {
+    const a = ref15[sym], b = livePx[sym] ?? getLivePrice(sym);
+    return a > 0 && b && b > 0 ? [{ name, move: ((b - a) / a) * 100 }] : [];
+  }), [ref15, livePx]);
   // Radar (coins close to a bot signal) for the office: ALT / BIG go on alert, the wall board lists them.
   // Shared with the Trade page card (radarStore): the last list shows at once, then refreshes every minute
   // the very same live list as the Trade page radar (radarLive + journal cooldown + held + bodyAtr/br4), so the wall board and the card never disagree
@@ -61,22 +69,7 @@ export default function OfficeDock({ full = false, onSwipe }: { full?: boolean; 
   }, []);
   const open = useMemo(() => (j?.trades ?? []).filter((t) => t.result === 'open'), [j]);
   const syms = open.filter((t) => !isMt5Key(t.strategy) && coinOf(t)).map((t) => `${coinOf(t)}USDT`).filter((x, i, a) => a.indexOf(x) === i).sort().join(',');
-  useEffect(() => {
-    if (!syms) return;
-    let off = false;
-    const tick = async () => {
-      if (document.visibilityState !== 'visible') return;
-      const got: Record<string, number> = {};
-      await Promise.all(syms.split(',').map(async (sym) => {
-        const p = await fetch(`https://fapi.binance.com/fapi/v1/premiumIndex?symbol=${sym}`).then((r) => (r.ok ? r.json() : null)).then((x) => Number(x?.markPrice))
-          .catch(() => fetch(`https://data-api.binance.vision/api/v3/ticker/price?symbol=${sym}`).then((r) => (r.ok ? r.json() : null)).then((x) => Number(x?.price)).catch(() => NaN));
-        if (Number.isFinite(p) && p > 0) got[sym] = p;
-      }));
-      if (!off && Object.keys(got).length) setMark((m) => ({ ...m, ...got }));
-    };
-    tick(); const id = window.setInterval(tick, 3000);
-    return () => { off = true; window.clearInterval(id); };
-  }, [syms]);
+  const mark = useMarkPrices(syms);   // floating P&L of open positions: Binance mark price every second (WebSocket)
 
   // iPhone app bug (iOS 26): the page gets a window one status-bar shorter than the screen (e.g. 793 of 852), and things pinned
   // to that window stop there, leaving a strip at the bottom. The page itself can still paint the whole screen, so in that case the
