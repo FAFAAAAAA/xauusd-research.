@@ -75,8 +75,14 @@ input, select, textarea { scroll-margin-bottom: 84px; }
 .td-side:empty { display: none; }
 @media (min-width: 1000px) {
   .td-top:has(.td-side:not(:empty)) { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: start; }
-  .td-top .td-hero { height: 100%; }
+  /* the radar list beside it is long: keep the balance card its own size and let it ride along while scrolling,
+     instead of stretching it into a tall empty box */
+  .td-top .td-hero { position: sticky; top: calc(52px + var(--s-4)); }
 }
+
+/* Performa per metode on phones: wrap whole chips to the next line, never break "SQZ-A" or "H4 → H1" mid-word */
+.perf-title { flex-wrap: wrap; row-gap: 4px; }
+.perf-name, .perf-tf { white-space: nowrap; }
 
 /* ---------------------------------------------------------- 9. small fixes
    Phone page titles: the header kept 54px on the right for the menu button only, so
