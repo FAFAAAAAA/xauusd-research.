@@ -101,3 +101,4 @@ input, select, textarea { scroll-margin-bottom: 84px; }
 
 /* Bitcoin card on Trade: no text, logo stays left (in line with the radar's S/B badges), today's % in the right corner */
 .hcard.opencard.btcday .op-pnl { grid-column: 3; }
+.hcard.opencard.btcday .btc-badge { margin-left: 0; }
