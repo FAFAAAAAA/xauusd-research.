@@ -13,6 +13,7 @@ import BtcChart from '@/components/BtcChart';
 import Radar from '@/components/Radar';
 import Mt5Chart, { instOf, useMt5, NAME_INST, type Inst } from '@/components/Mt5Chart';
 import { useBtcDay, pctText } from '@/components/btcDay';
+import { binanceStream } from '@/components/liveTicks';
 import StrategyInfo, { STRATEGY_INFO } from '@/components/StrategyInfo';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -42,10 +43,10 @@ export default function TradePage() {
     call<any>('/api/live').then(setD).catch((e) => setErr(e.message));
     call<any>('/api/journal').then(setJ).catch((e) => setErr(e.message));
   }, []);
-  // refresh every 30 s while the page is visible (balance / trades stay current)
+  // refresh every 5 s while the page is visible (balance / trades stay current; prices move live over the WebSocket)
   useEffect(() => {
     load();
-    const t = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 30_000);
+    const t = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 5_000);
     // back to the app / tab (e.g. reopened from the iPhone home screen): refresh right away
     const onShow = () => { if (document.visibilityState === 'visible') load(); };
     document.addEventListener('visibilitychange', onShow); window.addEventListener('pageshow', onShow);
@@ -106,26 +107,30 @@ export default function TradePage() {
     try { setJ(await call<any>(`/api/journal?id=${t.id}`, { method: 'DELETE' })); toast('Trade dihapus'); } catch (e) { setJErr((e as Error).message); }
   };
 
-  // realtime floating P&L for open crypto positions: Binance mark price every 3 s while the page is visible
-  // (Binance computes unrealized P&L from the mark price; funding is not included, so it can differ by a few cents)
+  // realtime floating P&L for open crypto positions: Binance mark price (what Binance itself uses for unrealized P&L)
+  // pushed over the public WebSocket every second (<sym>@markPrice@1s, Binance's fastest mark-price stream);
+  // one REST read first so the number is there before the first push. Funding is not included, so it can differ by a few cents.
   const openSyms = (market === 'crypto' && j ? j.trades.filter((t) => t.result === 'open' && marketOfJournal(t.strategy) !== 'forex' && coinOf(t)).map((t) => `${coinOf(t)}USDT`) : [])
     .filter((x, i, a) => a.indexOf(x) === i).sort().join(',');
   const [mark, setMark] = useState<Record<string, number>>({});
   useEffect(() => {
     if (!openSyms) return;
     let off = false;
-    const tick = async () => {
-      if (document.visibilityState !== 'visible') return;
+    const syms = openSyms.split(',');
+    Promise.all(syms.map(async (sym) => {
+      const p = await fetch(`https://fapi.binance.com/fapi/v1/premiumIndex?symbol=${sym}`).then((r) => (r.ok ? r.json() : null)).then((x) => Number(x?.markPrice))
+        .catch(() => fetch(`https://data-api.binance.vision/api/v3/ticker/price?symbol=${sym}`).then((r) => (r.ok ? r.json() : null)).then((x) => Number(x?.price)).catch(() => NaN));
+      return [sym, p] as const;
+    })).then((rows) => {
       const got: Record<string, number> = {};
-      await Promise.all(openSyms.split(',').map(async (sym) => {
-        const p = await fetch(`https://fapi.binance.com/fapi/v1/premiumIndex?symbol=${sym}`).then((r) => (r.ok ? r.json() : null)).then((x) => Number(x?.markPrice))
-          .catch(() => fetch(`https://data-api.binance.vision/api/v3/ticker/price?symbol=${sym}`).then((r) => (r.ok ? r.json() : null)).then((x) => Number(x?.price)).catch(() => NaN));
-        if (Number.isFinite(p) && p > 0) got[sym] = p;
-      }));
-      if (!off && Object.keys(got).length) setMark((m) => ({ ...m, ...got }));
-    };
-    tick(); const id = window.setInterval(tick, 3000);
-    return () => { off = true; window.clearInterval(id); };
+      for (const [sym, p] of rows) if (Number.isFinite(p) && p > 0) got[sym] = p;
+      if (!off && Object.keys(got).length) setMark((m) => ({ ...got, ...m }));   // a WebSocket push that already arrived wins
+    });
+    const stop = binanceStream(syms.map((x) => `${x.toLowerCase()}@markPrice@1s`), (_st, d) => {
+      const p = Number(d?.p), sym = String(d?.s ?? '');
+      if (!off && sym && Number.isFinite(p) && p > 0) setMark((m) => (m[sym] === p ? m : { ...m, [sym]: p }));
+    });
+    return () => { off = true; stop(); };
   }, [openSyms]);
 
   if (err && !d) return <><PageHead title="Trade" /><ErrorBox error={err} retry={load} /></>;

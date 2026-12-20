@@ -4,7 +4,7 @@ import { binanceStream, setLivePrice } from './liveTicks';
 
 /* Bitcoin's move today (00:00 UTC daily open) + rolling 24h move (exact match to snr_bot.py btc_24h & P12S -3% gate).
  * Single Futures-first source (fapi.binance.com, Spot fallback only on error — never raced against Spot) + live
- * btcusdt@miniTicker WebSocket shared across Kantor, Trade, and Radar so all three always show the exact same number. */
+ * btcusdt@aggTrade WebSocket (every trade, drawn on the next frame) shared across Kantor, Trade, and Radar so all three always show the exact same number. */
 export type BtcDay = { price: number; open: number; ref24: number | null; pct: number; pct24: number | null; at: number };
 
 let cur: BtcDay | null = null;
@@ -67,29 +67,30 @@ async function pollRefs() {
   emit({ price, open, ref24, pct: ((price - open) / open) * 100, pct24, at: Date.now() });
 }
 
+function flushWs() {
+  wsDirty = false; wsFlush = 0;
+  if (!cur || latestWsPx == null) return;
+  const p = latestWsPx;
+  const pct24 = cur.ref24 && cur.ref24 > 0 ? ((p - cur.ref24) / cur.ref24) * 100 : cur.pct24;
+  emit({ ...cur, price: p, pct: ((p - cur.open) / cur.open) * 100, pct24, at: Date.now() });
+}
+
 function startShared() {
   pollRefs();
   timer = window.setInterval(pollRefs, 30_000);
-  stopWs = binanceStream(['btcusdt@miniTicker'], (_s, d) => {
-    const c = Number(d?.c);
+  stopWs = binanceStream(['btcusdt@aggTrade'], (_s, d) => {   // every trade (futures miniTicker only pushes every 2 s)
+    const c = Number(d?.p);
     if (Number.isFinite(c) && c > 0) {
       latestWsPx = c;
       setLivePrice('BTCUSDT', c);
-      wsDirty = true;
+      if (!wsDirty) { wsDirty = true; wsFlush = window.requestAnimationFrame(flushWs); }   // show each tick on the next frame
     }
   });
-  wsFlush = window.setInterval(() => {
-    if (!wsDirty || !cur || latestWsPx == null) return;
-    wsDirty = false;
-    const p = latestWsPx;
-    const pct24 = cur.ref24 && cur.ref24 > 0 ? ((p - cur.ref24) / cur.ref24) * 100 : cur.pct24;
-    emit({ ...cur, price: p, pct: ((p - cur.open) / cur.open) * 100, pct24, at: Date.now() });
-  }, 1_000);
 }
 
 function stopShared() {
   window.clearInterval(timer); timer = 0;
-  window.clearInterval(wsFlush); wsFlush = 0;
+  window.cancelAnimationFrame(wsFlush); wsFlush = 0; wsDirty = false;
   if (stopWs) { stopWs(); stopWs = null; }
 }
 

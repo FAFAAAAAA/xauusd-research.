@@ -58,8 +58,9 @@ export function useLivePrices(syms: string[]): Record<string, number> {
     for (const s of list) if (LIVE_PX[s] > 0) buf[s] = LIVE_PX[s];
     if (Object.keys(buf).length) setPx({ ...buf });
     let dirty = false;
-    const stop = binanceStream(list.map((s) => `${s.toLowerCase()}@miniTicker`), (_s, d) => {
-      const c = Number(d?.c);
+    // aggTrade = every trade; futures miniTicker only pushes every 2 s, so a 1 s refresh would often show the same price
+    const stop = binanceStream(list.map((s) => `${s.toLowerCase()}@aggTrade`), (_s, d) => {
+      const c = Number(d?.p);
       if (d?.s && Number.isFinite(c) && c > 0) {
         LIVE_PX[d.s] = c;
         buf[d.s] = c;
