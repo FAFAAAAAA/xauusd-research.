@@ -102,3 +102,24 @@ input, select, textarea { scroll-margin-bottom: 84px; }
 /* Bitcoin card on Trade: no text, logo stays left (in line with the radar's S/B badges), today's % in the right corner */
 .hcard.opencard.btcday .op-pnl { grid-column: 3; }
 .hcard.opencard.btcday .btc-badge { margin-left: 0; }
+/* OHLC legend on the chart (22 Dec 2026): one quiet line at the top, right of the drawing button, never over the price axis */
+.cv-legend { position: absolute; top: 12px; left: 62px; right: 76px; z-index: 2; pointer-events: none; display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 11px; line-height: 16px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.cv-legend b { color: var(--ink); font-weight: 600; }
+.cv-legend .up { color: #2962FF; } .cv-legend .dn { color: #F23645; }
+.chart-full .cv-legend { top: 62px; }
+/* open position: SL ← entry → TP progress (22 Dec 2026) */
+.pos-prog { padding: 2px 2px 0; }
+.pp-bar { position: relative; height: 6px; border-radius: 3px; background: linear-gradient(90deg, color-mix(in srgb, var(--down) 75%, transparent) 0, color-mix(in srgb, var(--down) 18%, transparent) var(--e), color-mix(in srgb, var(--up) 18%, transparent) var(--e), color-mix(in srgb, var(--up) 75%, transparent) 100%); }
+.pp-entry { position: absolute; top: -2px; width: 2px; height: 10px; margin-left: -1px; background: var(--surface); }
+.pp-now { position: absolute; top: -5px; width: 4px; height: 16px; margin-left: -2px; border-radius: 2px; background: var(--ink); box-shadow: 0 0 0 2px var(--surface); transition: left .25s ease; }
+.pp-lab { display: flex; justify-content: space-between; align-items: baseline; margin-top: 7px; font-size: 11px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.pp-lab strong { font-size: 13px; }
+/* Bitcoin sheet: the bot's BTC filters right under the chart (22 Dec 2026) */
+.btc-gate { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.bg-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.bg-row .bg-t { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.bg-row .bg-t strong { font-size: 13px; }
+.bg-row .bg-t small { font-size: 11px; color: var(--ink-2, var(--mute)); font-variant-numeric: tabular-nums; }
+.bg-row > .pos, .bg-row > .neg { font-weight: 700; }
+.bg-row:not(.on) { opacity: .72; }
+@media (max-width: 520px) { .btc-gate { grid-template-columns: 1fr; } }

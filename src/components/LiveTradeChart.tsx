@@ -100,8 +100,20 @@ export default function LiveTradeChart({ symbol, t, tz }: { symbol: string; t: J
       { price: t.tp, title: '', color: '#389b78', width: 1 },
     ];
   }, [isOpen, t.entry, t.sl, t.tp]);
+  // open trade: where the price sits between SL (−1R) and TP, from the newest (live) candle
+  const prog = (() => {
+    const last = candles?.[candles.length - 1]?.close, dir = t.side === 'BUY' ? 1 : -1, risk = Math.abs(t.entry - t.sl);
+    if (!isOpen || last == null || !(risk > 0) || !Number.isFinite(t.tp)) return null;
+    const r = ((last - t.entry) * dir) / risk, rTp = Math.abs(t.tp - t.entry) / risk, span = 1 + rTp;
+    const pos = (x: number) => Math.min(100, Math.max(0, ((x + 1) / span) * 100));
+    return { r, rTp, at: pos(r), entry: pos(0) };
+  })();
   return (
     <div className="stack" style={{ gap: 10 }}>
+    {prog ? <div className="pos-prog" role="img" aria-label={`Posisi ${prog.r >= 0 ? '+' : ''}${prog.r.toFixed(2)}R antara SL dan TP`}>
+      <div className="pp-bar" style={{ ['--e' as string]: `${prog.entry}%` }}><i className="pp-entry" style={{ left: `${prog.entry}%` }} /><i className={`pp-now ${prog.r >= 0 ? 'pos' : 'neg'}`} style={{ left: `${prog.at}%` }} /></div>
+      <div className="pp-lab"><span>SL −1R</span><strong className={prog.r >= 0 ? 'pos' : 'neg'}>{prog.r >= 0 ? '+' : ''}{prog.r.toFixed(2)}R</strong><span>TP +{prog.rTp.toFixed(1)}R</span></div>
+    </div> : null}
     <Seg scroll label="Timeframe" options={TFS} value={iv} onChange={(v) => setIv(v)} />
     <div className="chartbox trade-review-chart">
       {candles && data ? <CandleChart candles={candles} timezone={tz} fitKey={`${t.id}-${data.iv}`} drawKey={symbol} levels={levels} tf={{ options: TFS, value: iv, onChange: setIv }} position={{ side: t.side === 'BUY' ? 'long' : 'short', entry: t.openedAt, exit: t.closedAt ?? null, entryPrice: t.entry, stopLoss: t.sl, takeProfit: t.tp, exitPrice: t.exit ?? null } as any} />

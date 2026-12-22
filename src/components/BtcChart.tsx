@@ -17,8 +17,39 @@ const get = (q: string) => Promise.any([
   fetch(`https://data-api.binance.vision/api/v3/klines?${q}`).then((r) => (r.ok ? r.json() : Promise.reject())),
 ]).then((rows) => (Array.isArray(rows) ? rows.map(toCandle) : null)).catch(() => null);
 
+/* The bot's BTC filters at the last closed H1 candle (same maths as snr_bot.py: 260 klines incl. the forming one, closed only,
+ * EMA seeded with the first close). SQZ-A BUY needs close > EMA20 and 4h > 0%; P12S SELL needs close < EMA50 and 24h >= -3%. */
+type Gate = { buy: boolean; sell: boolean; c: number; e20: number; e50: number; r4: number; r24: number };
+const emaLast = (v: number[], n: number) => { const a = 2 / (n + 1); let e = v[0]; for (let i = 1; i < v.length; i++) e = a * v[i] + (1 - a) * e; return e; };
+function useBtcGate() {
+  const [g, setG] = useState<Gate | null>(null);
+  useEffect(() => {
+    let off = false;
+    const read = async () => {
+      if (document.visibilityState !== 'visible') return;
+      const rows = await Promise.any([
+        fetch('https://fapi.binance.com/fapi/v1/klines?symbol=BTCUSDT&interval=1h&limit=260').then((r) => (r.ok ? r.json() : Promise.reject())),
+        fetch('/api/klines?symbol=BTCUSDT&interval=1h&limit=260').then((r) => (r.ok ? r.json() : Promise.reject())).then((j) => j?.candles ?? Promise.reject()),
+      ]).catch(() => null);
+      if (off || !Array.isArray(rows)) return;
+      const now = Date.now(), cl = rows.filter((k: any[]) => Number(k[6]) < now).map((k: any[]) => Number(k[4]));
+      if (cl.length < 60) return;
+      const c = cl[cl.length - 1], e20 = emaLast(cl, 20), e50 = emaLast(cl, 50), r4 = c / cl[cl.length - 5] - 1, r24 = c / cl[cl.length - 25] - 1;
+      setG({ c, e20, e50, r4, r24, buy: c > e20 && r4 > 0, sell: c < e50 && r24 >= -0.03 });
+    };
+    read();
+    const id = window.setInterval(read, 60_000);
+    const vis = () => { if (document.visibilityState === 'visible') read(); };
+    document.addEventListener('visibilitychange', vis);
+    return () => { off = true; window.clearInterval(id); document.removeEventListener('visibilitychange', vis); };
+  }, []);
+  return g;
+}
+const pctS = (x: number) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(2)}%`;
+
 export default function BtcChart({ tz }: { tz: string }) {
   const [iv, setIv] = useState<Iv>('1h');
+  const gate = useBtcGate();
   // candles with their timeframe: the chart stays mounted while another timeframe loads (keeps full screen and drawings)
   const [data, setData] = useState<{ iv: Iv; candles: Candle[] } | null>(null);
   const candles = data?.candles ?? null;
@@ -48,6 +79,10 @@ export default function BtcChart({ tz }: { tz: string }) {
         {candles && data ? <CandleChart candles={candles} timezone={tz} fitKey={`btc-${data.iv}`} drawKey="BTCUSDT" initialBars={80} tf={{ options: IV, value: iv, onChange: setIv }} /> : err ? <div className="mute small" style={{ padding: 20 }}>Chart tidak bisa dimuat.</div> : <div style={{ padding: 20 }}><Spinner /></div>}
         {data && data.iv !== iv && !err ? <div className="cv-loading" aria-live="polite"><Spinner /></div> : null}
       </div>
+      {gate ? <div className="btc-gate" aria-label="Filter BTC untuk bot, candle H1 terakhir">
+        <div className={`bg-row ${gate.buy ? 'on' : ''}`}><span className="hc-side op-badge b">B</span><span className="bg-t"><strong>SQZ-A {gate.buy ? 'boleh BUY' : 'BUY ditahan'}</strong><small>BTC {gate.c > gate.e20 ? '>' : '<'} EMA20 · 4 jam {pctS(gate.r4)}</small></span><span className={gate.buy ? 'pos' : 'neg'}>{gate.buy ? '✓' : '✗'}</span></div>
+        <div className={`bg-row ${gate.sell ? 'on' : ''}`}><span className="hc-side op-badge s">S</span><span className="bg-t"><strong>P12S {gate.sell ? 'boleh SELL' : 'SELL ditahan'}</strong><small>BTC {gate.c < gate.e50 ? '<' : '>'} EMA50 · 24 jam {pctS(gate.r24)}</small></span><span className={gate.sell ? 'pos' : 'neg'}>{gate.sell ? '✓' : '✗'}</span></div>
+      </div> : null}
     </div>
   );
 }

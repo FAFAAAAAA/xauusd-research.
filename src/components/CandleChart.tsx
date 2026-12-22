@@ -448,6 +448,25 @@ export default function CandleChart({ candles, zones = NO_ZONES, markers = NO_MA
     ['erase', 'Hapus satu gambar', 'M16 4l4 4-10 10H6l-2-2L16 4zM6 18h14'],
   ];
 
+  // OHLC legend (22 Dec 2026): the candle under the finger / cursor, else the newest one; written to the DOM (no re-render per tick)
+  const lgRef = useRef<HTMLDivElement>(null);
+  const hoverIdx = useRef<number | null>(null);
+  const paintLegend = () => {
+    const el = lgRef.current, cs = candlesRef.current; if (!el || !cs.length) return;
+    const i = hoverIdx.current != null && hoverIdx.current >= 0 && hoverIdx.current < cs.length ? hoverIdx.current : cs.length - 1;
+    const k = cs[i], d = digitsOf(cs[cs.length - 1].close), f = (v: number) => v.toFixed(d);
+    const ch = k.open ? (k.close / k.open - 1) * 100 : 0, cls = k.close >= k.open ? 'up' : 'dn';
+    el.innerHTML = `<span>O <b>${f(k.open)}</b></span><span>H <b>${f(k.high)}</b></span><span>L <b>${f(k.low)}</b></span><span>C <b class="${cls}">${f(k.close)}</b></span><b class="${cls}">${ch >= 0 ? '+' : ''}${ch.toFixed(2)}%</b>`;
+  };
+  useEffect(() => {
+    const c = chart.current; if (!c || !tools) return;
+    const onMove = (p: { logical?: number; point?: unknown }) => { hoverIdx.current = p.point && p.logical != null ? Math.round(p.logical) : null; paintLegend(); };
+    c.subscribeCrosshairMove(onMove as never);
+    return () => { try { c.unsubscribeCrosshairMove(onMove as never); } catch { /* chart gone */ } };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tools]);
+  useEffect(() => { paintLegend(); });   // newest candle (live ticks) and timeframe changes
+
   // candle countdown (owner, 12 Dec 2026): in the empty corner under the price axis, next to the time axis, so it never
   // covers a candle or follows the price around; text only, written to the DOM once a second (no chart re-render)
   const cdRef = useRef<HTMLDivElement>(null);
@@ -475,6 +494,7 @@ export default function CandleChart({ candles, zones = NO_ZONES, markers = NO_MA
   return <>
     {/* touch-action none: the browser never takes a drag on the chart for page / sheet scrolling (that cancelled drags on iPhone) */}
     <div ref={box} style={{ position: 'absolute', inset: 0, touchAction: tools ? 'none' : undefined }} />
+    {tools ? <div ref={lgRef} className="cv-legend" aria-hidden /> : null}
     {cdMs ? <div ref={cdRef} className="cv-countdown" style={{ display: 'none' }} role="timer" aria-label="Sisa waktu candle" /> : null}
     {full && tf ? <div className="cv-tf" role="group" aria-label="Timeframe">{tf.options.map(([v, label]) => <button key={v} type="button" className={tf.value === v ? 'on' : ''} aria-pressed={tf.value === v} onClick={() => tf.onChange(v)}>{label}</button>)}</div> : null}
     {store ? <div className="draw-tools" role="toolbar" aria-label="Alat gambar">
