@@ -5,7 +5,7 @@ import {
   type IChartApi, type ISeriesApi, type UTCTimestamp, type SeriesMarker, type IPriceLine, type Logical,
 } from 'lightweight-charts';
 import { TradePositionOverlay, type TradePosition } from '@/components/TradePositionOverlay';
-import { DrawingsPrimitive, EMPTY, FIB, fibPrice, loadDraw, posEnd, saveDraw, type Drawings, type Kind, type T4 } from '@/components/ChartDrawings';
+import { candleAt, DrawingsPrimitive, EMPTY, FIB, fibPrice, loadDraw, logicalAt, posEnd, saveDraw, type Drawings, type Kind, type T4 } from '@/components/ChartDrawings';
 import { BoxesPrimitive, type ChartBox } from '@/components/ChartBoxes';
 import type { Candle } from '@/lib/core/types';
 import { tzOffsetMinutes } from '@/lib/core/time';
@@ -262,17 +262,9 @@ export default function CandleChart({ candles, zones = NO_ZONES, markers = NO_MA
   const css = (k: string, d: string) => (box.current ? getComputedStyle(box.current).getPropertyValue(k).trim() : '') || d;
   // bar grid of the current timeframe: points snap to it so drawings sit on real candles
   const barMs = () => { const cs = candlesRef.current, n = cs.length; if (n < 2) return 60_000; const g: number[] = []; for (let i = Math.max(1, n - 50); i < n; i++) g.push(cs[i].time - cs[i - 1].time); g.sort((a, b) => a - b); return g[g.length >> 1] || 60_000; };
-  /** logical bar index of a real time (before the first / past the newest candle: extrapolated on the bar grid) */
-  const logicalOf = (ms: number) => {
-    const cs = candlesRef.current, n = cs.length; if (!n) return null;
-    const b = barMs();
-    // fractional: a drawing made on another timeframe sits at its exact time, between candles if needed
-    if (ms >= cs[n - 1].time) return n - 1 + (ms - cs[n - 1].time) / b;
-    if (ms <= cs[0].time) return (ms - cs[0].time) / b;
-    let lo = 0, hi = n - 1; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (cs[mid].time <= ms) lo = mid; else hi = mid; }
-    return lo + (ms - cs[lo].time) / Math.max(1, cs[hi].time - cs[lo].time);
-  };
-  const xOf = (ms: number) => { const lg = logicalOf(ms); return lg == null ? null : chart.current?.timeScale().logicalToCoordinate(lg as Logical) ?? null; };
+  /** fractional bar index of a real time: only for moving drawings, so a move keeps the exact minutes of a smaller timeframe */
+  const logicalOf = (ms: number) => logicalAt(candlesRef.current, ms, barMs());
+  const xOf = (ms: number) => { const i = candleAt(candlesRef.current, ms, barMs()); return i == null ? null : chart.current?.timeScale().logicalToCoordinate(i as Logical) ?? null; };
   const atrNow = () => { const cs = candlesRef.current, n = cs.length; let a = 0, k = 0; for (let i = Math.max(1, n - 14); i < n; i++) { a += Math.max(cs[i].high - cs[i].low, Math.abs(cs[i].high - cs[i - 1].close), Math.abs(cs[i].low - cs[i - 1].close)); k++; } return k ? a / k : 0; };
   // a point of the chart (px) -> real time (ms) and price
   /** real time of a logical bar index: the exact inverse of logicalOf, before the first and past the newest candle too */

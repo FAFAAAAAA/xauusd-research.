@@ -20,6 +20,19 @@ export const loadDraw = (k: string): Drawings => {
 export const saveDraw = (k: string, d: Drawings) => { try { localStorage.setItem(`chart-draw:${k}`, JSON.stringify(d)); } catch { /* storage off */ } };
 /** right edge of a position tool. Width is kept in ms so the box covers the same hours on every timeframe; drawings saved before 22 Dec 2026 kept it in bars */
 export const posEnd = (t: number, w: number, barMs: number) => t + (w >= 100_000 ? w : w * barMs);
+/** bar index of a real time on sorted candles (fractional between two candles; past either end counted on the bar grid) */
+export const logicalAt = (cs: ReadonlyArray<{ time: number }>, ms: number, barMs: number): number | null => {
+  const n = cs.length; if (!n) return null;
+  if (ms >= cs[n - 1].time) return n - 1 + (ms - cs[n - 1].time) / barMs;
+  if (ms <= cs[0].time) return (ms - cs[0].time) / barMs;
+  let lo = 0, hi = n - 1; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (cs[mid].time <= ms) lo = mid; else hi = mid; }
+  return lo + (ms - cs[lo].time) / Math.max(1, cs[hi].time - cs[lo].time);
+};
+/** the candle that holds a real time: an M15 point at 10:45 sits on the H1 candle of 10:00. Always whole, because
+ *  lightweight-charts puts a fractional index at x = 0 (drawings from a smaller timeframe jumped to the left edge) */
+export const candleAt = (cs: ReadonlyArray<{ time: number }>, ms: number, barMs: number): number | null => {
+  const lg = logicalAt(cs, ms, barMs); return lg == null ? null : Math.floor(lg + 1e-6);
+};
 export const FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
 export const fibPrice = (p1: number, p2: number, level: number) => p2 + (p1 - p2) * level;
 
@@ -52,8 +65,9 @@ export class DrawingsPrimitive implements ISeriesPrimitive {
         });
         s.d.r.forEach(([a, pa, b, pb], i) => {
           const x1 = s.xOf(a), x2 = s.xOf(b), y1 = Y(pa), y2 = Y(pb); if (x1 == null || x2 == null || y1 == null || y2 == null) return;
-          ctx.globalAlpha = 0.1; ctx.fillStyle = s.ink; ctx.fillRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
-          ctx.globalAlpha = 1; ctx.strokeStyle = s.ink; ctx.lineWidth = isSel('r', i) ? 2 : 1; ctx.strokeRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
+          const W = Math.max(8, Math.abs(x2 - x1)), L = (x1 + x2 - W) / 2;   // a small box inside one bigger candle stays visible
+          ctx.globalAlpha = 0.1; ctx.fillStyle = s.ink; ctx.fillRect(L, Math.min(y1, y2), W, Math.abs(y2 - y1));
+          ctx.globalAlpha = 1; ctx.strokeStyle = s.ink; ctx.lineWidth = isSel('r', i) ? 2 : 1; ctx.strokeRect(L, Math.min(y1, y2), W, Math.abs(y2 - y1));
           if (isSel('r', i)) handles.push([x1, y1], [x2, y2], [x1, y2], [x2, y1]);
         });
         s.d.f.forEach(([a, pa, b, pb], i) => {

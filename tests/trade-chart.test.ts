@@ -36,3 +36,17 @@ for (const side of ['long', 'short'] as const) {
     assert.equal(drawing.autoscaleInfo(40 as Logical, 80 as Logical), null);
   });
 }
+
+import { candleAt, logicalAt } from '../src/components/ChartDrawings';
+
+test('drawings from a smaller timeframe sit on the candle that holds their time', () => {
+  const H = 3_600_000, q = 900_000, t0 = Date.UTC(2026, 11, 22), h1 = Array.from({ length: 24 }, (_, i) => ({ time: t0 + i * H }));
+  for (let k = 0; k < 4; k++) assert.equal(candleAt(h1, t0 + 10 * H + k * q, H), 10);
+  assert.equal(candleAt(h1, t0 + 23 * H + 3 * q, H), 23);      // forming candle
+  assert.equal(candleAt(h1, t0 + 25 * H + q, H), 25);          // future
+  assert.equal(candleAt(h1, t0 - 2 * H + q, H), -2);           // before the loaded history
+  assert.equal(logicalAt(h1, t0 + 10 * H + q, H), 10.25);      // moves keep the exact minutes
+  const gap = [...h1, ...h1.map((c) => ({ time: c.time + 72 * H }))];
+  assert.equal(candleAt(gap, t0 + 40 * H, H), 23);             // weekend gap: last candle before it
+  assert.equal(candleAt([], t0, H), null);
+});
