@@ -3,7 +3,7 @@ import type { ISeriesPrimitive, SeriesAttachedParameter, ISeriesPrimitivePaneVie
 /* Drawings kept per symbol on this device (localStorage), shared by every timeframe. Times are real UTC ms, prices numbers.
  *  t: trend line [t1, p1, t2, p2]      h: horizontal line price
  *  r: rectangle  [t1, p1, t2, p2]      f: fibonacci retracement [t1, p1 (level 1), t2, p2 (level 0)]
- *  p: long / short position tool [time, entry, stop, target, width in bars] (long when target > entry) */
+ *  p: long / short position tool [time, entry, stop, target, width in ms] (long when target > entry) */
 export type T4 = [number, number, number, number];
 export type PosTool = [number, number, number, number, number];
 export type Drawings = { t: T4[]; h: number[]; r: T4[]; f: T4[]; p: PosTool[] };
@@ -18,10 +18,12 @@ export const loadDraw = (k: string): Drawings => {
   return { ...EMPTY };
 };
 export const saveDraw = (k: string, d: Drawings) => { try { localStorage.setItem(`chart-draw:${k}`, JSON.stringify(d)); } catch { /* storage off */ } };
+/** right edge of a position tool. Width is kept in ms so the box covers the same hours on every timeframe; drawings saved before 22 Dec 2026 kept it in bars */
+export const posEnd = (t: number, w: number, barMs: number) => t + (w >= 100_000 ? w : w * barMs);
 export const FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
 export const fibPrice = (p1: number, p2: number, level: number) => p2 + (p1 - p2) * level;
 
-export interface DrawState { d: Drawings; xOf: (ms: number) => number | null; barMs: number; ink: string; surface: string; digits: number; sel: { kind: Kind; i: number } | null; width: number }
+export interface DrawState { d: Drawings; /** first point of a drawing still waiting for its second one */ dot: [number, number] | null; xOf: (ms: number) => number | null; barMs: number; ink: string; surface: string; digits: number; sel: { kind: Kind; i: number } | null; width: number }
 
 /** Paints every drawing (lines, boxes, fibonacci, position tools) and the handles of the selected one on the price pane.
  *  One canvas layer, redrawn by the chart: dragging only asks for a repaint, nothing is rebuilt. */
@@ -70,7 +72,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive {
           }
         });
         s.d.p.forEach(([tm, e, sl, tp, w], i) => {
-          const x1 = s.xOf(tm), x2 = s.xOf(tm + w * s.barMs), ye = Y(e), ys = Y(sl), yt = Y(tp);
+          const x1 = s.xOf(tm), x2 = s.xOf(posEnd(tm, w, s.barMs)), ye = Y(e), ys = Y(sl), yt = Y(tp);
           if (x1 == null || x2 == null || ye == null || ys == null || yt == null) return;
           const W = Math.max(8, x2 - x1);
           ctx.fillStyle = 'rgba(40, 165, 121, .22)'; ctx.fillRect(x1, Math.min(ye, yt), W, Math.abs(yt - ye));
@@ -83,6 +85,7 @@ export class DrawingsPrimitive implements ISeriesPrimitive {
           ctx.textBaseline = 'bottom'; ctx.fillText(`${tp > e ? 'Long' : 'Short'} ${fmt(e)}`, x1 + 3, ye - 2);
           if (isSel('p', i)) handles.push([x1 + W / 2, yt], [x1 + W / 2, ys], [x1, ye], [x1 + W, ye]);
         });
+        if (s.dot) { const x = s.xOf(s.dot[0]), y = Y(s.dot[1]); if (x != null && y != null) handles.push([x, y]); }
         // handles of the selected drawing: drag them (bigger than they look, see hitTest)
         for (const [x, y] of handles) {
           ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fillStyle = s.surface; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = s.ink; ctx.stroke();

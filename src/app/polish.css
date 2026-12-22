@@ -102,11 +102,15 @@ input, select, textarea { scroll-margin-bottom: 84px; }
 /* Bitcoin card on Trade: no text, logo stays left (in line with the radar's S/B badges), today's % in the right corner */
 .hcard.opencard.btcday .op-pnl { grid-column: 3; }
 .hcard.opencard.btcday .btc-badge { margin-left: 0; }
-/* OHLC legend on the chart (22 Dec 2026): one quiet line at the top, right of the drawing button, never over the price axis */
-.cv-legend { position: absolute; top: 12px; left: 62px; right: 76px; z-index: 2; pointer-events: none; display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 11px; line-height: 16px; color: var(--mute); font-variant-numeric: tabular-nums; }
-.cv-legend b { color: var(--ink); font-weight: 600; }
-.cv-legend .up { color: #2962FF; } .cv-legend .dn { color: #F23645; }
-.chart-full .cv-legend { top: 62px; }
+/* crosshair info (22 Dec 2026): price, $ and % at the crosshair; one line at the top, right of the drawing button */
+.cv-info { position: absolute; top: 14px; left: 62px; z-index: 2; pointer-events: none; display: flex; align-items: baseline; gap: 8px; padding: 5px 9px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); font-size: 12px; line-height: 16px; color: var(--ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cv-info b { font-weight: 700; } .cv-info i { font-style: normal; font-size: 11px; color: var(--ink-2); }
+.cv-info.up b { color: var(--up); } .cv-info.dn b { color: var(--down); }
+@media (max-width: 520px) { .cv-info i { display: none; } }
+.chart-full .cv-info { top: 62px; }
+.chartbox:has(.draw-sel) .cv-info { top: 64px; } .chart-full:has(.draw-sel) .cv-info { top: 112px; } /* under the bar of a selected drawing */
+.draw-sel { right: auto; max-width: calc(100% - 128px); }
+@media (max-width: 520px) { .draw-sel { padding-left: 4px; } .draw-sel span { display: none; } }
 /* open position: SL ← entry → TP progress (22 Dec 2026) */
 .pos-prog { padding: 2px 2px 0; }
 .pp-bar { position: relative; height: 6px; border-radius: 3px; background: linear-gradient(90deg, color-mix(in srgb, var(--down) 75%, transparent) 0, color-mix(in srgb, var(--down) 18%, transparent) var(--e), color-mix(in srgb, var(--up) 18%, transparent) var(--e), color-mix(in srgb, var(--up) 75%, transparent) 100%); }

@@ -40,7 +40,7 @@ export function useMt5(inst: Inst, tf: Tf) {
 }
 export const NAME_INST: Record<Inst, string> = { xau: 'Emas', nas: 'Nasdaq' };
 
-export default function Mt5Chart({ inst, tz, t }: { inst: Inst; tz: string; t?: JournalTrade }) {
+export default function Mt5Chart({ inst, tz, t, unit }: { inst: Inst; tz: string; t?: JournalTrade; /** $ per 1.0 of price for this trade */ unit?: number | null }) {
   const [tf, setTf] = useState<Tf>('1h');
   const { d, err } = useMt5(inst, tf);
   const position = useMemo(() => (t ? { side: t.side === 'BUY' ? 'long' : 'short', entry: t.openedAt, exit: t.closedAt, entryPrice: t.entry, stopLoss: t.sl, takeProfit: t.tp } as const : undefined), [t]);
@@ -50,7 +50,7 @@ export default function Mt5Chart({ inst, tz, t }: { inst: Inst; tz: string; t?: 
     <Seg scroll label="Timeframe" options={TFS} value={tf} onChange={(v) => setTf(v)} />
     <div className="chartbox trade-review-chart">
       {d && d.candles.length ? <CandleChart candles={d.candles} timezone={tz} fitKey={`mt5-${inst}-${t?.id ?? 'x'}-${d.tf}`} drawKey={`MT5-${inst}`} initialBars={t ? undefined : 90} tf={{ options: TFS, value: tf, onChange: setTf }}
-        position={position as any} />
+        position={position as any} unit={unit} />
         : empty || err ? <div className="empty" /> : <div className="empty"><Spinner /></div>}
       {d && d.tf !== tf ? <div className="cv-loading"><Spinner /></div> : null}
     </div>

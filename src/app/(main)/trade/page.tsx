@@ -174,6 +174,15 @@ export default function TradePage() {
     ...closedT.map((t) => ({ at: t.closedAt ?? t.openedAt, el: tradeRow(t) })),
     ...flowsAll.map((c) => ({ at: c.at, el: flowRow(c) })),
   ].sort((a, b) => b.at - a.at);
+  /** $ per price unit and lot: a closed trade's own result; otherwise the latest closed MT5 trade of the same market
+   *  (so cent accounts are right), else the contract size (gold 100 oz, Nasdaq 1, crypto = coins). */
+  const perPoint = (trade: JournalTrade): number => {
+    const per = (t: JournalTrade) => { const m = (Number(t.exit) - t.entry) * dir_(t); return t.result !== 'open' && t.pnl != null && t.lot > 0 && Math.abs(m) > 1e-9 ? Number(t.pnl) / m / t.lot : null; };
+    const own = per(trade), fam = (t: JournalTrade) => (isNasKey(t.strategy) ? 'nas' : 'xau');
+    const ref = !isMt5Key(trade.strategy) || own != null ? null : (j?.trades ?? []).filter((t: JournalTrade) => isMt5Key(t.strategy) && fam(t) === fam(trade) && per(t) != null)
+      .sort((a: JournalTrade, b: JournalTrade) => (b.closedAt ?? 0) - (a.closedAt ?? 0))[0];
+    return own ?? (ref ? per(ref) : null) ?? (trade.strategy === 'v2' || trade.strategy === 'v1' ? 100 : 1);
+  };
   // floating P&L of an open trade, sent by the bot (per coin) / EA (per method)
   const floatOf = (t: JournalTrade): number | null => {
     // crypto: computed live from the mark price (quantity × distance from the entry), updated every 3 s
@@ -366,7 +375,7 @@ export default function TradePage() {
               </span>
             </div>
             {coinOf(detail) ? <LiveTradeChart symbol={`${coinOf(detail)}USDT`} t={detail} tz={tz} />
-              : marketOfJournal(detail.strategy) === 'forex' ? <Mt5Chart inst={instOf(detail.strategy)} t={detail} tz={tz} /> : null}
+              : marketOfJournal(detail.strategy) === 'forex' ? <Mt5Chart inst={instOf(detail.strategy)} t={detail} tz={tz} unit={detail.lot > 0 ? detail.lot * perPoint(detail) : null} /> : null}
             <div className="dt-grid">
               <span><span className="k">Entry</span><strong>{px(detail.entry)}</strong></span>
               <span><span className="k">Keluar</span><strong>{detail.exit != null ? px(detail.exit) : '—'}</strong></span>
@@ -374,15 +383,7 @@ export default function TradePage() {
               <span><span className="k">Take profit</span><strong className="pos">{/SL ikut naik/.test(detail.note) ? 'tanpa TP' : px(detail.tp)}</strong></span>
               {(() => {
                 // what this trade makes or loses at its stop and at its target (fees not included), for open AND closed trades.
-                // $ per price unit: a closed trade's own result; otherwise the latest closed MT5 trade of the same market
-                // (so cent accounts are right), else the contract size (gold 100 oz, Nasdaq 1, crypto = coins).
-                const dir = detail.side === 'BUY' ? 1 : -1, mt5 = isMt5Key(detail.strategy);
-                const perUnit = (t: JournalTrade) => { const m = (Number(t.exit) - t.entry) * dir_(t); return t.result !== 'open' && t.pnl != null && t.lot > 0 && Math.abs(m) > 1e-9 ? Number(t.pnl) / m / t.lot : null; };
-                const own = perUnit(detail);
-                const fam = (t: JournalTrade) => (isNasKey(t.strategy) ? 'nas' : 'xau');
-                const ref = !mt5 || own != null ? null : j.trades.filter((t: JournalTrade) => isMt5Key(t.strategy) && fam(t) === fam(detail) && perUnit(t) != null)
-                  .sort((a: JournalTrade, b: JournalTrade) => (b.closedAt ?? 0) - (a.closedAt ?? 0))[0];
-                const k = own ?? (ref ? perUnit(ref) : null) ?? (detail.strategy === 'v2' || detail.strategy === 'v1' ? 100 : 1);
+                const dir = detail.side === 'BUY' ? 1 : -1, k = perPoint(detail);
                 const at = (p: number) => (p - detail.entry) * dir * detail.lot * k;
                 const ok = Number.isFinite(detail.sl) && Number.isFinite(detail.tp) && detail.lot > 0;
                 const open = detail.result === 'open';

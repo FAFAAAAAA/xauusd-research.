@@ -108,6 +108,12 @@ export default function LiveTradeChart({ symbol, t, tz }: { symbol: string; t: J
     const pos = (x: number) => Math.min(100, Math.max(0, ((x + 1) / span) * 100));
     return { r, rTp, at: pos(r), entry: pos(0) };
   })();
+  // $ per 1.0 of price: a closed trade's own result (fees inside), else its size
+  const unit = (() => {
+    if (!(t.lot > 0)) return null;
+    const own = t.exit != null && t.pnl != null ? Number(t.pnl) / ((t.exit - t.entry) * (t.side === 'BUY' ? 1 : -1)) : NaN;
+    return own > t.lot * 0.5 && own < t.lot * 2 ? own : t.lot;
+  })();
   return (
     <div className="stack" style={{ gap: 10 }}>
     {prog ? <div className="pos-prog" role="img" aria-label={`Posisi ${prog.r >= 0 ? '+' : ''}${prog.r.toFixed(2)}R antara SL dan TP`}>
@@ -116,7 +122,7 @@ export default function LiveTradeChart({ symbol, t, tz }: { symbol: string; t: J
     </div> : null}
     <Seg scroll label="Timeframe" options={TFS} value={iv} onChange={(v) => setIv(v)} />
     <div className="chartbox trade-review-chart">
-      {candles && data ? <CandleChart candles={candles} timezone={tz} fitKey={`${t.id}-${data.iv}`} drawKey={symbol} levels={levels} tf={{ options: TFS, value: iv, onChange: setIv }} position={{ side: t.side === 'BUY' ? 'long' : 'short', entry: t.openedAt, exit: t.closedAt ?? null, entryPrice: t.entry, stopLoss: t.sl, takeProfit: t.tp, exitPrice: t.exit ?? null } as any} />
+      {candles && data ? <CandleChart candles={candles} timezone={tz} fitKey={`${t.id}-${data.iv}`} drawKey={symbol} unit={unit} levels={levels} tf={{ options: TFS, value: iv, onChange: setIv }} position={{ side: t.side === 'BUY' ? 'long' : 'short', entry: t.openedAt, exit: t.closedAt ?? null, entryPrice: t.entry, stopLoss: t.sl, takeProfit: t.tp, exitPrice: t.exit ?? null } as any} />
         : err ? <div className="empty"><Quiet center icon="error" title="Chart gagal dimuat" /></div> : <div className="empty"><Spinner /></div>}
       {data && data.iv !== iv && !err ? <div className="cv-loading" aria-live="polite"><Spinner /></div> : null}
     </div>
