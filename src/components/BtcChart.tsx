@@ -4,6 +4,8 @@ import dynamic from 'next/dynamic';
 import { Seg, Spinner } from './Status';
 import type { Candle } from '@/lib/core/types';
 import { useLiveKline } from './liveTicks';
+import { useRadarItems } from './radarLive';
+import { pctId, xbHeld, xsHeld, type PairMarket } from '@/lib/core/radar-gauge';
 
 const CandleChart = dynamic(() => import('./CandleChart'), { ssr: false });
 
@@ -17,47 +19,26 @@ const get = (q: string) => Promise.any([
   fetch(`https://data-api.binance.vision/api/v3/klines?${q}`).then((r) => (r.ok ? r.json() : Promise.reject())),
 ]).then((rows) => (Array.isArray(rows) ? rows.map(toCandle) : null)).catch(() => null);
 
-/* The bot's BTC filters as they would be if H1 closed at the live price: the same maths and the same moment as the Radar
- * (lib/server/radar.ts), so the two never contradict each other. The bot itself decides at the H1 close.
- * SQZ-A BUY needs price > EMA20 and 4h > 0%; P12S SELL needs price < EMA50 and 24h >= -3%. */
-type Base = { e20: number; e50: number; ref4: number; ref24: number };
-const gateOf = (b: Base, px: number) => {
-  const e20 = (2 / 21) * px + (19 / 21) * b.e20, e50 = (2 / 51) * px + (49 / 51) * b.e50, r4 = px / b.ref4 - 1, r24 = px / b.ref24 - 1;
-  return { up20: px > e20, dn50: px < e50, r4, r24, buy: px > e20 && r4 > 0, sell: px < e50 && r24 >= -0.03 };
-};
-const emaLast = (v: number[], n: number) => { const a = 2 / (n + 1); let e = v[0]; for (let i = 1; i < v.length; i++) e = a * v[i] + (1 - a) * e; return e; };
-function useBtcBase() {
-  const [g, setG] = useState<Base | null>(null);
-  useEffect(() => {
-    let off = false;
-    const read = async () => {
-      if (document.visibilityState !== 'visible') return;
-      const rows = await Promise.any([
-        fetch('https://fapi.binance.com/fapi/v1/klines?symbol=BTCUSDT&interval=1h&limit=260').then((r) => (r.ok ? r.json() : Promise.reject())),
-        fetch('/api/klines?symbol=BTCUSDT&interval=1h&limit=260').then((r) => (r.ok ? r.json() : Promise.reject())).then((j) => j?.candles ?? Promise.reject()),
-      ]).catch(() => null);
-      if (off || !Array.isArray(rows)) return;
-      const now = Date.now(), cl = rows.filter((k: any[]) => Number(k[6]) < now).map((k: any[]) => Number(k[4]));
-      if (cl.length < 60) return;
-      setG({ e20: emaLast(cl, 20), e50: emaLast(cl, 50), ref4: cl[cl.length - 4], ref24: cl[cl.length - 24] });
-    };
-    read();
-    const id = window.setInterval(read, 60_000);
-    const vis = () => { if (document.visibilityState === 'visible') read(); };
-    document.addEventListener('visibilitychange', vis);
-    return () => { off = true; window.clearInterval(id); document.removeEventListener('visibilitychange', vis); };
-  }, []);
-  return g;
+/** Can the bot SELL / BUY at all right now? The same live numbers and gates as the Radar (radarLive), so the two never contradict each other. */
+function BotGate() {
+  const { view: v } = useRadarItems();
+  if (!v || v.btcDrop == null || v.btcDistEma20 == null || v.btcDistEma50 == null) return null;
+  const m: PairMarket = { btcDrop: v.btcDrop, btcDistEma50: v.btcDistEma50, btcDistEma20: v.btcDistEma20, topOn: v.confirm?.on !== false, top: v.confirm?.top ?? null, median: v.market?.median ?? null, spread: v.market?.spread ?? null };
+  const rows = [
+    { side: 'b', name: 'SQZ-A', act: 'BUY', held: xbHeld(m, { level: 1, hh20: 1 }, 1), ok: `BTC ${pctId(v.btcDistEma20)} dari EMA20 · pasar 72 jam ${m.median == null ? '–' : pctId(m.median, 1)}` },
+    { side: 's', name: 'P12S', act: 'SELL', held: xsHeld(m), ok: `BTC ${pctId(v.btcDistEma50)} dari EMA50 · 24 jam ${pctId(v.btcDrop)}` },
+  ];
+  return <div className="btc-gate" aria-label="Izin arah bot, harga live">
+    <div className="bg-cap">Izin arah bot, jika candle tutup sekarang</div>
+    {rows.map((r) => <div key={r.name} className={`bg-row ${r.held ? '' : 'on'}`}><span className={`hc-side op-badge ${r.side}`}>{r.act[0]}</span><span className="bg-t"><strong>{r.name} {r.held ? `${r.act} ditahan` : `boleh ${r.act}`}</strong><small>{r.held ? r.held.replace('Ditahan: ', '') : r.ok}</small></span><span className={r.held ? 'neg' : 'pos'}>{r.held ? '✗' : '✓'}</span></div>)}
+  </div>;
 }
-const pctS = (x: number) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(2)}%`;
 
 export default function BtcChart({ tz }: { tz: string }) {
   const [iv, setIv] = useState<Iv>('1h');
-  const base = useBtcBase();
   // candles with their timeframe: the chart stays mounted while another timeframe loads (keeps full screen and drawings)
   const [data, setData] = useState<{ iv: Iv; candles: Candle[] } | null>(null);
   const candles = data?.candles ?? null;
-  const px = candles?.[candles.length - 1]?.close, gate = base && px ? gateOf(base, px) : null;   // newest candle = live price on every timeframe
   const [err, setErr] = useState(false);
   useEffect(() => {
     let off = false; setErr(false);
@@ -84,11 +65,7 @@ export default function BtcChart({ tz }: { tz: string }) {
         {candles && data ? <CandleChart candles={candles} timezone={tz} fitKey={`btc-${data.iv}`} drawKey="BTCUSDT" initialBars={80} tf={{ options: IV, value: iv, onChange: setIv }} /> : err ? <div className="mute small" style={{ padding: 20 }}>Chart tidak bisa dimuat.</div> : <div style={{ padding: 20 }}><Spinner /></div>}
         {data && data.iv !== iv && !err ? <div className="cv-loading" aria-live="polite"><Spinner /></div> : null}
       </div>
-      {gate ? <div className="btc-gate" aria-label="Filter BTC untuk bot, harga live">
-        <div className="bg-cap">Izin arah bot menurut BTC, jika H1 tutup sekarang</div>
-        <div className={`bg-row ${gate.buy ? 'on' : ''}`}><span className="hc-side op-badge b">B</span><span className="bg-t"><strong>SQZ-A {gate.buy ? 'boleh BUY' : 'BUY ditahan'}</strong><small>BTC {gate.up20 ? '>' : '<'} EMA20 · 4 jam {pctS(gate.r4)}</small></span><span className={gate.buy ? 'pos' : 'neg'}>{gate.buy ? '✓' : '✗'}</span></div>
-        <div className={`bg-row ${gate.sell ? 'on' : ''}`}><span className="hc-side op-badge s">S</span><span className="bg-t"><strong>P12S {gate.sell ? 'boleh SELL' : 'SELL ditahan'}</strong><small>BTC {gate.dn50 ? '<' : '>'} EMA50 · 24 jam {pctS(gate.r24)}</small></span><span className={gate.sell ? 'pos' : 'neg'}>{gate.sell ? '✓' : '✗'}</span></div>
-      </div> : null}
+      <BotGate />
     </div>
   );
 }

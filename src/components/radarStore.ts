@@ -4,7 +4,7 @@
  * first slow call came back) and both always show the same list. */
 import { useEffect, useState } from 'react';
 
-/** one radar coin (bot 2026.12.16.2). Keys stay 'xs' (P12S-HF Direct SELL) and 'xb' (SQZ-A BUY) for the journal; 'l8' / 'ob' and the
+/** one radar coin (bot 2026.12.25.1). Keys stay 'xs' (P12S Direct SELL) and 'xb' (SQZ-A BUY) for the journal; 'l8' / 'ob' and the
  *  stages 'wait_green' / 'rtx' are retired and only kept so an old cached list still renders. */
 export interface RadarItemView {
   sym: string;
@@ -28,7 +28,7 @@ export interface RadarItemView {
   fundSet?: number | null;
   fundCur?: number | null;
   fundOk?: boolean;
-  /** SQZ-A, last closed H1: volume vs the 168 h average, taker-buy share of the quote volume, and green body/range ratio */
+  /** SQZ-A, last 60 closed minutes: volume vs the 168 h average, taker-buy share of the quote volume, and green body/range ratio */
   vs1?: number | null;
   tbr1?: number | null;
   br1?: number | null;
@@ -39,40 +39,38 @@ export interface RadarItemView {
   h4Lo3?: number | null;
   bodyAtr?: number | null;
   br4?: number | null;
-  /** active 4h cooldown remaining (ms), populated identically for Kantor & Trade */
+  /** all-account long/short ratio of the coin (SQZ-A: only read when the 20-day high is far) */
+  ls?: number | null;
+  /** SQZ-A: 20-day high, and the first 45 minutes (closed) of the hour that the next 15-minute check looks at */
+  hh20?: number | null;
+  win?: { o: number; hi: number; lo: number; qv: number; tb: number } | null;
+  /** cooldown remaining (ms; P12S 4 h, SQZ-A 1 h), populated identically for Kantor & Trade */
   cdMs?: number;
 }
-/** live regime filters: BTC top-trader L/S (P12S, with confirm_live), BTC 4 h return (SQZ-A) */
-export interface RadarConfirmView {
-  on: boolean;
-  top: number | null;
-  btcRet4?: number | null;
-  retail?: number | null;
-  retailMean?: number | null;
-}
+/** live orderflow filter: BTC top-trader L/S (P12S, with confirm_live) */
+export interface RadarConfirmView { on: boolean; top: number | null }
 export interface RadarL8View { on: boolean; br2: number | null; div: number | null; ready: boolean }
 export interface RadarView {
   bar: number;
   builtAt: number;
   items: RadarItemView[];
-  btcUp: boolean;
   btcDrop: number | null;
-  btcRet4?: number | null;
   btcRef24?: number | null;
-  btcRef4?: number | null;
   btcEma20?: number | null;
   btcEma50?: number | null;
   btcDistEma20?: number | null;
   btcDistEma50?: number | null;
+  /** 72 h returns of all liquid coins at the last full hour: median and 75th minus 25th percentile */
+  market?: { median: number; spread: number; n: number } | null;
   confirm?: RadarConfirmView | null;
   l8?: RadarL8View | null;
   building?: boolean;
 }
 export interface RadarState { view: RadarView | null; err: boolean }
 
-const KEY = 'radar-view-v10', MAX_AGE = 12 * 3_600_000;
+const KEY = 'radar-view-v11', MAX_AGE = 12 * 3_600_000;
 let state: RadarState = { view: null, err: false };
-if (typeof window !== 'undefined') try { localStorage.removeItem('radar-view-v9'); localStorage.removeItem('radar-view-v8'); const s = localStorage.getItem(KEY); const v = s ? JSON.parse(s) as RadarView & { savedAt?: number } : null; if (v && Date.now() - (v.savedAt ?? 0) < MAX_AGE) state = { view: v, err: false }; } catch { /* private mode / no storage */ }
+if (typeof window !== 'undefined') try { localStorage.removeItem('radar-view-v10'); localStorage.removeItem('radar-view-v9'); const s = localStorage.getItem(KEY); const v = s ? JSON.parse(s) as RadarView & { savedAt?: number } : null; if (v && Date.now() - (v.savedAt ?? 0) < MAX_AGE) state = { view: v, err: false }; } catch { /* private mode / no storage */ }
 const subs = new Set<(s: RadarState) => void>();
 let timer = 0, busy = false, started = false, asked = 0;
 

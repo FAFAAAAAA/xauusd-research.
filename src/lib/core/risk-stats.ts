@@ -11,10 +11,9 @@ export interface RiskStats {
   worstYearR: number; worst12mR: number; maxOpen: number; medianSl: number; p25Sl: number; p75Sl: number;
 }
 export const RISK_STATS: Record<'v1' | 'v2' | 'v3' | 'v1v2' | 'v1v2v3' | 'nas' | 'btc' | 'alt' | 'snr' | 'bz' | 'p2' | 'xsxb', RiskStats> = {
-  // PAIR A = P12S (SELL, cap 8) + SQZ-A (BUY, cap 6), total cap 12, Pure 1:2 TP/SL, Perisai BTC H1 EMA + TopLS >= 1.15 (frozen v2026.12.16.2 rules).
-  // Exact M30+H1 live-fidelity replay on 154 Binance USDT-M coins, Jan 2020 – Nov 2026 (6.6 yr, VIP0 + slippage + real funding).
-  // medianSl / p25Sl / p75Sl = SL in % of price. Generated 18 Dec 2026.
-  "xsxb": {"trades": 1810, "years": 6.6, "perMonth": 22.69, "winRate": 0.4508, "avgR": 0.3112, "perMonthR": 7.062, "maxDdR": 32.2, "maxLossStreak": 19, "worstMonthR": -13.8, "bestMonthR": 60.2, "negMonthsPct": 0.362, "worstYearR": -2.5, "worst12mR": -8.9, "maxOpen": 11, "medianSl": 3.62, "p25Sl": 2.74, "p75Sl": 4.42},
+  // P12S (SELL, cap 8) + SQZ-A (BUY, cap 6), 12 together, Pure 1:2 TP/SL (bot 2026.12.25.1). 665 Binance USDT-M coins, 15-minute candles,
+  // Jan 2021 – Dec 2026, real funding, 0.32% round-trip cost, mean of four hour grids. medianSl / p25Sl / p75Sl = SL in % of price. 25 Dec 2026.
+  "xsxb": {"trades": 2310, "years": 6.0, "perMonth": 31.91, "winRate": 0.4676, "avgR": 0.3242, "perMonthR": 10.311, "maxDdR": 30.1, "maxLossStreak": 24, "worstMonthR": -15.3, "bestMonthR": 77.4, "negMonthsPct": 0.292, "worstYearR": 25.5, "worst12mR": 14.2, "maxOpen": 12, "medianSl": 3.63, "p25Sl": 2.89, "p75Sl": 4.25},
   // IQBA = IFVG + SQZ + BIGB + ALTS (bot 2026.12.06.2, equal risk per trade, max 3 per strategy, max 10 open),
   // 155 Binance coins M30, Jan 2021 - Oct 2026, fee + slippage + real funding (6 Dec 2026).
   // medianSl / p25Sl / p75Sl = SL in % of price.
@@ -181,7 +180,7 @@ export const RISK_META: Record<keyof typeof RISK_STATS, { contract: number; minL
   snr: { contract: 1, minLot: 0, period: '2020–2026', unit: '%', broker: 'Binance', noLot: true },   // many coins → no single lot; % risk only
   bz: { contract: 1, minLot: 0, period: '2020–2026', unit: '%', broker: 'Binance', noLot: true },
   p2: { contract: 1, minLot: 0, period: '2021–2026', unit: '%', broker: 'Binance', noLot: true },
-  xsxb: { contract: 1, minLot: 0, period: '2020–2026', unit: '%', broker: 'Binance', noLot: true },
+  xsxb: { contract: 1, minLot: 0, period: '2021–2026', unit: '%', broker: 'Binance', noLot: true },
 };
 /** Owner-facing rule: the historical max drawdown should stay at or below this share of the capital. */
 export const IDEAL_DD_SHARE = 0.4;

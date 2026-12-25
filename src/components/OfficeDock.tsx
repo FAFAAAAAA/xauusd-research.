@@ -18,7 +18,7 @@ export default function OfficeDock({ full = false, onSwipe }: { full?: boolean; 
   const [now, setNow] = useState(() => Date.now());
   const btcDay = useBtcDay();
   const btc = btcDay?.pct ?? null;           // Bitcoin % today (00:00 UTC), left side of the wall board
-  const btc24 = btcDay?.pct24 ?? null;       // Bitcoin 24h % (matches P12S -3% gate), right side of the wall board
+  const btc24 = btcDay?.pct24 ?? null;       // Bitcoin 24h % (matches P12S -5% gate), right side of the wall board
   useEffect(() => {
     const load = () => call<OfficeData>('/api/journal').then(setJ).catch(() => {});
     load();

@@ -3,8 +3,8 @@ import { useState } from 'react';
 import { Seg } from './Status';
 
 /* Modern visual strategy dossier (opened when tapping any strategy card on the Trade page).
- * Active crypto pair (bot 2026.12.16.2): P12S-HF Direct SELL (xs, n6 >=$30M BTC H1<EMA50 cap 8) + SQZ-A BUY (xb, CD4 BR>=45% BTC H1>EMA20 cap 6), gross 12,
- * 2-Lab forensic audit 16 Dec 2026, 154 coins 2023 to Nov 2026, M30 + VIP0 fees + real funding + settlement-hour live proxy, Pure 1:2. Older crypto dossiers keep the numbers of their own tests:
+ * Active crypto pair (bot 2026.12.25.1): P12S Direct SELL (xs, cap 8) + SQZ-A BUY (xb, cap 6), 12 together, Pure 1:2. Numbers: 665 coins Jan 2021 to Dec 2026,
+ * 15-minute candles, real funding, 0.32% round-trip cost, mean of four hour grids (25 Dec 2026). Older crypto dossiers keep the numbers of their own tests:
  * 155 Binance coins Jan 2021 – Oct 2026, fee + slippage + real funding, 4-strategy portfolio (max 3/strat, cap 10, equal risk 1R).
  * Forex numbers: Exness Raw Spread + swap (2004–2026 gold, 2018–2026 Nasdaq). Backtest results are not a promise. */
 
@@ -48,66 +48,69 @@ export const STRATEGY_INFO: Record<string, StrategyDossier> = {
     tf: 'H4 → H1',
     schedule: 'Tiap 1 jam · saat H1 tutup',
     entry: 'Candle H4 berjalan merah kuat tutup di bawah low 6 candle H4 · Market SELL langsung saat H1 tutup, tanpa retest',
-    concept: 'Altcoin likuid yang sedang tren turun menjebol low 6 candle H4 dengan candle merah kuat. Bot langsung Market SELL saat H1 tutup, hanya bila funding masih ≥ 0 (pasar ramai long) dan trader besar BTC belum condong short. Target murni 1:2.',
-    coins: 'Altcoin USDT perpetual (bukan BTC), volume 30 hari ≥ $30 juta/hari',
-    rr: 'RR 1:2',
-    rrRatio: 2,
-    slRange: 'median 3,63%',
-    tpRange: 'median 7,26%',
-    holdShort: 'Med 24 jam',
-    sl: 'entry + 1,4 × ATR14 H4 · jarak 0,4% sampai 5% (di luar itu dilewati)',
-    tp: '2 × jarak SL · SL/TP di server Binance, tanpa partial dan tanpa BE',
-    timeStop: 'Tidak ada. 100% SL/TP · median tahan 24 jam',
-    quota: 'Bawaan maks 8 posisi (atur 0 sampai 8)',
-    priority: 'Kaki SELL · risiko 1R per posisi · jeda 4 jam per koin',
-    steps: [
-      { title: 'Koin likuid & tren turun', desc: 'Volume 30 hari ≥ $30 juta/hari dan candle D1 tutup di bawah EMA50 D1. Perisai BTC: BTC H1 tutup di bawah EMA50 H1 dan BTC 24 jam ≥ −3%.' },
-      { title: 'Jebol low 6 candle H4', desc: 'Candle H4 berjalan (4 jam terakhir) merah kuat: body ≥ 1,2 × ATR14 H4 dan ≥ 45% panjang candle, tutup di bawah low 6 candle H4 sebelumnya.' },
-      { title: 'Orderflow searah', desc: 'L/S posisi top trader BTC ≥ 1,15 (saklar Konfirmasi), dan funding ganda ≥ 0: funding terakhir yang sudah dibayar dan perkiraan funding berjalan. Data tidak terbaca berarti dilewati.' },
-      { title: 'Market SELL langsung', desc: 'Masuk saat H1 tutup, tanpa menunggu pantulan. Jeda 4 jam per koin dimulai sejak sinyal bentuk H4 valid (termasuk saat ditahan funding) agar tidak telat kejar harga.' },
-    ],
-    facts: [['Win Rate', '47,1%'], ['Trade / bln', '15–24'], ['Profit Factor', '1,67'], ['Total 7 thn', '+418,6R'], ['Max DD', '36,0R'], ['Risiko aman', '0,30%']],
-    extra: [['Jumlah trade', '1.137 (7 thn)'], ['PF 2× biaya', '1,55'], ['2023–26 PF', '1,63 (+410R)'], ['Perturbasi ±18%', 'PF med ~1,39']],
-    years: [['2021', 13], ['2022', -9], ['2023', 85], ['2024', 141], ['2025', 138], ['2026', 57]],
-    period: '2020–Nov 2026 (7 thn, TopLS utuh 2023–26) · 154 koin · M30+H1 perp · biaya VIP0 + funding nyata',
-    strengths: 'Perisai BTC H1 < EMA50 membuang trade lawan arus BTC, lolos uji 6 koin delisted (LUNA/FTT/SRM/WAVES/OMG), dan 100% dari 24 perturbasi acak ±18% tetap profit.',
-    risks: 'Semester 2026 H2 sempat datar (−1,1R gabungan) dan 2020 bull ekstrem rugi ringan. Saat BTC mendadak V-reversal, posisi SELL bisa kena SL bersamaan. Pakai risiko awal 0,30% & rem saldo −20%.',
-    note: 'Kaki SELL bot 2026.12.18.3 (aturan beku sejak v2026.12.16.2 · Pure 1:2). Ekspektasi realistis live sekitar PF 1,35–1,45; review tiap 100 trade.',
-  },
-  xb: {
-    name: 'SQZ-A',
-    subtitle: 'BUY squeeze · Tembus high 24j + body ≥ 45% + vol 1,5× + funding ≤ 0 · Pure 1:2',
-    side: 'BUY',
-    pattern: 'sqza',
-    tf: 'H1',
-    schedule: 'Tiap 1 jam · saat H1 tutup',
-    entry: 'H1 hijau kuat (body ≥ 45%) tutup di atas high 24 jam dengan volume ≥ 1,5× dan pembeli agresif ≥ 53% · Market BUY langsung',
-    concept: 'Saat pasar ramai short (funding ≤ 0), altcoin yang tren naik lalu menembus high 24 jam dengan candle hijau kuat, lonjakan volume, dan pembeli agresif sering memaksa short menutup posisi. Bot langsung Market BUY saat H1 tutup, target murni 1:2.',
+    concept: 'Altcoin likuid yang sedang tren turun menjebol low 6 candle H4 dengan candle merah kuat. Bot langsung Market SELL saat H1 tutup, hanya bila funding masih ≥ 0 (pasar ramai long), trader besar BTC belum condong short, dan pasar tidak sedang tidur. Target murni 1:2.',
     coins: 'Altcoin USDT perpetual (bukan BTC), volume 30 hari ≥ $20 juta/hari',
     rr: 'RR 1:2',
     rrRatio: 2,
-    slRange: 'median 3,38%',
-    tpRange: 'median 6,76%',
-    holdShort: 'Med 11 jam',
+    slRange: 'median 3,36%',
+    tpRange: 'median 6,72%',
+    holdShort: 'Med 18 jam',
+    sl: 'entry + 1,2 × ATR14 H4 · jarak 1,5% sampai 4,3% (di luar itu dilewati)',
+    tp: '2 × jarak SL · SL/TP di server Binance, tanpa partial dan tanpa BE',
+    timeStop: 'Tidak ada. 100% SL/TP · median tahan 18 jam',
+    quota: 'Bawaan maks 8 posisi (atur 0 sampai 8) · koin dengan rasio akun < 2 maks 2',
+    priority: 'Kaki SELL · risiko 1R per posisi · jeda 4 jam per koin',
+    steps: [
+      { title: 'Koin likuid & tren turun', desc: 'Volume 30 hari ≥ $20 juta/hari dan candle D1 tutup di bawah EMA50 D1.' },
+      { title: 'Pasar mendukung', desc: 'BTC H1 tutup di bawah EMA50 H1, BTC 24 jam ≥ −5% (lewat dari itu sudah telat), dan jarak antar koin 72 jam ≥ 4,5% (pasar tidak tidur).' },
+      { title: 'Jebol low 6 candle H4', desc: 'Candle H4 berjalan (4 jam terakhir) merah kuat: body ≥ 1,2 × ATR14 H4 dan ≥ 45% panjang candle, tutup di bawah low 6 candle H4 sebelumnya.' },
+      { title: 'Orderflow searah', desc: 'L/S posisi top trader BTC ≥ 1,15 (saklar Konfirmasi), dan funding ganda ≥ 0: funding terakhir yang sudah dibayar dan perkiraan funding berjalan. Data tidak terbaca berarti dilewati.' },
+      { title: 'Market SELL langsung', desc: 'Masuk saat H1 tutup, tanpa menunggu pantulan. Jeda 4 jam per koin dimulai sejak bentuk candle H4 valid (termasuk saat ditahan funding) agar tidak telat kejar harga.' },
+    ],
+    facts: [['Win Rate', '46,7%'], ['Trade / bln', '19'], ['Profit Factor', '1,52'], ['Total 6 thn', '+411R'], ['Max DD', '40R'], ['Median tahan', '18 jam']],
+    extra: [['Jumlah trade', '1.357 (6 thn)'], ['PF biaya 0,16%', '1,64'], ['PF biaya 0,6%', '1,34'], ['SL beruntun', '25']],
+    years: [['2021', 11], ['2022', -4], ['2023', -10], ['2024', 175], ['2025', 186], ['2026', 54]],
+    period: 'Jan 2021–Des 2026 · 665 koin · candle 15 menit · biaya 0,32% + funding nyata',
+    strengths: 'Tetap untung dengan biaya 2× lipat, bertahan di data 2018–2020 yang tidak dipakai memilih aturan, dan angka tetangganya (SL 1,1–1,4 ATR, batas BTC −3% sampai −6%) hasilnya mirip.',
+    risks: 'Saat BTC berbalik naik mendadak, beberapa SELL bisa kena SL bersamaan. Drawdown terdalam SELL di backtest: Juni 2023–Januari 2024 (terburuk 55R). Tahun 2022 dan 2023 rugi tipis.',
+    note: 'Kaki SELL bot 2026.12.25.1. Angka ini dipilih dari banyak percobaan, jadi perkirakan hasil live lebih rendah (WR 43–46%).',
+  },
+  xb: {
+    name: 'SQZ-A',
+    subtitle: 'BUY breakout · Tembus high 6j + volume 2× + funding ≤ 0 · Pure 1:2',
+    side: 'BUY',
+    pattern: 'sqza',
+    tf: '60 mnt',
+    schedule: 'Tiap 15 menit · memakai 60 menit terakhir',
+    entry: '60 menit terakhir hijau kuat (body ≥ 45%) tutup di atas high 6 jam dengan volume ≥ 2× dan pembeli agresif ≥ 53% · Market BUY langsung',
+    concept: 'Saat pasar ramai short (funding ≤ 0), altcoin yang tren naik lalu menembus high 6 jam di dekat puncak 20 hari, dengan lonjakan volume dan pembeli agresif, sering memaksa short menutup posisi. Bot langsung Market BUY saat candle tutup, target murni 1:2.',
+    coins: 'Altcoin USDT perpetual (bukan BTC), volume 30 hari ≥ $20 juta/hari',
+    rr: 'RR 1:2',
+    rrRatio: 2,
+    slRange: 'median 4,65%',
+    tpRange: 'median 9,30%',
+    holdShort: 'Med 9 jam',
     sl: 'entry − 2,0 × ATR14 H1 · jarak 0,4% sampai 12%',
     tp: '2 × jarak SL · SL/TP di server Binance, tanpa partial dan tanpa BE',
-    timeStop: 'Tidak ada. 100% SL/TP · median tahan 11 jam',
+    timeStop: 'Tidak ada. 100% SL/TP · median tahan 9 jam',
     quota: 'Bawaan maks 6 posisi (atur 0 sampai 6)',
-    priority: 'Kaki BUY · urut lonjakan volume, maks 8 kandidat/jam · jeda 4 jam per koin',
+    priority: 'Kaki BUY · urut lonjakan volume, maks 8 kandidat per cek · jeda 4 jam per koin',
     steps: [
-      { title: 'Koin likuid & tren naik', desc: 'Volume 30 hari ≥ $20 juta/hari, candle D1 tutup di atas EMA20 D1. Perisai BTC: BTC H1 tutup di atas EMA20 H1 dan BTC 4 jam hijau (> 0%).' },
-      { title: 'Tembus high 24 jam (body kuat)', desc: 'Candle H1 hijau kuat dengan body ≥ 45% panjang candle dan tutup di atas high 24 jam sebelumnya.' },
-      { title: 'Tenaga beli nyata', desc: 'Volume H1 ≥ 1,5 × rata-rata 168 jam (7 hari) dan pembeli agresif (taker buy) ≥ 53% dari nilai transaksi H1.' },
+      { title: 'Koin likuid & tren naik', desc: 'Volume 30 hari ≥ $20 juta/hari, candle D1 tutup di atas EMA20 D1.' },
+      { title: 'Pasar mendukung', desc: 'BTC di atas EMA20 (candle 60 menit) dan pasar belum naik terlalu tinggi: median kenaikan koin 72 jam < 7%.' },
+      { title: 'Tembus high 6 jam (body kuat)', desc: '60 menit terakhir hijau kuat dengan body ≥ 45% panjang candle dan tutup di atas high 6 jam sebelumnya. Dicek tiap 15 menit.' },
+      { title: 'Tempat yang tepat', desc: 'Harga paling jauh 2% di bawah puncak 20 hari, atau rasio akun koin ≤ 0,6 (orang ramai short).' },
+      { title: 'Tenaga beli nyata', desc: 'Volume 60 menit ≥ 2 × rata-rata 168 jam (7 hari) dan pembeli agresif (taker buy) ≥ 53% dari nilai transaksi.' },
       { title: 'Funding ganda ≤ 0', desc: 'Funding terakhir yang sudah dibayar dan perkiraan funding berjalan sama-sama ≤ 0. Data tidak terbaca berarti dilewati.' },
-      { title: 'Market BUY langsung', desc: 'Masuk saat H1 tutup. Bila sinyal banyak, lonjakan volume terbesar didahulukan (maks 8 kandidat per jam). Jeda 4 jam per koin.' },
+      { title: 'Market BUY langsung', desc: 'Masuk saat candle 15 menit tutup. Bila sinyal banyak, lonjakan volume terbesar didahulukan. Jeda 4 jam per koin.' },
     ],
-    facts: [['Win Rate', '43,2%'], ['Trade / bln', '7,7'], ['Profit Factor', '1,45'], ['Total 7 thn', '+160,5R'], ['Max DD', '17,8R'], ['Risiko aman', '0,30%']],
-    extra: [['Jumlah trade', '609 (7 thn)'], ['PF 2× biaya', '1,34'], ['2023–26 PF', '1,67 (+144R)'], ['Uji acak >p97', '5/7 tahun']],
-    years: [['2020', 0], ['2021', 12], ['2022', 4], ['2023', 44], ['2024', 24], ['2025', 49], ['2026', 27]],
-    period: '2020–Nov 2026 (7 thn penuh) · 154 koin · M30+H1 perp · biaya VIP0 + funding nyata',
-    strengths: 'Tidak pernah rugi di satu tahun pun selama 7 tahun (2020–2026), mengalahkan kontrol entry acak di atas persentil 97,8% pada 5 dari 7 tahun (termasuk bear market 2022), dan lolos uji 6 koin delisted.',
-    risks: 'Frekuensi lebih jarang (~7,7/bln) karena ketat butuh funding ≤ 0 & BTC H1 > EMA20; di 2020–2022 hasil lebih tipis (+16,6R, DD 17,8R) dibanding 2023–2026.',
-    note: 'Kaki BUY bot 2026.12.18.3 (aturan beku sejak v2026.12.16.2 · Pure 1:2). Hasil live biasanya lebih rendah dari backtest; pakai risiko awal 0,30%.',
+    facts: [['Win Rate', '46,8%'], ['Trade / bln', '13'], ['Profit Factor', '1,63'], ['Total 6 thn', '+328R'], ['Max DD', '15R'], ['Median tahan', '9 jam']],
+    extra: [['Jumlah trade', '953 (6 thn)'], ['PF biaya 0,16%', '1,74'], ['PF biaya 0,6%', '1,46'], ['SL beruntun', '14']],
+    years: [['2021', 15], ['2022', 49], ['2023', 144], ['2024', 39], ['2025', 36], ['2026', 46]],
+    period: 'Jan 2021–Des 2026 · 665 koin · candle 15 menit · biaya 0,32% + funding nyata',
+    strengths: 'Untung di keenam tahun dan tetap untung dengan biaya 2× lipat.',
+    risks: 'Butuh funding ≤ 0, jadi ada minggu tanpa BUY sama sekali. Hampir separuh untungnya datang dari 2023.',
+    note: 'Kaki BUY bot 2026.12.25.1. Angka ini dipilih dari banyak percobaan, jadi perkirakan hasil live lebih rendah (WR 43–46%).',
   },
   l8: {
     name: 'L8',
@@ -518,9 +521,9 @@ function PatternDiagram({ s }: { s: StrategyDossier }) {
   });
   const direct = s.pattern === 'p12s' || s.pattern === 'sqza';
   const label = s.pattern === 'p12s'
-    ? 'Ilustrasi P12S: candle H4 merah kuat tutup di bawah low 6 candle, Market SELL langsung saat H1 tutup tanpa retest, SL 1,4 ATR di atas, TP 2R di bawah. Syarat: funding minimal 0, L/S top trader BTC minimal 1,15, BTC H1 di bawah EMA50 dan BTC 24 jam tidak turun lebih dari 3%'
+    ? 'Ilustrasi P12S: candle H4 merah kuat tutup di bawah low 6 candle, Market SELL langsung saat H1 tutup tanpa retest, SL 1,2 ATR di atas, TP 2R di bawah. Syarat: funding minimal 0, L/S top trader BTC minimal 1,15, BTC H1 di bawah EMA50 dan BTC 24 jam tidak turun lebih dari 5%'
     : s.pattern === 'sqza'
-      ? 'Ilustrasi SQZ-A: candle H1 hijau kuat (body minimal 45%) tutup di atas high 24 jam dengan volume minimal 1,5 kali rata-rata, Market BUY langsung saat H1 tutup, SL 2 ATR di bawah, TP 2R di atas. Syarat: funding maksimal 0, pembeli agresif minimal 53%, BTC H1 di atas EMA20 dan BTC 4 jam hijau'
+      ? 'Ilustrasi SQZ-A: candle 60 menit hijau kuat (body minimal 45%) tutup di atas high 6 jam dengan volume minimal 2 kali rata-rata, Market BUY langsung saat candle 15 menit tutup, SL 2 ATR di bawah, TP 2R di atas. Syarat: funding maksimal 0, pembeli agresif minimal 53%, BTC di atas EMA20'
       : `Ilustrasi pola ${s.name}`;
 
   return (
@@ -542,7 +545,7 @@ function PatternDiagram({ s }: { s: StrategyDossier }) {
           {c(158, 40, 80, 37, 84, false)}
           <text x="158" y="30" textAnchor="middle" className="si-lbl m">H4 merah kuat</text>
           <line x1="150" y1="44" x2="306" y2="44" stroke="var(--down)" strokeWidth="1.2" strokeDasharray="4 3" />
-          <text x="304" y="39" textAnchor="end" className="si-lbl d">SL 1,4 ATR</text>
+          <text x="304" y="39" textAnchor="end" className="si-lbl d">SL 1,2 ATR</text>
           <line x1="150" y1="120" x2="306" y2="120" stroke="var(--up)" strokeWidth="1.2" strokeDasharray="4 3" />
           <text x="304" y="115" textAnchor="end" className="si-lbl u">TP 2R</text>
           <path d="M168 84 Q 218 100, 260 113" fill="none" stroke="var(--mute)" strokeWidth="1.4" strokeDasharray="3 3" />
@@ -551,9 +554,9 @@ function PatternDiagram({ s }: { s: StrategyDossier }) {
           <text x="206" y="77" className="si-lbl m">saat H1 tutup</text>
           {gates(130, ['Funding ≥ 0', 'L/S top ≥ 1,15', 'BTC < EMA50'])}
         </> : s.pattern === 'sqza' ? <>
-          {/* prior 24 h high, quiet candles under it, then a green H1 closing above with a volume surge: BUY at once on that close */}
+          {/* high of the 6 hours before, quiet candles under it, then a green 60-minute candle closing above with a volume surge: BUY at once on that close */}
           <line x1="10" y1="64" x2="150" y2="64" stroke="var(--ink)" strokeWidth="1.1" strokeDasharray="3 2" opacity="0.6" />
-          <text x="12" y="58" className="si-lbl m">High 24 jam</text>
+          <text x="12" y="58" className="si-lbl m">High 6 jam</text>
           {c(30, 86, 78, 74, 90, true)}
           {c(52, 78, 84, 70, 88, false)}
           {c(74, 84, 76, 69, 88, true)}
@@ -568,11 +571,11 @@ function PatternDiagram({ s }: { s: StrategyDossier }) {
           <path d="M176 46 Q 220 30, 260 18" fill="none" stroke="var(--mute)" strokeWidth="1.4" strokeDasharray="3 3" />
           <circle cx="166" cy="50" r="4" fill="var(--ink)" />
           <text x="178" y="54" className="si-lbl k">BUY</text>
-          <text x="206" y="54" className="si-lbl m">saat H1 tutup</text>
+          <text x="206" y="54" className="si-lbl m">saat candle tutup</text>
           <line x1="10" y1="124" x2="196" y2="124" stroke="var(--line-2)" strokeWidth="1" />
           {[30, 52, 74, 96, 118, 140].map((x, i) => <rect key={x} x={x - 4.5} y={124 - [6, 5, 7, 5, 6, 5][i]} width="9" height={[6, 5, 7, 5, 6, 5][i]} rx="1.5" fill="var(--mute)" />)}
           <rect x={161.5} y={100} width="9" height="24" rx="1.5" fill="var(--ink)" />
-          <text x="180" y="116" className="si-lbl m">Volume ≥ 1,5×</text>
+          <text x="180" y="116" className="si-lbl m">Volume ≥ 2×</text>
           {gates(130, ['Funding ≤ 0', 'Pembeli ≥ 53%', 'BTC > EMA20'])}
         </> : s.pattern === 'ifvg' ? <>
           {/* Declining EMA50 above */}

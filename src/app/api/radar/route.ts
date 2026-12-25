@@ -9,14 +9,14 @@ export const maxDuration = 60;
 const H1 = 3_600_000;
 
 /** Coins close to a bot signal (P12S Direct + SQZ-A, public Binance data, bot rules), plus the live orderflow/regime filters.
- *  Levels rebuilt once per H1 candle; live prices, funding & BTC 24h/4h updated on every call.
+ *  BUY levels rebuilt every 15 minutes, SELL levels and market numbers every hour; live prices, funding & BTC 24h updated on every call.
  *  The rebuild runs AFTER the response, so the page never waits on it:
  *  callers get the last levels (or an empty "being prepared" answer) and see the new ones on the next poll. */
 export async function GET() {
   return api(async (db) => {
     const now = Date.now(), bar = radarBar(now);
     const data = await repo.getAppSetting<RadarData | null>(db, 'radar_cache', null);
-    // a new H1 close (a minute after the close so Binance has it) or a stale / older-version / missing cache: rebuild once
+    // a new 15-minute close (a minute after the close so Binance has it) or a stale / older-version / missing cache: rebuild once
     const stale = !data || data.v !== RADAR_VERSION || (data.bar !== bar && now - bar > 60_000) || now - data.builtAt > H1 + 600_000;
     let building = false;
     if (stale) {
@@ -34,11 +34,10 @@ export async function GET() {
             const fresh = await buildRadar(Date.now(), {
               xs: on('xs_enabled') && cap('max_xs_positions', 8) > 0,
               xb: on('xb_enabled') && cap('max_xb_positions', 6) > 0,
-              l8: false,                                  // L8 removed from the bot (2026.12.12.3)
               cf: on('confirm_live'),
-            });
+            }, data);
             // Binance refused / timed out on many coins (rate limit, slow network): keep the last good levels and try again in
-            // ~90 s (the lock stays) instead of saving a half-empty radar until the next H1 close
+            // ~90 s (the lock stays) instead of saving a half-empty radar until the next 15-minute close
             const bad = (fresh.failed ?? 0) > Math.max(3, 0.2 * (fresh.tried ?? 0));
             if (bad && data && data.v === RADAR_VERSION && Date.now() - data.builtAt < 2 * H1) {
               await repo.logSystemError(db2, 'radar', `radar: ${fresh.failed}/${fresh.tried} koin gagal dibaca dari Binance, data lama dipakai, dicoba lagi`, {});
@@ -53,7 +52,7 @@ export async function GET() {
         });
       }
     }
-    if (!data || data.v !== RADAR_VERSION) return { bar, builtAt: 0, items: [], btcUp: false, btcDrop: null, confirm: null, l8: null, building: true };
+    if (!data || data.v !== RADAR_VERSION) return { bar, builtAt: 0, items: [], btcDrop: null, confirm: null, l8: null, building: true };
     const ob = await repo.getAppSetting<ObRadar | null>(db, 'ob_radar', null);
     return { ...(await radarView(data, now, ob)), building };
   });

@@ -1,3 +1,52 @@
+/** Entry gates of the live pair (bot 2026.12.25.1). One copy for the server radar, the live list, the coin sheet, Info radar and the
+ *  Bitcoin chart, so no two places can disagree about "ditahan" and "lolos". */
+export const PAIR = {
+  btc24: -0.05, top: 1.15, calm: 0.045, crowd: 2, crowdSlots: 2, body4: 1.2, br4: 0.45,          // P12S SELL
+  hot: 0.07, short: 0.6, near20: -0.02, vol: 2, taker: 0.53, body1: 0.45,                        // SQZ-A BUY
+  cdH: { xs: 4, xb: 4 } as Record<string, number>,
+} as const;
+
+/** the market as both parts see it; null = not readable, and the bot then skips the signal */
+export interface PairMarket {
+  btcDrop: number | null; btcDistEma50: number | null; btcDistEma20: number | null;
+  topOn: boolean; top: number | null;
+  /** 72 h returns of all liquid coins: median, and the distance between the 75th and 25th percentile */
+  median: number | null; spread: number | null;
+}
+const num = (x: number, dp: number) => Math.abs(x).toFixed(dp).replace('.', ',');
+export const pctId = (x: number, dp = 2) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${num(x * 100, dp)}%`;
+
+/** why P12S would not SELL now (undefined = nothing in the way) */
+export function xsHeld(m: PairMarket, fundOk?: boolean): string | undefined {
+  if (m.btcDrop == null) return 'Ditahan: BTC 24 jam belum terbaca';
+  if (m.btcDrop < PAIR.btc24) return `Ditahan: BTC ${pctId(m.btcDrop)} dalam 24 jam (batas −5%)`;
+  if (m.btcDistEma50 == null) return 'Ditahan: EMA50 BTC belum terbaca';
+  if (m.btcDistEma50 >= 0) return `Ditahan: BTC H1 di atas EMA50 (${pctId(m.btcDistEma50)})`;
+  if (m.spread == null) return 'Ditahan: keadaan pasar 72 jam belum terbaca';
+  if (m.spread < PAIR.calm) return `Ditahan: pasar terlalu tenang (jarak antar koin ${num(m.spread * 100, 1)}%, perlu ≥ 4,5%)`;
+  if (m.topOn && m.top != null && m.top < PAIR.top) return `Ditahan: L/S top trader BTC ${num(m.top, 2)} di bawah 1,15`;
+  if (fundOk === false) return 'Ditahan: funding negatif (P12S butuh settled & berjalan ≥ 0)';
+  return undefined;
+}
+
+/** SQZ-A: how far the entry would be from the 20-day high (entry = at or above the 6 h high) and whether that, or a short crowd, is enough */
+export function sqzRoom(it: { level: number; hh20?: number | null; ls?: number | null }, price: number | null): { d20: number | null; ok: boolean } {
+  const d20 = it.hh20 ? Math.max(price ?? 0, it.level) / it.hh20 - 1 : null;
+  return { d20, ok: (d20 != null && d20 > PAIR.near20) || (it.ls != null && it.ls <= PAIR.short) };
+}
+
+/** why SQZ-A would not BUY now (undefined = nothing in the way) */
+export function xbHeld(m: PairMarket, it: { level: number; hh20?: number | null; ls?: number | null }, price: number | null, fundOk?: boolean): string | undefined {
+  if (m.btcDistEma20 == null) return 'Ditahan: EMA20 BTC belum terbaca';
+  if (m.btcDistEma20 <= 0) return `Ditahan: BTC di bawah EMA20 (${pctId(m.btcDistEma20)})`;
+  if (m.median == null) return 'Ditahan: keadaan pasar 72 jam belum terbaca';
+  if (m.median >= PAIR.hot) return `Ditahan: pasar sudah naik terlalu tinggi (median 72 jam ${pctId(m.median, 1)}, batas +7%)`;
+  if (fundOk === false) return 'Ditahan: funding positif (SQZ-A butuh settled & berjalan ≤ 0)';
+  const r = sqzRoom(it, price);
+  if (!r.ok) return r.d20 == null ? 'Ditahan: riwayat 20 hari belum cukup' : `Ditahan: ${num(r.d20 * 100, 1)}% di bawah puncak 20 hari dan rasio akun ${it.ls == null ? 'belum terbaca' : num(it.ls, 2)} (perlu ≤ 2% atau rasio ≤ 0,6)`;
+  return undefined;
+}
+
 export type RadarGaugeTone = 'far' | 'near' | 'lime' | 'go';
 
 export interface RadarGaugeInput {
@@ -27,13 +76,14 @@ export interface RadarGaugeState {
 }
 
 /**
- * Progress bar for Radar items (bot 2026.12.16.1: P12S-HF Direct SELL + SQZ-A Direct BUY):
- * - P12S-HF (xs): Direct Market SELL at H1 close below the 6-candle rolling H4 low (no H1 retest).
+ * Progress bar for Radar items (bot 2026.12.25.1: P12S Direct SELL + SQZ-A Direct BUY):
+ * - P12S (xs): Direct Market SELL at H1 close below the 6-candle rolling H4 low (no H1 retest).
  *   Stays red ('far') if dual funding gate fails; yellow ('near') while approaching the 6-candle low;
  *   green ('go') once live price breaks below the 6-candle low with funding >= 0 (waiting for H1 close).
- * - SQZ-A (xb): Direct Market BUY at H1 close above the prior 24h high with green body >= 45%, vol >= 1.5x, TBR >= 53%, funding <= 0.
- *   Stays red ('far') if dual funding gate fails or far from 24h high; yellow ('near') within 0.5 ATR of 24h high;
- *   green ('go') once live price breaks above the 24h high with funding <= 0 (waiting for H1 close).
+ * - SQZ-A (xb): Direct Market BUY at a 15-minute close, when the last 60 minutes close above the high of the 6 hours before
+ *   with a green body >= 45%, volume >= 2x, taker buys >= 53%, funding <= 0.
+ *   Stays red ('far') if a gate holds it or it is far from the 6h high; yellow ('near') within 0.5 ATR of it;
+ *   green ('go') once the live price breaks above it (waiting for the 15-minute close).
  */
 export function radarGauge(it: RadarGaugeInput): RadarGaugeState {
   const d = it.dist;
@@ -62,7 +112,7 @@ export function radarGauge(it: RadarGaugeInput): RadarGaugeState {
       return { fill: 0.25, tone: 'far', label: 'Ditahan: funding belum ≥ 0 (dual funding fail-closed)' };
     }
     if (d != null && d <= 0) {
-      const bodyWeak = (it.bodyAtr != null && it.bodyAtr < 1.2) || (it.br4 != null && it.br4 < 0.45);
+      const bodyWeak = (it.bodyAtr != null && it.bodyAtr < PAIR.body4) || (it.br4 != null && it.br4 < PAIR.br4);
       if (bodyWeak) {
         const ratio = it.bodyAtr != null ? Math.min(1, Math.max(0, it.bodyAtr / 1.2)) : 0.5;
         return {
@@ -86,13 +136,13 @@ export function radarGauge(it: RadarGaugeInput): RadarGaugeState {
     return { fill: 0.25, tone: 'far', label: 'Ditahan: funding positif (SQZ-A butuh funding ≤ 0)' };
   }
   if (d != null && d <= 0) {
-    return { fill: 1, tone: 'go', label: 'Tembus high 24 jam, tunggu H1 tutup hijau body ≥ 45%, vol ≥ 1,5× & TBR ≥ 53%' };
+    return { fill: 1, tone: 'go', label: 'Tembus high 6 jam, tunggu candle 15 menit tutup: body ≥ 45%, volume ≥ 2× & pembeli ≥ 53%' };
   }
   if (d != null && d <= 0.5) {
-    return { fill: 0.75, tone: 'near', label: 'Dekat high 24 jam, bersiap breakout SQZ-A' };
+    return { fill: 0.75, tone: 'near', label: 'Dekat high 6 jam, bersiap breakout SQZ-A' };
   }
   const pct = d == null ? 0 : Math.round(Math.min(1, Math.max(0, 1 - d / 1.2)) * 100);
-  return { fill: 0.25, tone: 'far', label: `${pct}% menuju high 24 jam` };
+  return { fill: 0.25, tone: 'far', label: `${pct}% menuju high 6 jam` };
 }
 
 /** distance of a price to the item's level in ATRs (same as /api/radar), so the browser can redo it on live ticks */
@@ -111,8 +161,8 @@ export function radarDist(it: { strat: 'xs' | 'xb' | 'l8' | 'ob'; side?: 'BUY' |
 }
 
 /** Visibility filter for Radar items:
- *  - P12S-HF Direct (xs): listed once live price is within 0.35 ATR of (or below) the 6-candle H4 low.
- *  - SQZ-A (xb): listed once live price is within 1.2 ATR of (or above) the 24h high.
+ *  - P12S Direct (xs): listed once live price is within 0.35 ATR of (or below) the 6-candle H4 low.
+ *  - SQZ-A (xb): listed once live price is within 1.2 ATR of (or above) the 6h high.
  *  - OB (retired): limit resting AND price very close. */
 export function radarShow(it: { strat: string; stage?: string; dist: number | null }): boolean {
   if (it.strat === 'xs' && (it.stage ?? 'near') === 'near') return it.dist != null && it.dist <= 0.35;

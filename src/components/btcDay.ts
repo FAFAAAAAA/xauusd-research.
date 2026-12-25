@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { binanceStream, setLivePrice } from './liveTicks';
 
-/* Bitcoin's move today (00:00 UTC daily open) + rolling 24h move (exact match to snr_bot.py btc_24h & P12S -3% gate).
+/* Bitcoin's move today (00:00 UTC daily open) + rolling 24h move (exact match to snr_bot.py btc_24h & P12S -5% gate).
  * Single Futures-first source (fapi.binance.com, Spot fallback only on error — never raced against Spot) + live
  * btcusdt@aggTrade WebSocket (every trade, drawn on the next frame) shared across Kantor, Trade, and Radar so all three always show the exact same number. */
 export type BtcDay = { price: number; open: number; ref24: number | null; pct: number; pct24: number | null; at: number };

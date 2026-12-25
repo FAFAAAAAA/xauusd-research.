@@ -25,7 +25,7 @@ export interface OfficeData {
   market?: Array<{ name: string; move: number }>;          // % change of gold / BTC over the last 15 minutes
   cal?: Array<{ title: string; at: number; impact?: 'high' | 'medium'; name?: string }>;               // big US news coming up (CPI, FOMC, NFP…)
   btc?: number | null;                                       // Bitcoin % change today (from the 00:00 UTC daily open), realtime
-  btc24?: number | null;                                     // Bitcoin rolling 24h % change (exact match to P12S -3% gate), realtime
+  btc24?: number | null;                                     // Bitcoin rolling 24h % change (exact match to P12S -5% gate), realtime
   cashflow?: { crypto?: CashMove[]; forex?: CashMove[] };    // deposits / withdrawals / transfers reported by the bot and the EA
   radar?: Array<{ sym: string; strat: string; side: string; dist: number | null; stage?: 'near' | 'sqz' | 'wait_green' | 'rtx' | 'l8_gate' | 'l8_ready' | 'ob_limit' | 'ob_held'; at?: number; zt?: number; zb?: number; atr?: number; fundOk?: boolean; held?: string; bodyAtr?: number | null; br4?: number | null }>;   // coins close to a bot signal (the Trade page radar)
 }

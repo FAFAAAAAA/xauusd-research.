@@ -300,43 +300,56 @@ test('bot control: values are clamped, missing means "use the VPS config"', asyn
   assert.deepEqual(cleanBotControl({ riskPercent: '0.754', maxSell: null, paused: true }, 7), { set: { risk_mode: "percent", risk_percent: 0.75, ...off }, paused: true, resetAt: 0, closeAllAt: 0, updatedAt: 7 });
 });
 
-test('radar P12S-HF Direct + SQZ-A helpers (bot 2026.12.16.2): radarBar, xsCandidate (SL 1.4 ATR, Direct 6-bar), sqzCandidate (24h high, vs1, tbr1, br1)', async () => {
-  const { radarBar, donLevel, xsCandidate, xsRecentBreakdown, sqzCandidate, supertrendPlus, RADAR_VERSION } = await import('../src/lib/server/radar');
+test('radar P12S Direct + SQZ-A helpers (bot 2026.12.25.1): radarBar, xsCandidate (SL 1.2 ATR, Direct 6-bar), sqzBase / sqzCandidate (6h high every 15 minutes, vs1, tbr1, br1)', async () => {
+  const { radarBar, donLevel, xsCandidate, xsRecentBreakdown, sqzBase, sqzCandidate, quantile, supertrendPlus, RADAR_VERSION } = await import('../src/lib/server/radar');
   type K = [number, number, number, number, number, number];
   type K7 = [number, number, number, number, number, number, number];
   const H = 3_600_000, H4 = 4 * H;
-  assert.equal(RADAR_VERSION, 14);
+  assert.equal(RADAR_VERSION, 15);
   assert.equal(radarBar(Date.UTC(2026, 11, 8, 4, 5)), Date.UTC(2026, 11, 8, 4, 0));
-  assert.equal(radarBar(Date.UTC(2026, 11, 8, 5, 59)), Date.UTC(2026, 11, 8, 5, 0));
+  assert.equal(radarBar(Date.UTC(2026, 11, 8, 5, 59)), Date.UTC(2026, 11, 8, 5, 45));
   // 150 H4 candles drifting sideways around 100 (range ~1.0), lowest low of the last 6 candles = 99.0 at bar 145
-  const mk = (rng: number, breakLast: boolean): K[] => {
+  const mk = (rng: number, breakLast: boolean, low = 100 - rng): K[] => {
     const out: K[] = [];
     for (let i = 0; i < 150; i++) {
       const base = 100 + (i % 2 ? 0.1 : -0.1);
       let lo = base - rng * 0.5, hi = base + rng * 0.5;
-      if (i === 145) lo = 99.0;
-      if (i === 149 && breakLast) { out.push([i * H4, 100.0, 100.1, 97.5, 97.6, 10]); continue; }   // strong red close below 99.0
+      if (i === 145) lo = low;
+      if (i === 149 && breakLast) { out.push([i * H4, 100.0, 100.1, 96.5, 96.6, 10]); continue; }   // strong red close below 98.0
       out.push([i * H4, base + 0.05, hi, lo, base - 0.05, 10]);
     }
     return out;
   };
-  const h4 = mk(1.0, false);
-  assert.equal(donLevel(h4, h4.length), 99.0, 'level = lowest low of the previous 6 candles');
+  const h4 = mk(2.0, false);
+  assert.equal(donLevel(h4, h4.length), 98.0, 'level = lowest low of the previous 6 candles');
   const near = xsCandidate(h4);
-  assert.ok(near && near.stage === 'near' && near.level === 99.0, 'near the 6-candle low (Direct, no retest)');
-  assert.ok(Math.abs((near!.sl - near!.level) - 1.4 * near!.atr) < 1e-6, 'SL = 1.4 ATR(H4)');
+  assert.ok(near && near.stage === 'near' && near.level === 98.0, 'near the 6-candle low (Direct, no retest)');
+  assert.ok(Math.abs((near!.sl - near!.level) - 1.2 * near!.atr) < 1e-6, 'SL = 1.2 ATR(H4)');
   assert.ok(Math.abs((near!.level - near!.tp) - 2 * (near!.sl - near!.level)) < 1e-6, 'Pure 1:2 TP/SL');
-  assert.equal(xsCandidate(mk(10.0, false)), null, 'SL > 5% is rejected');
-  const h4Brk = mk(1.0, true);
+  assert.equal(xsCandidate(mk(10.0, false)), null, 'SL > 4.29% is rejected');
+  assert.equal(xsCandidate(mk(1.0, false)), null, 'SL < 1.5% is rejected');
+  const h4Brk = mk(2.0, true);
   const brk = xsRecentBreakdown(h4Brk);
-  assert.ok(brk && brk.level === 99.0, 'strong red candle closing below the 6-candle low is a direct signal');
-  // SQZ-A candidate: 170 H1 bars near 24h high 101.0
-  const h1Sqz: K7[] = Array.from({ length: 170 }, (_, i) => [i * H, 100.0, i === 160 ? 101.0 : 100.6, 99.4, 100.5, 1_000_000, 580_000] as K7);
-  const sqz = sqzCandidate(h1Sqz);
-  assert.ok(sqz && sqz.stage === 'sqz' && sqz.level === 101.0, 'SQZ-A tracks prior 24h high');
+  assert.ok(brk && brk.level === 98.0, 'strong red candle closing below the 6-candle low is a direct signal');
+  // SQZ-A: 20-day high, ATR and average volume from H1, the breakout level from 15-minute candles
+  const h1Sqz: K7[] = Array.from({ length: 490 }, (_, i) => [i * H, 100.0, i === 100 ? 104.0 : i === 2 ? 120.0 : 100.6, 99.4, 100.5, 1_000_000, 580_000] as K7);
+  const base = sqzBase('SOLUSDT', h1Sqz)!;
+  assert.equal(base.hh20, 104.0, '20-day high = the last 480 hours only');
+  assert.equal(base.qv168, 1_000_000);
+  assert.equal(sqzBase('NEWUSDT', h1Sqz.slice(-400))!.hh20, null, 'a coin younger than 20 days has no 20-day high');
+  assert.equal(sqzBase('NEWUSDT', h1Sqz.slice(-100)), null);
+  const Q = 900_000;   // 30 candles: the high of the 6 hours before the next window is 101.0, an older 103.0 is out of range, 102.0 is inside the window
+  const m15: K7[] = Array.from({ length: 30 }, (_, i) => [i * Q, 100.0, i === 10 ? 101.0 : i === 1 ? 103.0 : i === 28 ? 102.0 : 100.6, 99.4, 100.5, 500_000, 290_000] as K7);
+  const sqz = sqzCandidate(m15, base);
+  assert.ok(sqz && sqz.stage === 'sqz' && sqz.level === 101.0, 'level = high of the 6 hours before the window');
   assert.ok(Math.abs((sqz!.tp - sqz!.level) - 2 * (sqz!.level - sqz!.sl)) < 1e-6, 'SQZ-A Pure 1:2 TP/SL');
-  assert.ok(sqz!.tbr1 != null && Math.abs(sqz!.tbr1 - 0.58) < 1e-6, 'SQZ-A computes TBR1');
-  assert.ok(sqz!.br1 != null && Math.abs(sqz!.br1 - (100.5 - 100.0) / (100.6 - 99.4)) < 1e-6, 'SQZ-A computes BR1');
+  assert.ok(Math.abs((sqz!.level - sqz!.sl) - 2 * base.atr) < 1e-9, 'SL = 2 ATR(H1)');
+  assert.ok(Math.abs(sqz!.vs1 - 2) < 1e-9 && Math.abs(sqz!.tbr1! - 0.58) < 1e-9, 'volume and taker share of the last 60 minutes');
+  assert.ok(Math.abs(sqz!.br1! - (100.5 - 100.0) / (102.0 - 99.4)) < 1e-9, 'body/range of the last 60 minutes');
+  assert.deepEqual(sqz!.win, { o: 100.0, hi: 102.0, lo: 99.4, qv: 1_500_000, tb: 870_000 }, 'first 45 minutes of the next window');
+  assert.equal(sqzCandidate([...m15.slice(0, 20), ...m15.slice(21)], base), null, 'a gap in the candles gives nothing');
+  assert.equal(quantile([4, 1, 3, 2], 0.25), 1.75);
+  assert.equal(quantile([4, 1, 3, 2], 0.5), 2.5);
   // SuperTrend+: steady rise -> up, steady fall -> down
   const trend = (dir: number): K[] => Array.from({ length: 300 }, (_, i) => { const c = 100 + dir * i * 0.5; return [i * H4, c - dir * 0.2, c + 0.6, c - 0.6, c, 1] as K; });
   assert.equal(supertrendPlus(trend(1)), 1);
@@ -460,6 +473,30 @@ test('journal: contractOf uses 1 for crypto & NAS and 100 for gold (fixes 100x R
     const st = journalStats([goldT], 'v2');
     assert.ok(st.avgR != null && Math.abs(st.avgR - 2.0) < 1e-9);
   }
+});
+
+test('radar gates: one copy of every hold rule of the pair (bot 2026.12.25.1), closed when a number is missing', async () => {
+  const { xsHeld, xbHeld, sqzRoom } = await import('../src/lib/core/radar-gauge');
+  const m = { btcDrop: -0.049, btcDistEma50: -0.001, btcDistEma20: 0.001, topOn: true, top: 1.15, median: 0.069, spread: 0.045 };
+  assert.equal(xsHeld(m, true), undefined);
+  assert.match(xsHeld({ ...m, btcDrop: -0.051 }, true)!, /24 jam/);
+  assert.match(xsHeld({ ...m, btcDistEma50: 0 }, true)!, /EMA50/);
+  assert.match(xsHeld({ ...m, spread: 0.0449 }, true)!, /terlalu tenang/);
+  assert.match(xsHeld({ ...m, spread: null }, true)!, /belum terbaca/);
+  assert.match(xsHeld({ ...m, top: 1.14 }, true)!, /top trader/);
+  assert.equal(xsHeld({ ...m, top: 1.0, topOn: false }, true), undefined);
+  assert.match(xsHeld(m, false)!, /funding/);
+  const near = { level: 98.5, hh20: 100, ls: null }, far = { level: 90, hh20: 100, ls: 0.61 };
+  assert.equal(xbHeld(m, near, 97, true), undefined);                                  // entry can only be at or above the level
+  assert.match(xbHeld(m, far, 89, true)!, /20 hari/);
+  assert.equal(xbHeld(m, { ...far, ls: 0.6 }, 89, true), undefined);                   // the crowd is short
+  assert.equal(xbHeld(m, far, 98.1, true), undefined);                                 // the live price itself is near the 20-day high
+  assert.match(xbHeld(m, { level: 90, hh20: null, ls: null }, 91, true)!, /riwayat/);
+  assert.match(xbHeld({ ...m, btcDistEma20: 0 }, near, 97, true)!, /EMA20/);
+  assert.match(xbHeld({ ...m, median: 0.07 }, near, 97, true)!, /terlalu tinggi/);
+  assert.match(xbHeld({ ...m, median: null }, near, 97, true)!, /belum terbaca/);
+  assert.match(xbHeld(m, near, 97, false)!, /funding/);
+  assert.equal(sqzRoom({ level: 98, hh20: 100 }, null).ok, false);                     // exactly 2% under is not enough, like the bot
 });
 
 test('radar gauge: held regime/shield flag forces red far state even when dist <= 0', async () => {

@@ -13,23 +13,23 @@ function ago(ms: number) {
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const nf = (x: number) => String(x).replace('.', ',');
 
-/** 7-year audit (2020 to Nov 2026) + Perisai BTC H1 EMA + Round 3 consensus (18 Dec 2026), bot 2026.12.18.3:
- *  P12S-HF Direct SELL (n6, >=$30M, BTC H1 < EMA50, cap 8) + SQZ-A BUY (CD 4h, body >=45%, BTC H1 > EMA20, cap 6), max 12 together, Pure 1:2, 100% Market.
- *  154 coins 2020 to Nov 2026, M30+H1 perp + VIP0 fees + real funding + -0.04R live delay/slippage haircut. 12-month compounding, 10,000 paths 5-day block-bootstrap MC.
- *  [risk %, median ×, P10 ×, P90 ×, historical max DD %, 12m MC 95% max DD %]. The 0 row is the trivial anchor. */
+/** 12-month projection of the live pair (bot 2026.12.25.1): P12S Direct SELL (every H1 close, cap 8) + SQZ-A BUY (every 15 minutes, cap 6), 12 together, Pure 1:2.
+ *  665 coins Jan 2021 to Dec 2026, 15-minute candles, real funding, 0.32% round-trip cost, minus 0.1R per trade because live results are usually lower than a
+ *  backtest that was chosen from many. Compounding, 10,000 paths of 5-day blocks from four hour grids.
+ *  [risk %, median ×, P10 ×, P90 ×, historical max DD %, 12-month 95% max DD %]. The 0 row is the trivial anchor. */
 const EXP: Array<[number, number, number, number, number, number]> = [
   [0, 1, 1, 1, 0, 0],
-  [0.2, 1.15, 1.02, 1.31, 6, 9],
-  [0.25, 1.18, 1.03, 1.39, 7, 11],
-  [0.3, 1.22, 1.03, 1.49, 9, 13],
-  [0.35, 1.26, 1.04, 1.58, 10, 15],
-  [0.4, 1.31, 1.04, 1.70, 11, 16],
-  [0.5, 1.40, 1.05, 1.92, 14, 20],
-  [0.75, 1.60, 1.05, 2.57, 21, 29],
-  [1.0, 1.82, 1.05, 3.38, 27, 38],
-  [1.5, 2.34, 1.04, 5.69, 38, 51],
-  [2.0, 2.71, 0.96, 8.75, 48, 63],
-  [3.0, 3.64, 0.77, 19.48, 67, 80],
+  [0.2, 1.17, 1.04, 1.35, 6, 9],
+  [0.25, 1.22, 1.05, 1.45, 7, 12],
+  [0.3, 1.27, 1.06, 1.56, 9, 14],
+  [0.35, 1.32, 1.07, 1.68, 10, 16],
+  [0.4, 1.36, 1.08, 1.8, 12, 18],
+  [0.5, 1.47, 1.1, 2.06, 14, 22],
+  [0.75, 1.74, 1.13, 2.88, 21, 31],
+  [1.0, 2.03, 1.15, 3.97, 27, 40],
+  [1.5, 2.68, 1.15, 7.12, 38, 55],
+  [2.0, 3.37, 1.1, 12.05, 48, 66],
+  [3.0, 4.64, 0.91, 29.21, 64, 82],
 ];
 const DEFAULT_RISK_PCT = 0.30;
 const DEFAULT_RISK_USDT = 2;
@@ -192,7 +192,7 @@ export function BotControlCard() {
             <div><small>Untung / TP</small><b className="up">+${nf(Math.round(riskUsd * 200) / 100)}</b></div>
             <div><small>Turun maks</small>{ex ? <><b className="yl">−{Math.round(ex.dd)}%</b><i>uji acak 12b −{Math.round(ex.dd95)}%</i></> : <b>–</b>}</div>
           </div>
-          <p className="bx-src">Backtest 7 thn (2020–Nov 2026) · stres telat +30m · 10.000 simulasi acak. Hasil live biasanya lebih rendah.</p>
+          <p className="bx-src">Backtest 6 thn (2021–Des 2026) dipotong 0,1R per trade · 10.000 simulasi acak. Hasil live bisa lebih rendah.</p>
         </div>
       ) : null}
 
@@ -219,9 +219,9 @@ export function BotControlCard() {
         <div className="bc-card bx-detail" key={open}>
           <div className="bx-dh"><b>{({ pos: 'Posisi', brake: 'Rem', lev: 'Leverage & margin', sum: 'Ringkasan Telegram', ex: 'Koin dikecualikan', log: 'Riwayat setelan' } as Record<string, string>)[open]}</b><button type="button" aria-label="Tutup" onClick={() => setOpen(null)}>✕</button></div>
           {open === 'pos' ? <>
-            {renderToggle({ k: 'xs_enabled', label: 'P12S · SELL langsung', sub: 'Jebol low 6 H4 · BTC H1 < EMA50 · vol ≥ $30jt · funding ≥ 0', dflt: true })}
+            {renderToggle({ k: 'xs_enabled', label: 'P12S · SELL langsung', sub: 'Jebol low 6 H4 · BTC H1 < EMA50 · pasar tidak tidur · funding ≥ 0', dflt: true })}
             {v<boolean>('xs_enabled', true) ? renderStep({ k: 'max_xs_positions', label: 'Maks posisi P12S', by: 1, lo: 0, hi: 8, dflt: 8 }) : null}
-            {renderToggle({ k: 'xb_enabled', label: 'SQZ-A · BUY squeeze', sub: 'Break 24j · BTC H1 > EMA20 · body ≥ 45% · vol 1,5× · funding ≤ 0', dflt: true })}
+            {renderToggle({ k: 'xb_enabled', label: 'SQZ-A · BUY squeeze', sub: 'Break 6j tiap 15 mnt · BTC > EMA20 · vol 2× · funding ≤ 0', dflt: true })}
             {v<boolean>('xb_enabled', true) ? renderStep({ k: 'max_xb_positions', label: 'Maks posisi SQZ-A', by: 1, lo: 0, hi: 6, dflt: 6 }) : null}
             {renderStep({ k: 'gross_r_max', label: 'Maks posisi bersamaan P12S + SQZ-A', by: 1, lo: 1, hi: 12, dflt: 12 })}
             {renderToggle({ k: 'confirm_live', label: 'Konfirmasi top trader', sub: 'P12S hanya SELL bila L/S top trader BTC ≥ 1,15 (terkunci untuk forward-test).', dflt: true })}
