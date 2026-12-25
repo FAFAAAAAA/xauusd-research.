@@ -44,15 +44,15 @@ export const BOT_SPEC: Record<BotKey, Spec> = {
   bh_enabled: { t: 'bool' },
   max_bh_positions: { t: 'num', lo: 0, hi: 6, dp: 0 },
   xs_enabled: { t: 'bool' },
-  max_xs_positions: { t: 'num', lo: 0, hi: 8, dp: 0 },
+  max_xs_positions: { t: 'num', lo: 0, hi: 3, dp: 0 },
   xb_enabled: { t: 'bool' },
-  max_xb_positions: { t: 'num', lo: 0, hi: 6, dp: 0 },
+  max_xb_positions: { t: 'num', lo: 0, hi: 3, dp: 0 },
   l8_enabled: { t: 'bool' },
   max_l8_positions: { t: 'num', lo: 0, hi: 15, dp: 0 },
   ob_enabled: { t: 'bool' },
   max_ob_positions: { t: 'num', lo: 0, hi: 12, dp: 0 },
   max_ob_side: { t: 'num', lo: 1, hi: 12, dp: 0 },
-  gross_r_max: { t: 'num', lo: 1, hi: 12, dp: 0 },
+  gross_r_max: { t: 'num', lo: 1, hi: 6, dp: 0 },
   confirm_live: { t: 'bool' },
   auto_update: { t: 'bool' },
   stop_balance_usdt: { t: 'num', lo: 0, hi: 100000, dp: 0 },
@@ -70,7 +70,7 @@ export const RETIRED_OFF: Partial<Record<BotKey, BotVal>> = {
   max_positions: 0, buy_enabled: false, mb_enabled: false, lst_enabled: false, z7_enabled: false, v2s_enabled: false, v2b_enabled: false,
   iv_enabled: false, sq_enabled: false, bh_enabled: false, a2_enabled: false, ob_enabled: false, max_ob_positions: 0,
 };
-export const BOT_LATEST = '2026.12.25.1';
+export const BOT_LATEST = '2026.12.25.2';
 export const DEFAULT_BOT_CONTROL: BotControl = { set: {}, paused: false, resetAt: 0, closeAllAt: 0, updatedAt: 0 };
 
 const num = (x: unknown) => (typeof x === 'number' ? x : typeof x === 'string' && x.trim() ? Number(x) : NaN);
@@ -119,7 +119,10 @@ export function cleanApplied(x: unknown): BotApplied | null {
   if (!x || typeof x !== 'object') return null;
   const o = x as Record<string, unknown>, c = (o.cfg && typeof o.cfg === 'object' ? o.cfg : {}) as Record<string, unknown>;
   const cfg: BotApplied['cfg'] = {};
-  for (const k of BOT_KEYS) { const v = cleanBotVal(k, c[k]); if (v !== undefined) cfg[k] = v; }
+  for (const k of BOT_KEYS) {
+    const n = BOT_SPEC[k].t === 'num' ? num(c[k]) : NaN, v = n >= 0 && Number.isFinite(n) ? n : cleanBotVal(k, c[k]);   // a number stays as the bot reports it: an older bot may still use limits above today's
+    if (v !== undefined) cfg[k] = v;
+  }
   return { cfg, paused: o.paused === true, lossStreak: Math.max(0, Math.round(num(o.lossStreak)) || 0), version: String(o.version ?? '').slice(0, 20) };
 }
 

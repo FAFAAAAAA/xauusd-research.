@@ -1,16 +1,16 @@
 /**
  * Radar: coins that are CLOSE to a bot signal, read from Binance public market data with the bot's own rules
- * (public/bot/snr_bot.py 2026.12.25.1: 1 SELL P12S + 1 BUY SQZ-A, Pure 1:2 TP/SL). Nothing is traded here.
+ * (public/bot/snr_bot.py 2026.12.25.2: 1 SELL P12S + 1 BUY SQZ-A, Pure 1:2 TP/SL). Nothing is traded here.
  *
  *  Liquid coins (both parts): USDT altcoin perpetuals, 30-day average >= $20M, 24 h volume >= $5M when the list is made (00:30 UTC), >= 31 daily bars.
  *  P12S Direct SELL (xs), every H1 close: D1 < EMA50(D1). A strong red rolling-H4 candle (body >= 1.2 ATR14(H4), body/range >= 0.45)
  *                  closes below the lowest low of the previous 6 rolling-H4 candles. Dual funding >= 0 (fail-closed).
  *                  Market: BTC 24h >= -5%, BTC H1 < EMA50(H1), BTC top-trader L/S >= 1.15 (confirm_live), 72h spread between coins >= 4.5%.
- *                  SL = 1.2 ATR14(H4) (1.5%..4.29%), TP = 2x SL. Coins with an account ratio < 2 share 2 of the 8 slots.
+ *                  Coin: long/short ratio of its top-trader accounts >= 2.5 (unreadable = no SELL). SL = 1.2 ATR14(H4) (1.5%..4.29%), TP = 2x SL.
  *  SQZ-A Direct BUY (xb), every 15 minutes on the last 60 minutes: D1 > EMA20(D1). They close above the high of the 6 hours before,
  *                  green body/range >= 45%, volume >= 2x the 168h mean, taker buys >= 53%, dual funding <= 0 (fail-closed),
  *                  and the price is at most 2% under the 20-day high OR the account ratio is <= 0.6 (the crowd is short).
- *                  Market: BTC > EMA20 on the same 60-minute candles, median 72h return of the coins < 7%.
+ *                  Market: BTC > EMA20 on the same 60-minute candles, median 72h return of the coins < 7%, 72h spread between coins < 8%.
  *                  SL = 2.0 ATR14(H1) (0.4%..12%), TP = 2x SL.
  */
 import { PAIR, radarDist, xbHeld, xsHeld, type PairMarket } from '../core/radar-gauge';
@@ -26,7 +26,7 @@ const XS_SLK = 1.2, XS_SL_MIN = 0.015, XS_SL_MAX = 0.05 * 1.2 / 1.4, XS_DON = 6;
 const XB_SLK = 2.0, XB_SL_MIN = 0.004, XB_SL_MAX = 0.12, XB_HIGH = 24;     // 24 candles of 15 minutes = 6 hours
 const NEAR_XS = 1.0, NEAR_XB = 1.5;
 
-export const RADAR_VERSION = 15;
+export const RADAR_VERSION = 16;
 
 export type K = [number, number, number, number, number, number];   // open ms, o, h, l, c, quote volume
 export type K7 = [number, number, number, number, number, number, number]; // + taker buy quote volume (r[10])
@@ -61,7 +61,9 @@ export interface RadarBase {
   h4Lo3?: number | null;
   bodyAtr?: number | null;
   br4?: number | null;
-  /** all-account long/short ratio of the coin (P12S: < 2 shares 2 slots; SQZ-A: only read when the 20-day high is far) */
+  /** P12S: long/short ratio of the coin's top-trader accounts (the big ones) */
+  big?: number | null;
+  /** SQZ-A: long/short ratio of all accounts, only read when the 20-day high is far */
   ls?: number | null;
   /** SQZ-A: 20-day high, and the first 45 minutes (closed) of the hour that the next 15-minute check looks at */
   hh20?: number | null;
@@ -252,11 +254,11 @@ export function sqzCandidate(m15: K7[], b: SqzBase) {
   };
 }
 
-/** long/short ratio of all accounts on one coin (null = unreadable) */
-async function accountRatio(sym: string): Promise<number | null> {
+/** long/short ratio of all accounts on one coin, or of its top-trader accounts (null = unreadable or older than an hour, as in the bot) */
+async function accountRatio(sym: string, now: number, top = false): Promise<number | null> {
   try {
-    const rows: any[] = await get(`${FD}/globalLongShortAccountRatio?symbol=${sym}&period=5m&limit=1`), v = Number(rows?.[0]?.longShortRatio);
-    return Number.isFinite(v) && v > 0 ? v : null;
+    const r = (await get(`${FD}/${top ? 'top' : 'global'}LongShortAccountRatio?symbol=${sym}&period=5m&limit=1`))?.[0], v = Number(r?.longShortRatio);
+    return v > 0 && v < Infinity && now - Number(r.timestamp) <= H1 ? v : null;
   } catch { return null; }
 }
 
@@ -300,7 +302,8 @@ export async function buildRadar(now: number, enabled: { xs: boolean; xb: boolea
   if (!daily) {
     const [info, tick] = await Promise.all([get(`${FAPI}/exchangeInfo`).catch(() => null), get(`${FAPI}/ticker/24hr`).catch(() => [] as any[])]);
     const trading = new Set<string>();
-    for (const s of info?.symbols ?? []) if (s.contractType === 'PERPETUAL' && s.quoteAsset === 'USDT' && s.status === 'TRADING' && (s.underlyingType ?? 'COIN') === 'COIN') trading.add(s.symbol);
+    for (const s of info?.symbols ?? []) if (s.contractType === 'PERPETUAL' && s.quoteAsset === 'USDT' && s.status === 'TRADING' && (s.underlyingType ?? 'COIN') === 'COIN'
+      && !(Number(s.deliveryDate) > 0 && Number(s.deliveryDate) < now + 7 * DAY)) trading.add(s.symbol);      // delisted within 7 days: the bot leaves it alone too
     const cand = (Array.isArray(tick) ? tick : []).filter((t: any) => (trading.size ? trading.has(t.symbol) : String(t.symbol).endsWith('USDT')) && t.symbol !== 'BTCUSDT' && !NOT_COINS.has(t.symbol)
       && Number(t.quoteVolume) >= 0.25 * MIN_VOL).map((t: any) => String(t.symbol));
     const coins: Record<string, { dn: boolean; up: boolean }> = {};
@@ -314,26 +317,30 @@ export async function buildRadar(now: number, enabled: { xs: boolean; xb: boolea
     daily = { day, coins };
   }
 
-  const same = old && old.hour === hour && old.daily?.day === day && old.xs === enabled.xs && old.xb === enabled.xb ? old : null;
+  const same = old && old.market && old.hour === hour && old.daily?.day === day && old.xs === enabled.xs && old.xb === enabled.xb ? old : null;
   let market = same?.market ?? null, xbBase = same?.xbBase ?? [];
-  const items: RadarBase[] = same ? same.items.filter((x) => x.strat === 'xs') : [];
+  const items: RadarBase[] = same ? same.items.filter((x) => x.strat === 'xs').map((x) => ({ ...x })) : [];
+  await pool([...items], 8, async (x) => { x.big = (await accountRatio(x.sym, now, true)) ?? x.big; });      // levels stay for the hour, the ratio is read again: the bot reads it at the hour
   if (!same) {
     const coins = daily.coins, syms = Object.keys(coins), r72: number[] = [];
     await pool(syms, 8, async (sym) => {
       const h1 = await klines7(sym, '1h', 499, now), n = h1.length, last = h1[n - 1];
       if (!n || last[0] + H1 !== hour) return;
-      if (n >= 73 && h1[n - 73][0] === last[0] - 72 * H1) r72.push(last[4] / h1[n - 73][4] - 1);
+      const back = h1.find((r) => r[0] === last[0] - 72 * H1);      // by time, as the bot: one missing candle must not blind the market numbers for 3 days
+      if (back && back[4] > 0) r72.push(last[4] / back[4] - 1);
       if (enabled.xb && coins[sym].up) { const b = sqzBase(sym, h1); if (b) xbBase.push(b); }
       if (!enabled.xs || !coins[sym].dn) return;
       // Exclude the last 3 closed H1 bars (they form the first 3 hours of the upcoming signal H4 candle),
       // so donLevel(h4, h4.length) and ATR14 match the exact rolling-H4 phase the bot will evaluate at the next H1 close.
       const c = xsCandidate(rollH4FromH1(h1.slice(0, -3) as unknown as K[]));
       if (!c) return;
+      const big = await accountRatio(sym, now, true);
+      if (big != null && big < PAIR.bigShow) return;      // most coins: the ratio moves slowly, the bot will not SELL this one within the hour
       const f = h1.slice(-3);
       items.push({
         sym, strat: 'xs', side: 'SELL', level: c.level, trigger: c.trigger, sl: c.sl, tp: c.tp, atr: c.atr,
         note: 'Direct SELL jebol low 6 candle H4 (body ≥ 1,2 ATR) · SL 1,2 ATR · Pure 1:2',
-        stage: 'near', ...(await funding(sym, 1)), ls: await accountRatio(sym), h4Open: f[0][1], h4Hi3: Math.max(f[0][2], f[1][2], f[2][2]), h4Lo3: Math.min(f[0][3], f[1][3], f[2][3]),
+        stage: 'near', ...(await funding(sym, 1)), big, h4Open: f[0][1], h4Hi3: Math.max(f[0][2], f[1][2], f[2][2]), h4Lo3: Math.min(f[0][3], f[1][3], f[2][3]),
       });
     });
     market = r72.length >= 30 && r72.length >= 0.7 * syms.length ? { median: quantile(r72, 0.5), spread: quantile(r72, 0.75) - quantile(r72, 0.25), n: r72.length } : null;
@@ -349,7 +356,7 @@ export async function buildRadar(now: number, enabled: { xs: boolean; xb: boolea
     items.push({
       sym: b.sym, strat: 'xb', side: 'BUY', ...c, hh20: b.hh20,
       note: 'Direct BUY break high 6 jam, dicek tiap 15 menit · body ≥ 45% · volume ≥ 2× · pembeli ≥ 53% · funding ≤ 0 · SL 2,0 ATR · Pure 1:2',
-      ...(await funding(b.sym, -1)), ls: near ? null : await accountRatio(b.sym),
+      ...(await funding(b.sym, -1)), ls: near ? null : await accountRatio(b.sym, now),
     });
   });
 
@@ -379,17 +386,18 @@ export function supertrendPlus(k: K[], per = 120, mult = 3, need = 2): number {
   return trend;
 }
 
-/** BTC top-trader position L/S (kept 30 s) */
-let CF: { at: number; top: number | null } = { at: 0, top: null };
+/** BTC top-trader position L/S (kept 30 s; after a failed read the last value counts for 30 minutes, as in the bot) */
+let CF: { at: number; top: number | null; read: number } = { at: 0, top: null, read: 0 };
 async function confirmLive(now: number): Promise<{ top: number | null }> {
   if (CF.at && now - CF.at < 30_000) return { top: CF.top };
-  let top = CF.top;
+  let { top, read } = CF;
   try {
     const rows: any[] = await get(`${FD}/topLongShortPositionRatio?symbol=BTCUSDT&period=5m&limit=2`);
     const vals = rows.map((r) => Number(r.longShortRatio)).filter((x) => Number.isFinite(x) && x > 0);
-    if (vals.length) top = vals[vals.length - 1];
+    if (vals.length) { top = vals[vals.length - 1]; read = now; }
   } catch { /* keep last value */ }
-  CF = { at: now, top };
+  if (now - read > 1_800_000) top = null;
+  CF = { at: now, top, read };
   return { top };
 }
 
@@ -455,14 +463,14 @@ export async function radarView(data: RadarData, now: number, ob?: ObRadar | nul
       let status = dist != null && dist <= 0
         ? 'Tembus low 6 candle H4: Market SELL langsung jika H4 bergulir tutup merah ≥ 1,2 ATR'
         : 'Menuju low 6 candle H4: Market SELL langsung saat H4 bergulir tutup merah ≥ 1,2 ATR di bawahnya';
-      const held = xsHeld(m, fundOk);
+      const held = xsHeld(m, fundOk, b.big ?? null);
       if (held) status = held;
       const h4o = b.h4Open ?? null;
       const bodyAtr = h4o != null && price != null && b.atr > 0 ? (h4o - price) / b.atr : null;
       const hi4 = b.h4Hi3 != null && price != null ? Math.max(b.h4Hi3, price) : null;
       const lo4 = b.h4Lo3 != null && price != null ? Math.min(b.h4Lo3, price) : null;
       const br4 = h4o != null && price != null && hi4 != null && lo4 != null && hi4 > lo4 ? (h4o - price) / (hi4 - lo4) : null;
-      const conf = !held && (!cfOn || cf.top != null);
+      const conf = !held;
       xsOut.push({ ...b, price, dist, fundSet, fundCur: liveCur, fundOk, bodyAtr, br4, status, held, conf });
     } else {
       if (dist != null && (dist > NEAR_XB || dist < -1.5)) continue;
@@ -476,7 +484,7 @@ export async function radarView(data: RadarData, now: number, ob?: ObRadar | nul
     }
   }
 
-  xsOut.sort((a, b) => (a.dist ?? 5) - (b.dist ?? 5));
+  xsOut.sort((a, b) => Number(!!a.held) - Number(!!b.held) || (a.dist ?? 5) - (b.dist ?? 5));      // a coin the bot may SELL never loses its place to a held one
   xbOut.sort((a, b) => (a.dist ?? 5) - (b.dist ?? 5));
   const out = [...xsOut.slice(0, 12), ...xbOut.slice(0, 10)].sort((a, b) => Math.abs(a.dist ?? 5) - Math.abs(b.dist ?? 5));
 

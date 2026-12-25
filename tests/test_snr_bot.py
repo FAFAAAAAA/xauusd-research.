@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import os
 import sys
@@ -162,10 +164,6 @@ class OrderBlockDetectTest(unittest.TestCase):
         self.assertEqual(snr_bot.ob_detect(rows), [])
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class ObOrderApi:
     """records calls; algoOrder fails while there is no position, like Binance (-4509)"""
     def __init__(self, sl_fails=False):
@@ -271,7 +269,7 @@ class ObSwitchOffTest(unittest.TestCase):
 
 class V20261214UpgradeTest(unittest.TestCase):
     def test_defaults_and_remote_bounds_for_direct_p12s_and_sqza(self):
-        self.assertEqual(snr_bot.BOT_VERSION, '2026.12.25.1')
+        self.assertEqual(snr_bot.BOT_VERSION, '2026.12.25.2')
         self.assertEqual(snr_bot.D1_LIMIT, 300)
         self.assertEqual(snr_bot.X1S_DON, 6)
         self.assertEqual(snr_bot.X1S_MIN_VOL, 20_000_000)
@@ -288,9 +286,10 @@ class V20261214UpgradeTest(unittest.TestCase):
         self.assertAlmostEqual(snr_bot.DEFAULT_CONFIG['risk_percent'], 0.30, places=6)
         self.assertAlmostEqual(snr_bot.DEFAULT_CONFIG['equity_stop_pct'], 0.0, places=6)
         self.assertFalse(snr_bot.DEFAULT_CONFIG['auto_update'])
-        self.assertEqual(snr_bot.DEFAULT_CONFIG['max_xs_positions'], 8)
-        self.assertEqual(snr_bot.DEFAULT_CONFIG['max_xb_positions'], 6)
-        self.assertEqual(snr_bot.DEFAULT_CONFIG['gross_r_max'], 12.0)
+        self.assertEqual(snr_bot.MAX_SIDE, 3)
+        self.assertEqual(snr_bot.DEFAULT_CONFIG['max_xs_positions'], 3)
+        self.assertEqual(snr_bot.DEFAULT_CONFIG['max_xb_positions'], 3)
+        self.assertEqual(snr_bot.DEFAULT_CONFIG['gross_r_max'], 6.0)
         self.assertEqual(snr_bot.DEFAULT_CONFIG['max_loss_streak'], 30)
         self.assertFalse(snr_bot.DEFAULT_CONFIG['ob_enabled'])
         self.assertEqual(snr_bot.DEFAULT_CONFIG['max_ob_positions'], 0)
@@ -298,7 +297,9 @@ class V20261214UpgradeTest(unittest.TestCase):
         self.assertEqual(snr_bot.Bot.REMOTE['risk_percent'], ('num', 0.1, 5, 2))
         self.assertNotIn('confirm_live', snr_bot.Bot.REMOTE)
         self.assertNotIn('auto_update', snr_bot.Bot.REMOTE)
-        self.assertEqual(snr_bot.Bot.REMOTE['max_xs_positions'], ('num', 0, 8, 0))
+        self.assertEqual(snr_bot.Bot.REMOTE['max_xs_positions'], ('num', 0, 3, 0))
+        self.assertEqual(snr_bot.Bot.REMOTE['max_xb_positions'], ('num', 0, 3, 0))
+        self.assertEqual(snr_bot.Bot.REMOTE['gross_r_max'], ('num', 1, 6, 0))
         self.assertEqual(snr_bot.Bot.REMOTE['max_loss_streak'], ('num', 0, 40, 0))
 
     def test_compute_current_funding_mid_interval_and_settlement_hour(self):
@@ -452,9 +453,9 @@ class V20261214UpgradeTest(unittest.TestCase):
         b.btc_h1_ema = lambda now_s, h1_close_ts: (99.0, 100.0, 101.0)
         b.liq = {
             'day': (hb + 20) // 86400,
-            'syms': ['PASSUSDT', 'NEGFUNDUSDT', 'NOSIGUSDT'],
-            'd1_dn': {'PASSUSDT': True, 'NEGFUNDUSDT': True, 'NOSIGUSDT': True},
-            'vol30': {'PASSUSDT': 80_000_000.0, 'NEGFUNDUSDT': 80_000_000.0, 'NOSIGUSDT': 80_000_000.0},
+            'syms': ['PASSUSDT', 'NEGFUNDUSDT', 'NOSIGUSDT', 'THINUSDT', 'NODATAUSDT'],
+            'd1_dn': {x: True for x in ('PASSUSDT', 'NEGFUNDUSDT', 'NOSIGUSDT', 'THINUSDT', 'NODATAUSDT')},
+            'vol30': {x: 80_000_000.0 for x in ('PASSUSDT', 'NEGFUNDUSDT', 'NOSIGUSDT', 'THINUSDT', 'NODATAUSDT')},
             'iv_map': {},
         }
         b.liquid_coins = lambda now_s: b.liq['syms']
@@ -466,8 +467,9 @@ class V20261214UpgradeTest(unittest.TestCase):
         orig_ls = snr_bot.account_ratio
         try:
             snr_bot.closed_klines = lambda api, sym, iv, lim, now_s: flat_bars if sym == 'NOSIGUSDT' else good_bars
-            snr_bot.dual_funding_check = lambda sym, ms, iv_map=None: (0.0001, 0.0001) if sym == 'PASSUSDT' else (-0.0002, -0.0001)
-            snr_bot.account_ratio = lambda sym, ms: 1.7
+            snr_bot.dual_funding_check = lambda sym, ms, iv_map=None: (-0.0002, -0.0001) if sym == 'NEGFUNDUSDT' else (0.0001, 0.0001)
+            asked = []
+            snr_bot.account_ratio = lambda sym, ms, top=False: (asked.append((sym, ms, top)), {'PASSUSDT': 2.5, 'THINUSDT': 2.49}.get(sym))[1]
             snr_bot.save_state = lambda st: saved.append(dict(st['xs_cd']))
             sigs = b.scan_x1s(hb + 20, hb)
             # sleepy market (72h spread < 4.5%) or unreadable market: no SELL, but the cooldown still starts (as in the backtest)
@@ -484,7 +486,10 @@ class V20261214UpgradeTest(unittest.TestCase):
             snr_bot.account_ratio = orig_ls
 
         self.assertEqual([s[0] for s in sigs], ['PASSUSDT'])
-        self.assertEqual(sigs[0][6]['ls'], 1.7)
+        self.assertEqual(sigs[0][6]['big'], 2.5)
+        # big accounts of the coin below 2.5 long/short, or unreadable: no SELL, but the cooldown starts; read at the H1 close, and only after funding passed
+        self.assertEqual(sorted(set(asked)), [(x, hb * 1000, True) for x in ('NODATAUSDT', 'PASSUSDT', 'THINUSDT')])
+        self.assertEqual([b.st['xs_cd'].get(x) for x in ('THINUSDT', 'NODATAUSDT')], [hb, hb])
         self.assertAlmostEqual(sigs[0][2] - sigs[0][3], 1.2 * snr_bot.x1s_h4_signal(snr_bot.roll_h4_from_h1(good_bars))[0], places=9)
         # Both PASSUSDT and funding-rejected NEGFUNDUSDT entered the 4h cooldown; NOSIGUSDT did not
         self.assertEqual(b.st['xs_cd'].get('PASSUSDT'), hb)
@@ -513,7 +518,7 @@ class V20261214UpgradeTest(unittest.TestCase):
         syms = ['SOLUSDT', 'POSFUNDUSDT', 'FARUSDT', 'FARSHORTUSDT', 'DOWNUSDT']
         b.liq = {'day': (q + 20) // 86400, 'syms': syms, 'd1_up20': {x: x != 'DOWNUSDT' for x in syms}, 'vol30': {x: 40_000_000.0 for x in syms}, 'iv_map': {}}
         b.liquid_coins = lambda now_s: b.liq['syms']
-        b.market_state = lambda now_s, h: (0.02, 0.08, 90) if h == full else self.fail('market state must be read at the last full hour')
+        b.market_state = lambda now_s, h: (0.02, 0.0799, 90) if h == full else self.fail('market state must be read at the last full hour')
         b.btc_m15_ema = lambda now_s, ts: (102.0, 100.0) if ts == q else None
         near, far = self._m15(q), self._m15(q, hi20=120.0)       # FAR: 15% under the 20-day high
         orig = (snr_bot.closed_klines, snr_bot.closed_klines_paged, snr_bot.dual_funding_check, snr_bot.save_state, snr_bot.account_ratio)
@@ -522,7 +527,7 @@ class V20261214UpgradeTest(unittest.TestCase):
             snr_bot.closed_klines = lambda api, sym, iv, lim, now_s: (far if sym.startswith('FAR') else near)[-(lim - 1):]
             snr_bot.closed_klines_paged = lambda api, sym, iv, tot, now_s: (far if sym.startswith('FAR') else near)[-tot:]
             snr_bot.save_state = lambda st: None
-            snr_bot.account_ratio = lambda sym, ms: 0.55 if sym == 'FARSHORTUSDT' else 1.4
+            snr_bot.account_ratio = lambda sym, ms, top=False: self.fail('BUY looks at all accounts') if top else 0.55 if sym == 'FARSHORTUSDT' else 1.4
             snr_bot.dual_funding_check = lambda sym, ms, iv_map=None: (fund_ms.append(ms), (0.0001, 0.0002) if sym == 'POSFUNDUSDT' else (-0.0001, -0.0002))[1]
             sigs = b.scan_x1b(q + 20, q)
             # positive funding, 15% under the 20-day high with a normal ratio, and D1 below EMA20 are out; far + crowd short is in
@@ -532,11 +537,11 @@ class V20261214UpgradeTest(unittest.TestCase):
             self.assertEqual(set(fund_ms), {full * 1000})
             # 4 h cooldown: the coin is not looked at again
             self.assertEqual(b.scan_x1b(q + 20, q), [])
-            # hot market (median 72h return >= 7%) or unreadable market: no BUY
-            for mkt in ((0.071, 0.08, 90), None):
+            # hot market (median 72h return >= 7%), wild market (72h spread between coins >= 8%) or unreadable market: no BUY
+            for mkt in ((0.07, 0.05, 90), (0.02, 0.08, 90), None):
                 b.st['xb_cd'] = {}; b.market_state = lambda now_s, h, m=mkt: m
                 self.assertEqual(b.scan_x1b(q + 20, q), [])
-            b.market_state = lambda now_s, h: (0.02, 0.08, 90)
+            b.market_state = lambda now_s, h: (0.02, 0.05, 90)
             # BTC <= EMA20 or unreadable -> blocked
             for e in ((99.5, 100.0), None):
                 b.st['xb_cd'] = {}; b.btc_m15_ema = lambda now_s, ts, v=e: v
@@ -545,7 +550,7 @@ class V20261214UpgradeTest(unittest.TestCase):
             # funding unreadable, account ratio unreadable -> fail closed
             b.st['xb_cd'] = {}; snr_bot.dual_funding_check = lambda sym, ms, iv_map=None: (None, None)
             self.assertEqual(b.scan_x1b(q + 20, q), [])
-            b.st['xb_cd'] = {}; snr_bot.dual_funding_check = lambda sym, ms, iv_map=None: (-0.0001, -0.0002); snr_bot.account_ratio = lambda sym, ms: None
+            b.st['xb_cd'] = {}; snr_bot.dual_funding_check = lambda sym, ms, iv_map=None: (-0.0001, -0.0002); snr_bot.account_ratio = lambda sym, ms, top=False: None
             self.assertEqual([s[0] for s in b.scan_x1b(q + 20, q) if s[0].startswith('FAR')], [])
             # stale candles (last closed 15m candle is not the one that just closed) -> nothing
             b.st['xb_cd'] = {}; b.btc_m15_ema = lambda now_s, ts: (102.0, 100.0)
@@ -799,18 +804,15 @@ class V20261214UpgradeTest(unittest.TestCase):
                 self.assertAlmostEqual(b.nap(), want, places=3, msg=str((local - q, offset)))
         finally: snr_bot.time.time = orig
 
-    def test_thin_crowd_sell_slots(self):
-        b = self._mk_open()
-        old = {f'O{i}USDT': {'strat': 'xs', 'side': 'SELL', 'confirm': {'ls': v}} for i, v in enumerate((1.2, None, 3.1))}   # two thin (1.2 and unreadable), one normal
-        b.st['positions'] = dict(old); b.positions = lambda: {k: -1.0 for k in old}
-        got = self._open(b, [(x, 'SELL', 105.0, 100.0, 101.0, 'xs', {'ls': v}) for x, v in (('THINUSDT', 1.9), ('NODATAUSDT', None), ('FULLUSDT', 2.0))])
-        self.assertEqual(got, ['FULLUSDT'])
-        b.st['positions'] = {'O2USDT': old['O2USDT']}; b.positions = lambda: {'O2USDT': -1.0}
-        got = self._open(b, [(x, 'SELL', 105.0, 100.0, 101.0, 'xs', {'ls': v}) for x, v in (('AUSDT', 1.9), ('BUSDT', None), ('CUSDT', 0.5), ('DUSDT', 2.6))])
-        self.assertEqual(got, ['AUSDT', 'BUSDT', 'DUSDT'])         # the two thin slots fill in signal order, coins with a real crowd are not limited
-        b.st['positions'] = {}; b.positions = lambda: {}
+    def test_ratio_is_no_slot_rule_any_more(self):
+        b = self._mk_open(); b.positions = lambda: {}
+        b.st['positions'] = {'O1USDT': {'strat': 'xs', 'side': 'SELL', 'confirm': {'ls': 1.2}}}      # opened by 2026.12.25.1, which stored the ratio of all accounts
+        got = self._open(b, [(x, 'SELL', 105.0, 100.0, 101.0, 'xs', {'big': 2.6}) for x in ('AUSDT', 'BUSDT', 'CUSDT')])
+        self.assertEqual(got, ['AUSDT', 'BUSDT'])                 # only the three SELL slots count
+        self.assertIn('Trader besar L/S 2.60✓', self.texts[0])   # the reason of the entry goes to the journal and Telegram
+        b.st['positions'] = {}
         got = self._open(b, [(f'B{i}USDT', 'BUY', 95.0, 100.0, 99.0, 'xb', {'ls': 0.4}) for i in range(3)])
-        self.assertEqual(len(got), 3)                             # the limit is for SELL only
+        self.assertEqual(len(got), 3)
 
     def _mk_open(self):
         b = object.__new__(snr_bot.Bot); b.paused = False; b.st = {'positions': {}}
@@ -820,7 +822,8 @@ class V20261214UpgradeTest(unittest.TestCase):
     @staticmethod
     def _open(b, sigs):
         opened = []
-        b.open_pos = lambda sym, *a, **k: (opened.append(sym), (True, None))[1]
+        V20261214UpgradeTest.texts = texts = []
+        b.open_pos = lambda sym, *a, **k: (opened.append(sym), texts.append(str(a) + str(k)), (True, None))[2]
         orig = (snr_bot.confirm_snapshot, snr_bot.shadow_write, snr_bot.confirm_shadow_enrich)
         snr_bot.confirm_snapshot = lambda *a, **k: {'top': 1.5, 'top_ok': True, 'score': 1, 'max': 2, 'text': 'ok'}
         snr_bot.shadow_write = lambda *a, **k: None; snr_bot.confirm_shadow_enrich = lambda *a, **k: None
@@ -830,16 +833,30 @@ class V20261214UpgradeTest(unittest.TestCase):
 
     def test_account_ratio_rejects_stale_and_errors(self):
         class R:
-            def __init__(s, rows): s.rows = rows
-            def raise_for_status(s): pass
+            def __init__(s, rows, status=200): s.rows, s.status_code = rows, status
+            def raise_for_status(s):
+                if s.status_code != 200: raise ValueError(s.status_code)
             def json(s): return s.rows
         ms = 1_700_611_200_000; orig, sl = snr_bot.requests.get, snr_bot.time.sleep
         try:
             snr_bot.time.sleep = lambda x: None
             snr_bot.requests.get = lambda url, params=None, timeout=0: R([{'timestamp': ms - 300_000, 'longShortRatio': '1.50'}, {'timestamp': ms, 'longShortRatio': '1.62'}, {'timestamp': ms + 300_000, 'longShortRatio': '9'}])
             self.assertAlmostEqual(snr_bot.account_ratio('SOLUSDT', ms), 1.62)      # newest row at or before the signal, never later
-            snr_bot.requests.get = lambda url, params=None, timeout=0: R([{'timestamp': ms - 2 * 3_600_000, 'longShortRatio': '1.5'}])
-            self.assertIsNone(snr_bot.account_ratio('SOLUSDT', ms))
+            paths = []; row = R([{'timestamp': ms, 'longShortRatio': '2.71'}])
+            snr_bot.requests.get = lambda url, params=None, timeout=0: (paths.append((url.split('/')[-1], params['symbol'], params['period'], params['endTime'])), row)[1]
+            self.assertEqual((snr_bot.account_ratio('SOLUSDT', ms, top=True), snr_bot.account_ratio('SOLUSDT', ms)), (2.71, 2.71))
+            self.assertEqual(paths, [(x, 'SOLUSDT', '5m', ms) for x in ('topLongShortAccountRatio', 'globalLongShortAccountRatio')])      # big accounts (not their positions) / all accounts
+            snr_bot.requests.get = lambda url, params=None, timeout=0: R([{'timestamp': ms, 'longShortRatio': '3.1'}, {'timestamp': ms - 300_000, 'longShortRatio': '2.1'}])
+            self.assertEqual(snr_bot.account_ratio('SOLUSDT', ms, top=True), 3.1)      # newest by time, whatever the order of the rows
+            for age, want in ((3_600_000, 1.5), (3_600_001, None), (2 * 3_600_000, None)):      # exactly one hour old still counts
+                snr_bot.requests.get = lambda url, params=None, timeout=0, a=age: R([{'timestamp': ms - a, 'longShortRatio': '1.5'}])
+                self.assertEqual(snr_bot.account_ratio('SOLUSDT', ms), want)
+            for bad in ('0', '-1', 'NaN', 'Infinity', ''):
+                snr_bot.requests.get = lambda url, params=None, timeout=0, v=bad: R([{'timestamp': ms, 'longShortRatio': v}])
+                self.assertIsNone(snr_bot.account_ratio('SOLUSDT', ms, top=True), bad)
+            for status, calls in ((429, 1), (418, 1), (500, 2)):                       # Binance asks for a pause: no second call
+                n = []; snr_bot.requests.get = lambda url, params=None, timeout=0, c=status: (n.append(1), R([], c))[1]
+                self.assertIsNone(snr_bot.account_ratio('SOLUSDT', ms)); self.assertEqual(len(n), calls)
             snr_bot.requests.get = lambda url, params=None, timeout=0: R([])
             self.assertIsNone(snr_bot.account_ratio('SOLUSDT', ms))
             def boom(*a, **k): raise ValueError('x')
@@ -959,6 +976,68 @@ class ExecutionSafety20261218Test(unittest.TestCase):
             self.assertEqual(algo_types, ['STOP_MARKET', 'TAKE_PROFIT_MARKET'])
         finally:
             snr_bot.save_state, snr_bot.report = orig_save, orig_rep
+
+    def test_order_whose_answer_got_lost_keeps_its_slot_and_gets_its_stop(self):
+        net = {'post': 'Binance POST /fapi/v1/order: koneksi gagal (ReadTimeout)', 'get': 'koneksi gagal (ConnectionError)', 'order': None}; did = []; now = [1_000_000.0]
+        class Api:
+            offset = 0
+            def post(self, path, params=None):
+                if path == '/fapi/v1/order':
+                    did.append(params['symbol'])
+                    if net['post']: raise RuntimeError(net['post'])
+                    return {'orderId': len(did), 'avgPrice': '100.0', 'executedQty': params['quantity']}
+                if path == '/fapi/v1/algoOrder': did.append(params['type']); return {'algoId': 5}
+                return {}
+            def get(self, path, params=None, signed=False):
+                if net['get']: raise RuntimeError(net['get'])
+                if path == '/fapi/v1/order': return net['order']
+                return []
+        names = ('save_state', 'report', 'notify', 'confirm_shadow_enrich', 'shadow_write', 'confirm_snapshot'); orig = [getattr(snr_bot, n) for n in names]; clock = snr_bot.time.time
+        told = []; f = {'step': 0.1, 'tick': 0.01, 'minQty': 0.1, 'maxQty': 10000.0, 'minNotional': 5.0}
+        sell = lambda *n: [(f'S{i}USDT', 'SELL', 105.0, 100.0, 101.0, 'xs', {'big': 2.5}) for i in n]
+        def fresh(live=None):
+            b = self._make_bot(Api()); b.paused = False; b.guard_at = 9e9; b.balance = lambda: 1000.0; b.positions = lambda: live or {}
+            b.cfg.update({'stop_balance_usdt': 0, 'equity_stop_pct': 0, 'risk_mode': 'percent', 'risk_percent': 1.0}); b.filters = {f'S{i}USDT': f for i in range(9)}; did.clear(); told.clear(); return b
+        try:
+            snr_bot.save_state = lambda st: json.dumps(st); snr_bot.report = lambda cfg, p: told.append(p['event']) or True; snr_bot.notify = lambda *a, **k: True
+            snr_bot.confirm_shadow_enrich = snr_bot.shadow_write = lambda *a, **k: None; snr_bot.time.time = lambda: now[0]
+            snr_bot.confirm_snapshot = lambda *a, **k: {'top': 1.5, 'top_ok': True, 'score': 1, 'max': 2, 'text': 'ok'}
+            b = fresh(); b.open_signals(sell(0, 1, 2, 3)); self.assertEqual((did, list(b.st['lost']), b.st['positions']), (['S0USDT'], ['S0USDT'], {}))      # no other orders until it is clear
+            b.find_lost(); self.assertIn('S0USDT', b.st['lost'])                                                                                             # still no connection: asked again later
+            net['post'] = None; did.clear(); b.open_signals(sell(0, 1, 2, 3)); self.assertEqual([x for x in did if x[0] == 'S' and x != 'STOP_MARKET'], ['S1USDT', 'S2USDT'])      # it holds one of the three slots
+            net.update(get=None, order={'orderId': 77, 'avgPrice': '100.0', 'executedQty': '2.0', 'status': 'FILLED'}); did.clear(); told.clear(); b.find_lost()
+            self.assertEqual((did, told, b.st['lost'], b.st['positions']['S0USDT']['sl'], b.st['positions']['S0USDT']['strat']), (['STOP_MARKET', 'TAKE_PROFIT_MARKET'], ['open'], {}, 105.0, 'xs'))
+            net.update(post='Binance POST /fapi/v1/order: koneksi gagal (ReadTimeout)', get='down'); b = fresh(); b.open_signals(sell(4)); net.update(post=None, get=None); b.positions = lambda: {'S4USDT': -2.0}; shut = []
+            b.close_now = lambda sym, qty, side: shut.append((sym, qty, side)) or True; b.ob_cancel_all = lambda why: None; nap, snr_bot.time.sleep = snr_bot.time.sleep, lambda x: None
+            try: b.close_all()
+            finally: snr_bot.time.sleep = nap
+            self.assertEqual(shut, [('S4USDT', 2.0, 'SELL')])                                                                                                # the emergency button closes it too
+            net.update(post='Binance POST /fapi/v1/order: -1007 Timeout waiting for response', get='Binance GET /fapi/v1/order: -2013 Order does not exist.'); b = fresh(); b.open_signals(sell(0)); did.clear()
+            b.find_lost(); self.assertIn('S0USDT', b.st['lost'])                                                                                             # too early: the order could still arrive
+            now[0] += 31; b.find_lost(); self.assertEqual((b.st['lost'], b.st['positions'], did), ({}, {}, []))
+            net['post'] = 'Binance POST /fapi/v1/order: -4164 Order notional too small'; b = fresh(); b.open_signals(sell(0, 1, 2)); self.assertEqual((did, b.st['lost']), (['S0USDT', 'S1USDT', 'S2USDT'], {}))      # refused for sure: the next coin may go
+        finally:
+            snr_bot.time.time = clock
+            for n, g in zip(names, orig): setattr(snr_bot, n, g)
+
+    def test_sync_takes_over_a_buy_as_sqza_and_a_sell_as_p12s(self):
+        saved = {}; sent = []
+        class Api:
+            def __init__(self, cfg): pass
+            def sync_time(self): pass
+            def get(self, path, params=None, signed=False):
+                if 'positionRisk' in path: return [{'symbol': 'AAAUSDT', 'positionAmt': '3', 'entryPrice': '100'}, {'symbol': 'BBBUSDT', 'positionAmt': '-3', 'entryPrice': '100'}]
+                if path == '/fapi/v1/openAlgoOrders': return [{'symbol': x, 'orderType': t, 'triggerPrice': '90' if (x[0] == 'A') == (t == 'STOP_MARKET') else '110', 'algoId': 1} for x in ('AAAUSDT', 'BBBUSDT') for t in ('STOP_MARKET', 'TAKE_PROFIT_MARKET')]
+                if path == '/fapi/v1/userTrades': return [{'id': 1, 'orderId': 9, 'time': params['startTime'], 'qty': '3', 'price': '100', 'side': 'BUY' if params['symbol'][0] == 'A' else 'SELL'}]
+                return []
+        names = ('Binance', 'load_config', 'load_state', 'save_state', 'setup_log', 'report'); orig = [getattr(snr_bot, n) for n in names]
+        try:
+            snr_bot.Binance = Api; snr_bot.load_config = lambda: {}; snr_bot.load_state = lambda: {}; snr_bot.save_state = lambda st: saved.update(st); snr_bot.setup_log = lambda: None
+            snr_bot.report = lambda cfg, p: sent.append((p['symbol'], p['strategy'])) or True
+            with contextlib.redirect_stdout(io.StringIO()): snr_bot.sync_command([])
+            self.assertEqual({k: v['strat'] for k, v in saved['positions'].items()}, {'AAAUSDT': 'xb', 'BBBUSDT': 'xs'}); self.assertEqual(sent, [('AAAUSDT', 'xb'), ('BBBUSDT', 'xs')])
+        finally:
+            for n, g in zip(names, orig): setattr(snr_bot, n, g)
 
     def test_position_that_cannot_be_protected_nor_closed_stays_known_and_gets_its_stop(self):
         down = [True]; algo = []
@@ -1189,6 +1268,46 @@ class ExecutionSafety20261218Test(unittest.TestCase):
         self.assertAlmostEqual(f_set, 0.0002, places=6)
         self.assertIsNotNone(f_cur)
 
+    def test_older_config_file_is_cut_to_three_per_side(self):
+        with tempfile.TemporaryDirectory() as d:
+            orig = snr_bot.CONFIG_FILE; snr_bot.CONFIG_FILE = os.path.join(d, 'snr_bot_config.json')
+            try:
+                def load(**kw):
+                    with open(snr_bot.CONFIG_FILE, 'w', encoding='utf-8') as f: json.dump(kw, f)
+                    c = snr_bot.load_config(); return c['max_xs_positions'], c['max_xb_positions'], c['gross_r_max']
+                self.assertEqual(load(max_xs_positions=8, max_xb_positions=6, gross_r_max=12.0), (3, 3, 6))      # the file written by 2026.12.25.1 and older
+                self.assertEqual(load(max_xs_positions=2, max_xb_positions=0, gross_r_max=1), (2, 0, 1))         # the owner's lower numbers stay
+                self.assertEqual(load(max_xs_positions='8', max_xb_positions=None, gross_r_max=0), (3, 0, 6))    # 0 meant "no total limit"
+                self.assertEqual(load(), (3, 3, 6))
+            finally:
+                snr_bot.CONFIG_FILE = orig
+
+    def test_at_most_three_sell_and_three_buy(self):
+        orig = snr_bot.confirm_snapshot, snr_bot.shadow_write, snr_bot.confirm_shadow_enrich
+        snr_bot.confirm_snapshot = lambda *a, **k: {'top': 1.5, 'top_ok': True, 'score': 1, 'max': 2, 'text': 'ok'}
+        snr_bot.shadow_write = snr_bot.confirm_shadow_enrich = lambda *a, **k: None
+        sell = lambda n, a=0: [(f'S{i}USDT', 'SELL', 105.0, 100.0, 101.0, 'xs', {'big': 2.5}) for i in range(a, a + n)]
+        buy = lambda n: [(f'B{i}USDT', 'BUY', 95.0, 100.0, 99.0, 'xb', {}) for i in range(n)]
+        def fresh(have=()):
+            b = self._make_bot(api=None); b.paused = False; b.balance = lambda: 300.0; b.positions = lambda: {}; got = []
+            b.cfg.update({'stop_balance_usdt': 0, 'equity_stop_pct': 0})
+            for sym, side, strat in have: b.st['positions'][sym] = {'strat': strat, 'side': side, 'w': 1.0, 'confirm': {'big': 2.5}}
+            def open_pos(sym, side, sl, close, strat, w, **k):
+                got.append((side, w)); b.st['positions'][sym] = {'strat': strat, 'side': side, 'w': w, 'confirm': {'big': 2.5}}; return True, None
+            b.open_pos = open_pos; return b, got
+        try:
+            b, got = fresh(); b.open_signals(sell(9)); self.assertEqual(got, [('SELL', 1.0)] * 3)
+            b.open_signals(sell(4, 20)); self.assertEqual(len(got), 3)                                            # SELL is full: nothing more at the next check
+            b.open_signals(buy(5)); self.assertEqual(got[3:], [('BUY', 1.0)] * 3)                                 # BUY has its own three
+            b, got = fresh([(f'O{i}USDT', 'SELL', 'xs') for i in range(8)]); b.open_signals(sell(2) + buy(2)); self.assertEqual(got, [])      # eight from an older version: wait until they close
+            b, got = fresh([(f'O{i}USDT', 'SELL', 'xs') for i in range(4)]); b.open_signals(sell(2) + buy(3)); self.assertEqual(got, [('BUY', 1.0)] * 2)   # never more than six together
+            b, got = fresh(); b.cfg['gross_r_max'] = 1; b.open_signals(sell(3)); self.assertEqual(got, [('SELL', 1.0)])                       # a lower number from the website counts
+            b, got = fresh(); b.positions = lambda: {'HANDUSDT': -5.0, 'HAND2USDT': 3.0}; b.open_signals(sell(4) + buy(4)); self.assertEqual(got, [('SELL', 1.0)] * 2 + [('BUY', 1.0)] * 2)   # positions the bot does not know take a slot of their direction
+            b, got = fresh([('OLDUSDT', 'SELL', 'l8')]); b.positions = lambda: {'OLDUSDT': -1.0}; b.open_signals(sell(4)); self.assertEqual(got, [('SELL', 1.0)] * 2)
+            b, got = fresh([('S9USDT', 'SELL', 'xs')]); b.positions = lambda: {'S9USDT': -1.0}; b.st['pending_limits'] = {'S9USDT': {'strat': 'xs'}}; b.open_signals(sell(4)); self.assertEqual(len(got), 2)      # one coin counts once
+        finally:
+            snr_bot.confirm_snapshot, snr_bot.shadow_write, snr_bot.confirm_shadow_enrich = orig
+
     def test_gross_r_max_counts_positions_not_weight_sum(self):
         b = self._make_bot(api=None)
         b.paused = False
@@ -1234,3 +1353,7 @@ class ExecutionSafety20261218Test(unittest.TestCase):
             self.assertEqual(types, ['STOP_MARKET', 'TAKE_PROFIT_MARKET'])
         finally:
             snr_bot.notify, snr_bot.save_state = orig_notify, orig_save
+
+
+if __name__ == '__main__':
+    unittest.main()

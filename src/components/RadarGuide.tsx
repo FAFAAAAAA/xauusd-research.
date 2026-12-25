@@ -1,7 +1,7 @@
 'use client';
 import type { RadarGaugeTone } from '@/lib/core/radar-gauge';
 
-/* Info radar (bot 2026.12.25.1): P12S Direct SELL (every H1 close) + SQZ-A BUY (every 15 minutes), both Market at the close, no retest, Pure 1:2.
+/* Info radar (bot 2026.12.25.2): P12S Direct SELL (every H1 close) + SQZ-A BUY (every 15 minutes), both Market at the close, no retest, Pure 1:2.
  * The gauge steps mirror radarGauge in src/lib/core/radar-gauge.ts (3 colours: red, yellow, green); the gates mirror PAIR in the same file. */
 interface Stage { fill: number; tone: RadarGaugeTone; title: string; desc: string }
 
@@ -9,7 +9,8 @@ const P12S_RULES: Array<[string, string]> = [
   ['Koin', 'altcoin USDT perpetual (bukan BTC), volume 30 hari ≥ $20 juta/hari, umur ≥ 60 hari, candle D1 tutup di bawah EMA50.'],
   ['Pasar', 'BTC H1 di bawah EMA50, BTC 24 jam tidak turun lebih dari 5%, dan pasar sedang bergerak (jarak antar koin 72 jam ≥ 4,5%).'],
   ['Jebol kuat', 'candle H4 berjalan (4 jam terakhir) merah kuat: body ≥ 1,2 × ATR14 H4 dan ≥ 45% panjang candle, tutup di bawah low 6 candle H4 sebelumnya.'],
-  ['SELL langsung', 'Market SELL saat H1 tutup, tanpa menunggu pantulan. Jeda 4 jam per koin. Koin dengan rasio akun di bawah 2 berbagi jatah 2 posisi.'],
+  ['Trader besar long', 'di koin itu, akun trader besar yang long minimal 2,5 kali yang short (sekitar 7 dari 10). Koin yang jauh di bawahnya tidak tampil di radar.'],
+  ['SELL langsung', 'Market SELL saat H1 tutup, tanpa menunggu pantulan. Jeda 4 jam per koin.'],
   ['Keluar', 'SL 1,2 × ATR14 H4 (1,5% sampai 4,3%), TP 2 × SL. Tanpa partial, BE, atau tutup otomatis.'],
 ];
 const P12S_STAGES: Stage[] = [
@@ -19,7 +20,7 @@ const P12S_STAGES: Stage[] = [
 ];
 const SQZ_RULES: Array<[string, string]> = [
   ['Koin', 'altcoin USDT perpetual (bukan BTC), volume 30 hari ≥ $20 juta/hari, candle D1 tutup di atas EMA20.'],
-  ['Pasar', 'BTC di atas EMA20 (candle 60 menit), dan pasar belum naik terlalu tinggi (median koin 72 jam < 7%).'],
+  ['Pasar', 'BTC di atas EMA20 (candle 60 menit), pasar belum naik terlalu tinggi (median koin 72 jam < 7%) dan tidak terlalu liar (jarak antar koin 72 jam < 8%).'],
   ['Breakout kuat', '60 menit terakhir hijau kuat (body ≥ 45% panjang candle) dan tutup di atas high 6 jam sebelumnya. Dicek tiap 15 menit.'],
   ['Tempat breakout', 'harga paling jauh 2% di bawah puncak 20 hari, atau rasio akun koin ≤ 0,6 (orang ramai short).'],
   ['Tenaga beli', 'volume 60 menit ≥ 2 × rata-rata 7 hari dan pembeli agresif (taker buy) ≥ 53%.'],
@@ -138,7 +139,7 @@ export default function RadarGuide() {
         <Rules items={P12S_RULES} />
         <p className="rd-g-sec">Arti garis di radar</p>
         <Stages rows={P12S_STAGES} />
-        <p className="rd-g-foot2">Backtest: median SL 3,36% · median tahan 18 jam · dicek tiap H1 tutup</p>
+        <p className="rd-g-foot2">Backtest: median SL 3,24% · median tahan 18 jam · dicek tiap H1 tutup</p>
       </section>
 
       <section className="si-card">
@@ -176,7 +177,7 @@ export default function RadarGuide() {
         <Rules items={SQZ_RULES} />
         <p className="rd-g-sec">Arti garis di radar</p>
         <Stages rows={SQZ_STAGES} />
-        <p className="rd-g-foot2">Backtest: median SL 4,65% · median tahan 9 jam · dicek tiap 15 menit</p>
+        <p className="rd-g-foot2">Backtest: median SL 4,72% · median tahan 9 jam · dicek tiap 15 menit</p>
       </section>
 
       <section className="si-card">
@@ -206,12 +207,12 @@ export default function RadarGuide() {
             <span><strong>Arah BTC · keduanya</strong>P12S hanya SELL saat BTC H1 di bawah EMA50 dan tidak turun lebih dari 5% dalam 24 jam. SQZ-A hanya BUY saat BTC di atas EMA20.</span>
           </li>
           <li>
-            <span className="rd-g-key">4,5% · 7%</span>
-            <span><strong>Suhu pasar 72 jam · keduanya</strong>P12S berhenti saat pasar terlalu tenang (semua koin bergerak hampir sama). SQZ-A berhenti saat pasar sudah naik terlalu tinggi (setengah koin naik 7% atau lebih dalam 3 hari).</span>
+            <span className="rd-g-key">4,5% · 7% · 8%</span>
+            <span><strong>Suhu pasar 72 jam · keduanya</strong>P12S berhenti saat pasar terlalu tenang (semua koin bergerak hampir sama). SQZ-A berhenti saat pasar sudah naik terlalu tinggi (setengah koin naik 7% atau lebih dalam 3 hari) atau terlalu liar (jarak antar koin 8% atau lebih).</span>
           </li>
           <li>
-            <span className="rd-g-key">Rasio akun</span>
-            <span><strong>Perbandingan akun long dan short di koin itu · keduanya</strong>P12S: koin di bawah 2 (sedikit orang long) berbagi jatah 2 posisi. SQZ-A: rasio ≤ 0,6 (ramai short) boleh BUY walau jauh dari puncak 20 hari.</span>
+            <span className="rd-g-key">2,5 · 0,6</span>
+            <span><strong>Akun long dibanding short di koin itu · keduanya</strong>P12S hanya SELL bila rasio akun trader besar ≥ 2,5: makin banyak dari mereka yang long, makin sering SELL di koin itu kena TP. SQZ-A: rasio semua akun ≤ 0,6 (ramai short) boleh BUY walau jauh dari puncak 20 hari.</span>
           </li>
         </ul>
       </section>

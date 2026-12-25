@@ -10,13 +10,13 @@ import type { ChartLevel } from './CandleChart';
 import type { ChartBox } from './ChartBoxes';
 import { type RadarItemView, type RadarView } from './radarStore';
 import { useRadarItems } from './radarLive';
-import { PAIR, pctId, radarDist, radarGauge, sqzRoom } from '@/lib/core/radar-gauge';
+import { PAIR, pctId, radarDist, radarGauge, ratioId, sqzRoom } from '@/lib/core/radar-gauge';
 import { useLiveCoinFlow, useLiveKline } from './liveTicks';
 import RadarGuide from './RadarGuide';
 
 const CandleChart = dynamic(() => import('./CandleChart'), { ssr: false });
 
-/* Radar (bot 2026.12.25.1): coins close to a P12S Direct SELL or SQZ-A BUY signal (bot rules on public Binance data, SELL levels rebuilt
+/* Radar (bot 2026.12.25.2): coins close to a P12S Direct SELL or SQZ-A BUY signal (bot rules on public Binance data, SELL levels rebuilt
  * every H1 close, BUY levels every 15 minutes, live price each second). Both enter at Market on the close, no retest. The market filters live in Info radar;
  * the coin sheet lists every entry gate of its strategy (funding, BTC, volume) with live numbers. 'l8' / 'ob' and the stages 'wait_green' / 'rtx' are retired and
  * only render if an old cached list still holds them. Read only. */
@@ -178,7 +178,7 @@ function GateRow({ c }: { c: Check }) {
   </li>;
 }
 
-/** every real entry gate of the coin's strategy, with the live numbers from the radar (bot 2026.12.25.1) */
+/** every real entry gate of the coin's strategy, with the live numbers from the radar (bot 2026.12.25.2) */
 function coinChecks(it: Item, v: RadarView | null, cdMs?: number): Check[] | null {
   const d = it.dist;
   const brk = (k: string, sub: string): Check => ({ k, sub, val: d == null ? '–' : d <= 0 ? 'Tembus' : atrs(d), st: d == null ? 'unknown' : d <= 0 ? 'pass' : 'wait' });
@@ -198,7 +198,7 @@ function coinChecks(it: Item, v: RadarView | null, cdMs?: number): Check[] | nul
       calmRow(v, 'perlu ≥ 4,5%'),
       { k: 'Top trader L/S', sub: cf && !cf.on ? 'saklar mati' : 'perlu ≥ 1,15', val: top == null ? '–' : dec(top),
         st: !cf ? 'unknown' : !cf.on ? 'pass' : gate(top, (x) => x >= PAIR.top) },
-      { k: 'Rasio akun koin', sub: `di bawah 2 = jatah ${PAIR.crowdSlots} posisi bersama`, val: it.ls == null ? '–' : dec(it.ls), st: it.ls == null ? 'unknown' : it.ls >= PAIR.crowd ? 'pass' : 'wait' },
+      { k: 'Trader besar di koin ini', sub: 'long dibanding short, perlu ≥ 2,5', val: it.big == null ? '–' : ratioId(it.big), st: gate(it.big, (x) => x >= PAIR.big) },
       ...cdRow,
     ];
   }
@@ -217,6 +217,7 @@ function coinChecks(it: Item, v: RadarView | null, cdMs?: number): Check[] | nul
       { k: 'Dekat puncak 20 hari', sub: it.ls == null ? 'perlu ≤ 2% di bawahnya' : `atau rasio akun ≤ 0,6 (kini ${dec(it.ls)})`, val: room.d20 == null ? 'koin baru' : pctId(room.d20, 1), st: room.ok ? 'pass' : 'hold' },
       { k: 'BTC vs EMA20', sub: 'perlu > EMA20', val: ret(d20), st: gate(d20, (x) => x > 0) },
       hotRow(v, 'perlu < +7%'),
+      wildRow(v, 'perlu < 8%'),
       ...cdRow,
     ];
   }
@@ -224,6 +225,7 @@ function coinChecks(it: Item, v: RadarView | null, cdMs?: number): Check[] | nul
 }
 
 const calmRow = (v: RadarView | null, sub: string): Check => { const x = v?.market?.spread ?? null; return { k: 'Jarak antar koin 72 jam', sub, val: x == null ? '–' : `${(x * 100).toFixed(1).replace('.', ',')}%`, st: gate(x, (y) => y >= PAIR.calm) }; };
+const wildRow = (v: RadarView | null, sub: string): Check => { const c = calmRow(v, sub); return { ...c, st: gate(v?.market?.spread, (y) => y < PAIR.wild) }; };
 const hotRow = (v: RadarView | null, sub: string): Check => { const x = v?.market?.median ?? null; return { k: 'Median pasar 72 jam', sub, val: x == null ? '–' : pctId(x, 1), st: gate(x, (y) => y < PAIR.hot) }; };
 
 /** Live market rows inside Info radar: the same icons and rows as the coin checklist */
@@ -238,8 +240,9 @@ function RegimeList({ v }: { v: RadarView }) {
       st: !cf ? 'unknown' : !cf.on ? 'pass' : gate(top, (x) => x >= PAIR.top) },
     { k: 'BTC vs EMA20', sub: 'SQZ-A · perlu > EMA20', val: ret(d20), st: gate(d20, (x) => x > 0) },
     hotRow(v, 'SQZ-A · perlu < +7%'),
+    wildRow(v, 'SQZ-A · perlu < 8%'),
   ];
-  return <ul className="rd-gates-list" aria-label="Filter pasar saat ini">{rows.map((c) => <GateRow key={c.k} c={c} />)}</ul>;
+  return <ul className="rd-gates-list" aria-label="Filter pasar saat ini">{rows.map((c) => <GateRow key={c.k + c.sub} c={c} />)}</ul>;
 }
 
 /** live status at the top of Info radar */

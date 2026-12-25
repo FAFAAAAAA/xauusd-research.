@@ -292,20 +292,65 @@ test('swap triple day is configurable (index CFDs charge Friday 3×) and v1 NAS 
 });
 
 test('bot control: values are clamped, missing means "use the VPS config"', async () => {
-  const { cleanBotControl, RETIRED_OFF } = await import('../src/lib/core/bot-control');
+  const { cleanBotControl, cleanApplied, RETIRED_OFF } = await import('../src/lib/core/bot-control');
+  const old = cleanApplied({ cfg: { risk_percent: 3, xs_enabled: true, max_xs_positions: 8, max_xb_positions: 6, gross_r_max: 12, leverage: 'x' }, version: '2026.12.19.1' });
+  assert.deepEqual(old?.cfg, { risk_percent: 3, xs_enabled: true, max_xs_positions: 8, max_xb_positions: 6, gross_r_max: 12 });   // what an older bot really uses is shown as it is
   // BZ and older parts (incl. IQBA) are retired; active strategies are P12S + P12B (PAIR A FINAL).
   const off = { bz_enabled: false, max_bz_positions: 0, ...RETIRED_OFF };
   const c = cleanBotControl({ set: { risk_percent: 9, max_positions: 3, max_buy_positions: 7, risk_mode: 'x', buy_enabled: 'yes', mb_enabled: true, max_mb_positions: 9, max_a2_positions: 9, xs_enabled: true, max_xs_positions: 9, xb_enabled: false, max_xb_positions: 9, gross_r_max: 20, exclude: ['arbusdt', 'bad', 'ARBUSDT'], summary_hours_kst: [23, 8, 30] }, paused: 'yes' }, 5);
-  assert.deepEqual(c, { set: { risk_percent: 5, max_buy_positions: 4, max_mb_positions: 4, max_a2_positions: 6, xs_enabled: true, max_xs_positions: 8, xb_enabled: false, max_xb_positions: 6, gross_r_max: 12, ...off, summary_hours_kst: [8, 23], exclude: ["ARBUSDT"] }, paused: false, resetAt: 0, closeAllAt: 0, updatedAt: 5 });
+  assert.deepEqual(c, { set: { risk_percent: 5, max_buy_positions: 4, max_mb_positions: 4, max_a2_positions: 6, xs_enabled: true, max_xs_positions: 3, xb_enabled: false, max_xb_positions: 3, gross_r_max: 6, ...off, summary_hours_kst: [8, 23], exclude: ["ARBUSDT"] }, paused: false, resetAt: 0, closeAllAt: 0, updatedAt: 5 });
   assert.deepEqual(cleanBotControl({ riskPercent: '0.754', maxSell: null, paused: true }, 7), { set: { risk_mode: "percent", risk_percent: 0.75, ...off }, paused: true, resetAt: 0, closeAllAt: 0, updatedAt: 7 });
 });
 
-test('radar P12S Direct + SQZ-A helpers (bot 2026.12.25.1): radarBar, xsCandidate (SL 1.2 ATR, Direct 6-bar), sqzBase / sqzCandidate (6h high every 15 minutes, vs1, tbr1, br1)', async () => {
+test('radar server: SELL list follows the coin ratio of the top traders, market numbers survive a missing candle (mocked Binance)', async () => {
+  const { buildRadar, radarView } = await import('../src/lib/server/radar');
+  const M15 = 900_000, H = 3_600_000, D = 24 * H;
+  let hour = Math.ceil(Date.now() / H) * H; if (new Date(hour).getUTCHours() === 0) hour += H;      // buildRadar stops 45 s after `now`, and its coin list changes at 00:30 UTC
+  const now = hour + 16 * 60_000, coins = Array.from({ length: 40 }, (_, i) => `C${i}USDT`);
+  const row = (t: number, iv: number, o: number, h: number, l: number, c: number, qv: number) => [t, o, h, l, c, 1, t + iv - 1, qv, 1, 1, qv / 2, 0];
+  const big: Record<string, [ratio: string, age: number]> = { C0USDT: ['3.0', 0], C1USDT: ['2.3', 0], C2USDT: ['2.19', 0], C3USDT: ['3.0', 3 * H] };
+  let clock = now, h1Calls = 0; const real = globalThis.fetch;
+  globalThis.fetch = (async (u: string | URL) => {
+    const url = new URL(String(u)), q = url.searchParams, sym = q.get('symbol') ?? '', path = url.pathname.split('/').pop()!, iv = q.get('interval');
+    const answer = () => {
+      if (path === 'exchangeInfo') return { symbols: [...coins, 'BTCUSDT', 'GONEUSDT'].map((symbol) => ({ symbol, contractType: 'PERPETUAL', quoteAsset: 'USDT', status: 'TRADING', underlyingType: 'COIN', deliveryDate: symbol === 'GONEUSDT' ? now + 3 * D : 4133404800000 })) };
+      if (path === '24hr') return [...coins, 'BTCUSDT', 'GONEUSDT'].map((symbol) => ({ symbol, quoteVolume: '5e7' }));
+      if (path === 'premiumIndex') return [...coins, 'BTCUSDT'].map((symbol) => ({ symbol, lastFundingRate: '0.0001' }));
+      if (path === 'fundingRate') return [{ fundingTime: now - 2 * H, fundingRate: '0.0001' }];
+      if (path === 'price') return [...coins.map((symbol) => ({ symbol, price: '99.5' })), { symbol: 'BTCUSDT', price: '49000' }];
+      if (path === 'topLongShortPositionRatio') return [{ timestamp: clock, longShortRatio: '1.5' }];
+      if (path === 'topLongShortAccountRatio') { const [r, age] = big[sym] ?? ['1.0', 0]; if (r === 'x') throw new Error('down'); return [{ timestamp: clock - age, longShortRatio: r }]; }
+      if (path === 'globalLongShortAccountRatio') return [{ timestamp: clock, longShortRatio: '9.9' }];                                  // the SELL list must never look at this one
+      if (sym === 'BTCUSDT') return Array.from({ length: 1000 }, (_, i) => row(hour + M15 - (1000 - i) * M15, M15, 50000 - i, 50001 - i, 49999 - i, 50000 - i, 1e9));
+      if (iv === '1d') return Array.from({ length: 100 }, (_, i) => row(Math.floor(now / D) * D - (100 - i) * D, D, 200 - i, 201 - i, 199 - i, 200 - i, 5e7));
+      h1Calls++;
+      const f = 1 + (coins.indexOf(sym) / 39 - 0.5) * 0.12;                                                                            // price level until 72 hours ago: 72h returns from about -6% to +6%
+      return Array.from({ length: 499 }, (_, i) => { const k = 498 - i, p = k >= 72 ? f : 1; return row(hour - (k + 1) * H, H, 100 * p, 101 * p, 99 * p, 100 * p, 2e6); }).filter((_, i) => i !== 498 - 40);      // one candle is missing for every coin
+    };
+    try { return new Response(JSON.stringify(answer())); } catch { return new Response('{}', { status: 500 }); }
+  }) as typeof fetch;
+  try {
+    const on = { xs: true, xb: false, cf: true }, d = await buildRadar(now, on), names = (x: { items: Array<{ sym: string }> }) => x.items.map((i) => i.sym).sort();
+    assert.equal(Object.keys(d.daily!.coins).length, 40, 'a coin that is delisted within 7 days is left out');
+    assert.ok(d.market && d.market.n === 40 && Math.abs(d.market.spread - 0.06) < 0.002, 'market numbers in spite of the missing candle');
+    assert.deepEqual(names(d), ['C0USDT', 'C1USDT', 'C3USDT'], 'coins far under 2,5 are left out');
+    const by = Object.fromEntries((await radarView(d, now)).items.map((i) => [i.sym, i]));
+    assert.equal(by.C0USDT.held, undefined); assert.equal(by.C0USDT.conf, true);
+    assert.match(by.C1USDT.held!, /2,30 \(perlu ≥ 2,5\)/); assert.match(by.C3USDT.held!, /trader besar koin ini belum terbaca/, 'a row of 3 hours ago does not count');
+    // 15 minutes later, same hour: the levels stay, only the ratio is read again; an unreadable answer keeps the last one
+    const calls = h1Calls; clock = now + M15; big.C0USDT = ['2.4', 0]; big.C1USDT = ['x', 0];
+    const e = await buildRadar(clock, on, d); assert.equal(h1Calls, calls);
+    assert.deepEqual(e.items.map((i) => [i.sym, i.big]).sort(), [['C0USDT', 2.4], ['C1USDT', 2.3], ['C3USDT', null]]);
+    assert.ok((await buildRadar(clock, on, { ...d, market: null })).market, 'unreadable market numbers are not kept for the hour');
+  } finally { globalThis.fetch = real; }
+});
+
+test('radar P12S Direct + SQZ-A helpers (bot 2026.12.25.2): radarBar, xsCandidate (SL 1.2 ATR, Direct 6-bar), sqzBase / sqzCandidate (6h high every 15 minutes, vs1, tbr1, br1)', async () => {
   const { radarBar, donLevel, xsCandidate, xsRecentBreakdown, sqzBase, sqzCandidate, quantile, supertrendPlus, RADAR_VERSION } = await import('../src/lib/server/radar');
   type K = [number, number, number, number, number, number];
   type K7 = [number, number, number, number, number, number, number];
   const H = 3_600_000, H4 = 4 * H;
-  assert.equal(RADAR_VERSION, 15);
+  assert.equal(RADAR_VERSION, 16);
   assert.equal(radarBar(Date.UTC(2026, 11, 8, 4, 5)), Date.UTC(2026, 11, 8, 4, 0));
   assert.equal(radarBar(Date.UTC(2026, 11, 8, 5, 59)), Date.UTC(2026, 11, 8, 5, 45));
   // 150 H4 candles drifting sideways around 100 (range ~1.0), lowest low of the last 6 candles = 99.0 at bar 145
@@ -475,7 +520,7 @@ test('journal: contractOf uses 1 for crypto & NAS and 100 for gold (fixes 100x R
   }
 });
 
-test('radar gates: one copy of every hold rule of the pair (bot 2026.12.25.1), closed when a number is missing', async () => {
+test('radar gates: one copy of every hold rule of the pair (bot 2026.12.25.2), closed when a number is missing', async () => {
   const { xsHeld, xbHeld, sqzRoom } = await import('../src/lib/core/radar-gauge');
   const m = { btcDrop: -0.049, btcDistEma50: -0.001, btcDistEma20: 0.001, topOn: true, top: 1.15, median: 0.069, spread: 0.045 };
   assert.equal(xsHeld(m, true), undefined);
@@ -486,6 +531,11 @@ test('radar gates: one copy of every hold rule of the pair (bot 2026.12.25.1), c
   assert.match(xsHeld({ ...m, top: 1.14 }, true)!, /top trader/);
   assert.equal(xsHeld({ ...m, top: 1.0, topOn: false }, true), undefined);
   assert.match(xsHeld(m, false)!, /funding/);
+  assert.equal(xsHeld(m, true, 2.5), undefined);                                       // big accounts of the coin: 2.5 long for every short is enough
+  assert.match(xsHeld(m, true, 2.49)!, /trader besar koin ini 2,49/);
+  assert.match(xsHeld(m, true, null)!, /trader besar koin ini belum terbaca/);
+  assert.match(xsHeld(m, true, 2.499)!, /2,49 /);                                     // never rounded up to the limit
+  assert.match(xsHeld({ ...m, top: null }, true)!, /top trader BTC belum terbaca/);   // unreadable = the bot does not SELL
   const near = { level: 98.5, hh20: 100, ls: null }, far = { level: 90, hh20: 100, ls: 0.61 };
   assert.equal(xbHeld(m, near, 97, true), undefined);                                  // entry can only be at or above the level
   assert.match(xbHeld(m, far, 89, true)!, /20 hari/);
@@ -495,6 +545,9 @@ test('radar gates: one copy of every hold rule of the pair (bot 2026.12.25.1), c
   assert.match(xbHeld({ ...m, btcDistEma20: 0 }, near, 97, true)!, /EMA20/);
   assert.match(xbHeld({ ...m, median: 0.07 }, near, 97, true)!, /terlalu tinggi/);
   assert.match(xbHeld({ ...m, median: null }, near, 97, true)!, /belum terbaca/);
+  assert.equal(xbHeld({ ...m, spread: 0.0799 }, near, 97, true), undefined);
+  assert.match(xbHeld({ ...m, spread: 0.08 }, near, 97, true)!, /terlalu liar .*8,0%, perlu < 8%/);
+  assert.match(xbHeld({ ...m, spread: null }, near, 97, true)!, /belum terbaca/);
   assert.match(xbHeld(m, near, 97, false)!, /funding/);
   assert.equal(sqzRoom({ level: 98, hh20: 100 }, null).ok, false);                     // exactly 2% under is not enough, like the bot
 });

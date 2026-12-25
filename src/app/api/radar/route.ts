@@ -32,8 +32,8 @@ export async function GET() {
             const on = (k: string) => ctl?.set?.[k] !== false;
             const cap = (k: string, dflt: number) => Number(ctl?.set?.[k] ?? dflt);
             const fresh = await buildRadar(Date.now(), {
-              xs: on('xs_enabled') && cap('max_xs_positions', 8) > 0,
-              xb: on('xb_enabled') && cap('max_xb_positions', 6) > 0,
+              xs: on('xs_enabled') && cap('max_xs_positions', 3) > 0,
+              xb: on('xb_enabled') && cap('max_xb_positions', 3) > 0,
               cf: on('confirm_live'),
             }, data);
             // Binance refused / timed out on many coins (rate limit, slow network): keep the last good levels and try again in

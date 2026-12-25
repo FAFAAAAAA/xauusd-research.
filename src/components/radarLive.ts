@@ -1,5 +1,5 @@
 'use client';
-/* The radar list exactly as the owner sees it (bot 2026.12.25.1): one shared feed (radarStore) + shared live Binance Futures
+/* The radar list exactly as the owner sees it (bot 2026.12.25.2): one shared feed (radarStore) + shared live Binance Futures
  * prices (liveTicks + btcDay), with identical cooldown, held flags, P12S Body H4 (bodyAtr/br4), and sort order applied ONCE.
  * Used by BOTH the Trade page Radar AND the Kantor (OfficeDock/Office) wall board so they can NEVER disagree. */
 import { useEffect, useMemo, useState } from 'react';
@@ -56,7 +56,7 @@ export function useRadarItems(trades?: readonly JournalTrade[]): { view: RadarVi
     return () => { off = true; };
   }, [view]);
 
-  // coin cooldowns from journal entries (P12S 4 h, SQZ-A 1 h; identical on both Kantor and Trade)
+  // coin cooldowns from journal entries (4 h for both parts; identical on both Kantor and Trade)
   const cdMap = useMemo(() => {
     const out: Record<string, number> = {};
     for (const t of trades ?? []) {
@@ -100,13 +100,13 @@ export function useRadarItems(trades?: readonly JournalTrade[]): { view: RadarVi
       const cdMs = cdMap[`${x.strat}:${x.sym}`];
       const cdHeld = cdMs ? `Cooldown aktif (sisa ${fmtCd(cdMs)})` : undefined;
       if (x.strat === 'xs') {
-        const held = cdHeld ?? xsHeld(m, x.fundOk);
+        const held = cdHeld ?? xsHeld(m, x.fundOk, x.big ?? null);
         const h4o = x.h4Open ?? null;
         const bodyAtr = h4o != null && price != null && x.atr > 0 ? (h4o - price) / x.atr : (x.bodyAtr ?? null);
         const hi4 = x.h4Hi3 != null && price != null ? Math.max(x.h4Hi3, price) : null;
         const lo4 = x.h4Lo3 != null && price != null ? Math.min(x.h4Lo3, price) : null;
         const br4 = h4o != null && price != null && hi4 != null && lo4 != null && hi4 > lo4 ? (h4o - price) / (hi4 - lo4) : (x.br4 ?? null);
-        return { ...x, price, dist, bodyAtr, br4, cdMs, held, conf: !held && x.fundOk === true && (!m.topOn || m.top != null) };
+        return { ...x, price, dist, bodyAtr, br4, cdMs, held, conf: !held && x.fundOk === true };
       }
       if (x.strat === 'xb') {
         const held = cdHeld ?? xbHeld(m, x, price, x.fundOk);

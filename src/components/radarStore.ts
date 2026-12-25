@@ -4,7 +4,7 @@
  * first slow call came back) and both always show the same list. */
 import { useEffect, useState } from 'react';
 
-/** one radar coin (bot 2026.12.25.1). Keys stay 'xs' (P12S Direct SELL) and 'xb' (SQZ-A BUY) for the journal; 'l8' / 'ob' and the
+/** one radar coin (bot 2026.12.25.2). Keys stay 'xs' (P12S Direct SELL) and 'xb' (SQZ-A BUY) for the journal; 'l8' / 'ob' and the
  *  stages 'wait_green' / 'rtx' are retired and only kept so an old cached list still renders. */
 export interface RadarItemView {
   sym: string;
@@ -39,12 +39,14 @@ export interface RadarItemView {
   h4Lo3?: number | null;
   bodyAtr?: number | null;
   br4?: number | null;
-  /** all-account long/short ratio of the coin (SQZ-A: only read when the 20-day high is far) */
+  /** P12S: long/short ratio of the coin's top-trader accounts */
+  big?: number | null;
+  /** SQZ-A: long/short ratio of all accounts, only read when the 20-day high is far */
   ls?: number | null;
   /** SQZ-A: 20-day high, and the first 45 minutes (closed) of the hour that the next 15-minute check looks at */
   hh20?: number | null;
   win?: { o: number; hi: number; lo: number; qv: number; tb: number } | null;
-  /** cooldown remaining (ms; P12S 4 h, SQZ-A 1 h), populated identically for Kantor & Trade */
+  /** cooldown remaining (ms; 4 h for both parts), populated identically for Kantor & Trade */
   cdMs?: number;
 }
 /** live orderflow filter: BTC top-trader L/S (P12S, with confirm_live) */
@@ -68,9 +70,9 @@ export interface RadarView {
 }
 export interface RadarState { view: RadarView | null; err: boolean }
 
-const KEY = 'radar-view-v11', MAX_AGE = 12 * 3_600_000;
+const KEY = 'radar-view-v12', MAX_AGE = 12 * 3_600_000;
 let state: RadarState = { view: null, err: false };
-if (typeof window !== 'undefined') try { localStorage.removeItem('radar-view-v10'); localStorage.removeItem('radar-view-v9'); const s = localStorage.getItem(KEY); const v = s ? JSON.parse(s) as RadarView & { savedAt?: number } : null; if (v && Date.now() - (v.savedAt ?? 0) < MAX_AGE) state = { view: v, err: false }; } catch { /* private mode / no storage */ }
+if (typeof window !== 'undefined') try { localStorage.removeItem('radar-view-v11'); localStorage.removeItem('radar-view-v10'); const s = localStorage.getItem(KEY); const v = s ? JSON.parse(s) as RadarView & { savedAt?: number } : null; if (v && Date.now() - (v.savedAt ?? 0) < MAX_AGE) state = { view: v, err: false }; } catch { /* private mode / no storage */ }
 const subs = new Set<(s: RadarState) => void>();
 let timer = 0, busy = false, started = false, asked = 0;
 

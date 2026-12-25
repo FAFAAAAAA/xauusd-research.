@@ -1,8 +1,8 @@
-/** Entry gates of the live pair (bot 2026.12.25.1). One copy for the server radar, the live list, the coin sheet, Info radar and the
+/** Entry gates of the live pair (bot 2026.12.25.2). One copy for the server radar, the live list, the coin sheet, Info radar and the
  *  Bitcoin chart, so no two places can disagree about "ditahan" and "lolos". */
 export const PAIR = {
-  btc24: -0.05, top: 1.15, calm: 0.045, crowd: 2, crowdSlots: 2, body4: 1.2, br4: 0.45,          // P12S SELL
-  hot: 0.07, short: 0.6, near20: -0.02, vol: 2, taker: 0.53, body1: 0.45,                        // SQZ-A BUY
+  btc24: -0.05, top: 1.15, calm: 0.045, big: 2.5, bigShow: 2.2, body4: 1.2, br4: 0.45,          // P12S SELL (bigShow: the radar leaves out coins further below `big`)
+  hot: 0.07, wild: 0.08, short: 0.6, near20: -0.02, vol: 2, taker: 0.53, body1: 0.45,                        // SQZ-A BUY
   cdH: { xs: 4, xb: 4 } as Record<string, number>,
 } as const;
 
@@ -14,17 +14,22 @@ export interface PairMarket {
   median: number | null; spread: number | null;
 }
 const num = (x: number, dp: number) => Math.abs(x).toFixed(dp).replace('.', ',');
+/** two decimals, never rounded up: 2,499 must not read as 2,50 next to "perlu ≥ 2,5" */
+export const ratioId = (x: number) => num(Math.floor(x * 100 + 1e-6) / 100, 2);
 export const pctId = (x: number, dp = 2) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${num(x * 100, dp)}%`;
 
-/** why P12S would not SELL now (undefined = nothing in the way) */
-export function xsHeld(m: PairMarket, fundOk?: boolean): string | undefined {
+/** why P12S would not SELL now (undefined = nothing in the way). `big` = long/short ratio of the coin's top-trader accounts: null = not readable, left out = market question only */
+export function xsHeld(m: PairMarket, fundOk?: boolean, big?: number | null): string | undefined {
   if (m.btcDrop == null) return 'Ditahan: BTC 24 jam belum terbaca';
   if (m.btcDrop < PAIR.btc24) return `Ditahan: BTC ${pctId(m.btcDrop)} dalam 24 jam (batas −5%)`;
   if (m.btcDistEma50 == null) return 'Ditahan: EMA50 BTC belum terbaca';
   if (m.btcDistEma50 >= 0) return `Ditahan: BTC H1 di atas EMA50 (${pctId(m.btcDistEma50)})`;
   if (m.spread == null) return 'Ditahan: keadaan pasar 72 jam belum terbaca';
   if (m.spread < PAIR.calm) return `Ditahan: pasar terlalu tenang (jarak antar koin ${num(m.spread * 100, 1)}%, perlu ≥ 4,5%)`;
+  if (m.topOn && m.top == null) return 'Ditahan: L/S top trader BTC belum terbaca';
   if (m.topOn && m.top != null && m.top < PAIR.top) return `Ditahan: L/S top trader BTC ${num(m.top, 2)} di bawah 1,15`;
+  if (big === null) return 'Ditahan: rasio trader besar koin ini belum terbaca';
+  if (big !== undefined && big < PAIR.big) return `Ditahan: rasio trader besar koin ini ${ratioId(big)} (perlu ≥ 2,5)`;
   if (fundOk === false) return 'Ditahan: funding negatif (P12S butuh settled & berjalan ≥ 0)';
   return undefined;
 }
@@ -41,6 +46,8 @@ export function xbHeld(m: PairMarket, it: { level: number; hh20?: number | null;
   if (m.btcDistEma20 <= 0) return `Ditahan: BTC di bawah EMA20 (${pctId(m.btcDistEma20)})`;
   if (m.median == null) return 'Ditahan: keadaan pasar 72 jam belum terbaca';
   if (m.median >= PAIR.hot) return `Ditahan: pasar sudah naik terlalu tinggi (median 72 jam ${pctId(m.median, 1)}, batas +7%)`;
+  if (m.spread == null) return 'Ditahan: keadaan pasar 72 jam belum terbaca';
+  if (m.spread >= PAIR.wild) return `Ditahan: pasar terlalu liar (jarak antar koin ${num(m.spread * 100, 1)}%, perlu < 8%)`;
   if (fundOk === false) return 'Ditahan: funding positif (SQZ-A butuh settled & berjalan ≤ 0)';
   const r = sqzRoom(it, price);
   if (!r.ok) return r.d20 == null ? 'Ditahan: riwayat 20 hari belum cukup' : `Ditahan: ${num(r.d20 * 100, 1)}% di bawah puncak 20 hari dan rasio akun ${it.ls == null ? 'belum terbaca' : num(it.ls, 2)} (perlu ≤ 2% atau rasio ≤ 0,6)`;
@@ -76,7 +83,7 @@ export interface RadarGaugeState {
 }
 
 /**
- * Progress bar for Radar items (bot 2026.12.25.1: P12S Direct SELL + SQZ-A Direct BUY):
+ * Progress bar for Radar items (bot 2026.12.25.2: P12S Direct SELL + SQZ-A Direct BUY):
  * - P12S (xs): Direct Market SELL at H1 close below the 6-candle rolling H4 low (no H1 retest).
  *   Stays red ('far') if dual funding gate fails; yellow ('near') while approaching the 6-candle low;
  *   green ('go') once live price breaks below the 6-candle low with funding >= 0 (waiting for H1 close).

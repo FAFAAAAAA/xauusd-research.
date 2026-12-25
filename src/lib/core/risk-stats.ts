@@ -11,9 +11,10 @@ export interface RiskStats {
   worstYearR: number; worst12mR: number; maxOpen: number; medianSl: number; p25Sl: number; p75Sl: number;
 }
 export const RISK_STATS: Record<'v1' | 'v2' | 'v3' | 'v1v2' | 'v1v2v3' | 'nas' | 'btc' | 'alt' | 'snr' | 'bz' | 'p2' | 'xsxb', RiskStats> = {
-  // P12S (SELL, cap 8) + SQZ-A (BUY, cap 6), 12 together, Pure 1:2 TP/SL (bot 2026.12.25.1). 665 Binance USDT-M coins, 15-minute candles,
+  // P12S (SELL, only coins whose top-trader accounts are >= 2.5 long/short) + SQZ-A (BUY, not while the 72h spread between coins is >= 8%), at most 3 SELL + 3 BUY,
+  // Pure 1:2 TP/SL (bot 2026.12.25.2). 665 Binance USDT-M coins, 15-minute candles,
   // Jan 2021 – Dec 2026, real funding, 0.32% round-trip cost, mean of four hour grids. medianSl / p25Sl / p75Sl = SL in % of price. 25 Dec 2026.
-  "xsxb": {"trades": 2310, "years": 6.0, "perMonth": 31.91, "winRate": 0.4676, "avgR": 0.3242, "perMonthR": 10.311, "maxDdR": 30.1, "maxLossStreak": 24, "worstMonthR": -15.3, "bestMonthR": 77.4, "negMonthsPct": 0.292, "worstYearR": 25.5, "worst12mR": 14.2, "maxOpen": 12, "medianSl": 3.63, "p25Sl": 2.89, "p75Sl": 4.25},
+  "xsxb": {"trades": 1281, "years": 6.0, "perMonth": 17.88, "winRate": 0.4801, "avgR": 0.371, "perMonthR": 6.63, "maxDdR": 17.2, "maxLossStreak": 13, "worstMonthR": -13.4, "bestMonthR": 30.4, "negMonthsPct": 0.25, "worstYearR": 16.8, "worst12mR": 13.5, "maxOpen": 6, "medianSl": 3.76, "p25Sl": 2.86, "p75Sl": 5.19},
   // IQBA = IFVG + SQZ + BIGB + ALTS (bot 2026.12.06.2, equal risk per trade, max 3 per strategy, max 10 open),
   // 155 Binance coins M30, Jan 2021 - Oct 2026, fee + slippage + real funding (6 Dec 2026).
   // medianSl / p25Sl / p75Sl = SL in % of price.
