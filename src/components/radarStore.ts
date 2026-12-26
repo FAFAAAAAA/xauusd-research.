@@ -3,10 +3,11 @@
  * localStorage (30 Nov: survives closing the app, so the office board is there at once on the next open; older than 12 h = dropped), so the card and the wall board show at once when a page opens (it was a spinner / an empty board until the
  * first slow call came back) and both always show the same list. */
 import { useEffect, useState } from 'react';
+import type { XsWindow } from '@/lib/core/radar-gauge';
 
-/** one radar coin (bot 2026.12.25.2). Keys stay 'xs' (P12S Direct SELL) and 'xb' (SQZ-A BUY) for the journal; 'l8' / 'ob' and the
+/** one radar coin (bot 2026.12.26.1). Keys stay 'xs' (P12S Direct SELL) and 'xb' (SQZ-A BUY) for the journal; 'l8' / 'ob' and the
  *  stages 'wait_green' / 'rtx' are retired and only kept so an old cached list still renders. */
-export interface RadarItemView {
+export interface RadarItemView extends XsWindow {
   sym: string;
   strat: 'xs' | 'xb' | 'l8' | 'ob';
   side: 'BUY' | 'SELL';
@@ -33,12 +34,14 @@ export interface RadarItemView {
   tbr1?: number | null;
   br1?: number | null;
   avgQv168?: number | null;
-  /** P12S forming rolling-H4 candle (first 3 closed H1 bars) + live body/ATR & body/range */
-  h4Open?: number | null;
-  h4Hi3?: number | null;
-  h4Lo3?: number | null;
+  /** P12S at the live price: fall of the last 2 hours in ATR14(H4) and as a share of their range, stop distance */
   bodyAtr?: number | null;
-  br4?: number | null;
+  br2h?: number | null;
+  sd?: number | null;
+  /** P12S: high and low of the running 15-minute candle that starts at `t`, only for coins that may be sold */
+  bar?: { t: number; hi: number; lo: number } | null;
+  /** P12S: end (ms) of the 4-hour pause after a break the bot has already looked at */
+  pause?: number | null;
   /** P12S: long/short ratio of the coin's top-trader accounts */
   big?: number | null;
   /** SQZ-A: long/short ratio of all accounts, only read when the 20-day high is far */
@@ -48,6 +51,8 @@ export interface RadarItemView {
   win?: { o: number; hi: number; lo: number; qv: number; tb: number } | null;
   /** cooldown remaining (ms; 4 h for both parts), populated identically for Kantor & Trade */
   cdMs?: number;
+  /** P12S: rest of the 2 hours after the last SELL entry of any coin (ms) */
+  gapMs?: number;
 }
 /** live orderflow filter: BTC top-trader L/S (P12S, with confirm_live) */
 export interface RadarConfirmView { on: boolean; top: number | null }
@@ -70,9 +75,9 @@ export interface RadarView {
 }
 export interface RadarState { view: RadarView | null; err: boolean }
 
-const KEY = 'radar-view-v12', MAX_AGE = 12 * 3_600_000;
+const KEY = 'radar-view-v13', MAX_AGE = 12 * 3_600_000;
 let state: RadarState = { view: null, err: false };
-if (typeof window !== 'undefined') try { localStorage.removeItem('radar-view-v11'); localStorage.removeItem('radar-view-v10'); const s = localStorage.getItem(KEY); const v = s ? JSON.parse(s) as RadarView & { savedAt?: number } : null; if (v && Date.now() - (v.savedAt ?? 0) < MAX_AGE) state = { view: v, err: false }; } catch { /* private mode / no storage */ }
+if (typeof window !== 'undefined') try { localStorage.removeItem('radar-view-v12'); localStorage.removeItem('radar-view-v11'); const s = localStorage.getItem(KEY); const v = s ? JSON.parse(s) as RadarView & { savedAt?: number } : null; if (v && Date.now() - (v.savedAt ?? 0) < MAX_AGE) state = { view: v, err: false }; } catch { /* private mode / no storage */ }
 const subs = new Set<(s: RadarState) => void>();
 let timer = 0, busy = false, started = false, asked = 0;
 

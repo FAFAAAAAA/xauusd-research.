@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { binanceStream, setLivePrice } from './liveTicks';
 
-/* Bitcoin's move today (00:00 UTC daily open) + rolling 24h move (exact match to snr_bot.py btc_24h & P12S -5% gate).
+/* Bitcoin's move today (00:00 UTC daily open) + rolling 24h move, in step with the bot's next 15-minute check (P12S -5% gate).
  * Single Futures-first source (fapi.binance.com, Spot fallback only on error — never raced against Spot) + live
  * btcusdt@aggTrade WebSocket (every trade, drawn on the next frame) shared across Kantor, Trade, and Radar so all three always show the exact same number. */
 export type BtcDay = { price: number; open: number; ref24: number | null; pct: number; pct24: number | null; at: number };
@@ -46,19 +46,19 @@ async function pollRefs() {
   if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
   const [dRows, hRows] = await Promise.all([
     fetchFuturesFirst('symbol=BTCUSDT&interval=1d&limit=1'),
-    fetchFuturesFirst('symbol=BTCUSDT&interval=1h&limit=26'),
+    fetchFuturesFirst('symbol=BTCUSDT&interval=15m&limit=98'),
   ]);
   const dk = Array.isArray(dRows) ? dRows[dRows.length - 1] : null;
   const open = Number(dk?.[1]), dPrice = Number(dk?.[4]);
   let price = latestWsPx ?? dPrice;
   let ref24: number | null = cur?.ref24 ?? null;
-  if (Array.isArray(hRows) && hRows.length >= 25) {
+  if (Array.isArray(hRows) && hRows.length >= 97) {
     const last = hRows[hRows.length - 1];
     const hp = Number(last?.[4]);
     if (!(price > 0) && hp > 0) price = hp;
-    // Match snr_bot.py btc_24h & radar.ts btcRef24: close of the closed H1 bar 24h before current open H1 bar
+    // Match snr_bot.py btc_now & radar.ts btcRef24: price 24 hours before the running 15-minute candle closes
     const targetOpen = Number(last?.[0]) - H24;
-    const ref = hRows.find((r: unknown[]) => Number(r?.[0]) === targetOpen) ?? hRows[hRows.length - 25];
+    const ref = hRows.find((r: unknown[]) => Number(r?.[0]) === targetOpen) ?? hRows[hRows.length - 97];
     const refClose = Number(ref?.[4]);
     if (refClose > 0) ref24 = refClose;
   }

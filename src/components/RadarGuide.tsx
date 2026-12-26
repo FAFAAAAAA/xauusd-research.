@@ -1,22 +1,22 @@
 'use client';
 import type { RadarGaugeTone } from '@/lib/core/radar-gauge';
 
-/* Info radar (bot 2026.12.25.2): P12S Direct SELL (every H1 close) + SQZ-A BUY (every 15 minutes), both Market at the close, no retest, Pure 1:2.
+/* Info radar (bot 2026.12.26.1): P12S Direct SELL + SQZ-A BUY, both every 15 minutes, Market at the close, no retest, Pure 1:2.
  * The gauge steps mirror radarGauge in src/lib/core/radar-gauge.ts (3 colours: red, yellow, green); the gates mirror PAIR in the same file. */
 interface Stage { fill: number; tone: RadarGaugeTone; title: string; desc: string }
 
 const P12S_RULES: Array<[string, string]> = [
   ['Koin', 'altcoin USDT perpetual (bukan BTC), volume 30 hari ≥ $20 juta/hari, umur ≥ 60 hari, candle D1 tutup di bawah EMA50.'],
-  ['Pasar', 'BTC H1 di bawah EMA50, BTC 24 jam tidak turun lebih dari 5%, dan pasar sedang bergerak (jarak antar koin 72 jam ≥ 4,5%).'],
-  ['Jebol kuat', 'candle H4 berjalan (4 jam terakhir) merah kuat: body ≥ 1,2 × ATR14 H4 dan ≥ 45% panjang candle, tutup di bawah low 6 candle H4 sebelumnya.'],
+  ['Pasar', 'BTC di bawah EMA50 (candle 60 menit), BTC 24 jam tidak turun lebih dari 5%, dan pasar sedang bergerak (jarak antar koin 72 jam ≥ 4,5%).'],
+  ['Jebol kuat', '2 jam terakhir merah kuat (body ≥ 0,9 × ATR14 H4 dan ≥ 45% panjang candle) dan tutup di bawah low 24 jam sebelumnya. Dicek tiap 15 menit.'],
   ['Trader besar long', 'di koin itu, akun trader besar yang long minimal 2,5 kali yang short (sekitar 7 dari 10). Koin yang jauh di bawahnya tidak tampil di radar.'],
-  ['SELL langsung', 'Market SELL saat H1 tutup, tanpa menunggu pantulan. Jeda 4 jam per koin.'],
+  ['SELL langsung', 'Market SELL saat candle 15 menit tutup, tanpa menunggu pantulan. Bila sinyal banyak, body terbesar didahulukan. Jeda 4 jam per koin, dan 2 jam antara satu SELL dan SELL berikutnya.'],
   ['Keluar', 'SL 1,2 × ATR14 H4 (1,5% sampai 4,3%), TP 2 × SL. Tanpa partial, BE, atau tutup otomatis.'],
 ];
 const P12S_STAGES: Stage[] = [
   { fill: 0.25, tone: 'far', title: 'Ditahan', desc: 'Harga sudah dekat, tapi funding atau filter pasar menahan. Alasannya ada di baris koin.' },
-  { fill: 0.55, tone: 'near', title: 'Dekat low 6 candle H4', desc: 'Kurang dari 0,35 ATR di atas level, belum tembus.' },
-  { fill: 1, tone: 'go', title: 'Low tembus', desc: 'Harga live di bawah level. Bot SELL saat H1 tutup bila candle H4 berjalan merah kuat.' },
+  { fill: 0.55, tone: 'near', title: 'Dekat low 24 jam', desc: 'Kurang dari 0,35 ATR di atas level, atau sudah tembus tapi turun 2 jamnya belum 0,9 ATR.' },
+  { fill: 1, tone: 'go', title: 'Low tembus', desc: 'Harga live di bawah level dan turunnya cukup kuat. Bot SELL saat candle 15 menit tutup bila masih begitu.' },
 ];
 const SQZ_RULES: Array<[string, string]> = [
   ['Koin', 'altcoin USDT perpetual (bukan BTC), volume 30 hari ≥ $20 juta/hari, candle D1 tutup di atas EMA20.'],
@@ -110,20 +110,20 @@ export default function RadarGuide() {
       </section>
 
       <section className="si-card">
-        <Head side="S" name="P12S · SELL langsung" lead="Jebol low 6 candle H4, SELL saat H1 tutup" chip="H4 → H1" />
+        <Head side="S" name="P12S · SELL langsung" lead="Jebol low 24 jam, SELL saat candle 15 menit tutup" chip="2 jam" />
         <div className="si-viz">
-          <svg viewBox="0 0 320 166" className="si-svg" role="img" aria-label="Ilustrasi P12S: candle H4 merah kuat tutup di bawah low 6 candle, Market SELL langsung saat H1 tutup, SL 1,2 ATR di atas, TP 2R di bawah. Syarat: funding minimal 0, L/S top trader BTC minimal 1,15, BTC 24 jam tidak turun lebih dari 5%">
-            {/* the 6-candle H4 low */}
+          <svg viewBox="0 0 320 166" className="si-svg" role="img" aria-label="Ilustrasi P12S: 2 jam terakhir merah kuat dan tutup di bawah low 24 jam, Market SELL langsung saat candle 15 menit tutup, SL 1,2 ATR di atas, TP 2R di bawah. Syarat: funding minimal 0, L/S top trader BTC minimal 1,15, BTC di bawah EMA50">
+            {/* the low of the 24 hours before */}
             <line x1="10" y1="56" x2="196" y2="56" stroke="var(--ink)" strokeWidth="1.1" strokeDasharray="3 2" opacity="0.6" />
-            <text x="12" y="71" className="si-lbl m">Low 6 candle H4</text>
+            <text x="12" y="71" className="si-lbl m">Low 24 jam</text>
             <MiniCandle x={28} o={30} cl={40} hi={26} lo={44} bull={false} />
             <MiniCandle x={52} o={40} cl={34} hi={31} lo={47} bull />
             <MiniCandle x={76} o={34} cl={46} hi={32} lo={56} bull={false} />
             <MiniCandle x={100} o={46} cl={40} hi={38} lo={52} bull />
             <MiniCandle x={124} o={40} cl={48} hi={37} lo={53} bull={false} />
-            {/* strong red H4 closes below the low: SELL at once on that H1 close */}
+            {/* a strong red 2-hour candle closes below the low: SELL at once on that 15-minute close */}
             <MiniCandle x={156} o={44} cl={84} hi={41} lo={88} bull={false} />
-            <text x="156" y="34" textAnchor="middle" className="si-lbl m">H4 merah kuat</text>
+            <text x="156" y="34" textAnchor="middle" className="si-lbl m">2 jam merah kuat</text>
             <line x1="150" y1="48" x2="306" y2="48" stroke="var(--down)" strokeWidth="1.2" strokeDasharray="4 3" />
             <text x="304" y="43" textAnchor="end" className="si-lbl d">SL 1,2 ATR</text>
             <line x1="150" y1="134" x2="306" y2="134" stroke="var(--up)" strokeWidth="1.2" strokeDasharray="4 3" />
@@ -131,7 +131,7 @@ export default function RadarGuide() {
             <path d="M166 88 Q 216 108, 260 128" fill="none" stroke="var(--mute)" strokeWidth="1.4" strokeDasharray="3 3" />
             <circle cx="156" cy="84" r="4" fill="var(--ink)" />
             <text x="168" y="80" className="si-lbl k">SELL</text>
-            <text x="204" y="80" className="si-lbl m">saat H1 tutup</text>
+            <text x="204" y="80" className="si-lbl m">saat 15 mnt tutup</text>
             <GateRow y={144} items={['Funding ≥ 0', 'L/S top ≥ 1,15', 'BTC < EMA50']} />
           </svg>
         </div>
@@ -139,7 +139,7 @@ export default function RadarGuide() {
         <Rules items={P12S_RULES} />
         <p className="rd-g-sec">Arti garis di radar</p>
         <Stages rows={P12S_STAGES} />
-        <p className="rd-g-foot2">Backtest: median SL 3,24% · median tahan 18 jam · dicek tiap H1 tutup</p>
+        <p className="rd-g-foot2">Backtest: median SL 3,18% · median tahan 17 jam · dicek tiap 15 menit</p>
       </section>
 
       <section className="si-card">
@@ -204,7 +204,7 @@ export default function RadarGuide() {
           </li>
           <li>
             <span className="rd-g-key">EMA50/20</span>
-            <span><strong>Arah BTC · keduanya</strong>P12S hanya SELL saat BTC H1 di bawah EMA50 dan tidak turun lebih dari 5% dalam 24 jam. SQZ-A hanya BUY saat BTC di atas EMA20.</span>
+            <span><strong>Arah BTC · keduanya</strong>P12S hanya SELL saat BTC di bawah EMA50 dan tidak turun lebih dari 5% dalam 24 jam. SQZ-A hanya BUY saat BTC di atas EMA20. Keduanya memakai candle 60 menit.</span>
           </li>
           <li>
             <span className="rd-g-key">4,5% · 7% · 8%</span>

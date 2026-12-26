@@ -5,6 +5,7 @@
  * stay running as a fallback. */
 import { useEffect, useRef, useState } from 'react';
 import type { Candle } from '@/lib/core/types';
+import { quarter } from '@/lib/core/radar-gauge';
 
 // market streams moved to /market/ (the old /stream path still connects but sends nothing)
 const WS = 'wss://fstream.binance.com/market/stream?streams=';
@@ -43,6 +44,15 @@ export function getLivePrice(sym: string): number | null {
   return Number.isFinite(p) && p > 0 ? p : null;
 }
 
+/** high and low of the running 15-minute candle (starts at `t`) from the trades seen since the page opened */
+const LIVE_RANGE: Record<string, { t: number; hi: number; lo: number }> = {};
+export const getLiveRange = (sym: string) => LIVE_RANGE[sym] ?? null;
+function noteTrade(sym: string, price: number, at: number) {
+  const t = quarter(at), r = LIVE_RANGE[sym];
+  if (!(t > 0) || (r && r.t > t)) return;
+  if (r?.t === t) { r.hi = Math.max(r.hi, price); r.lo = Math.min(r.lo, price); } else LIVE_RANGE[sym] = { t, hi: price, lo: price };
+}
+
 /** last trade price of each symbol, refreshed up to 4 times a second (initialized immediately from shared LIVE_PX cache) */
 export function useLivePrices(syms: string[]): Record<string, number> {
   const key = [...new Set(syms)].sort().join(',');
@@ -63,6 +73,7 @@ export function useLivePrices(syms: string[]): Record<string, number> {
       const c = Number(d?.p);
       if (d?.s && Number.isFinite(c) && c > 0) {
         LIVE_PX[d.s] = c;
+        noteTrade(d.s, c, Number(d.T));
         buf[d.s] = c;
         dirty = true;
       }

@@ -1,12 +1,12 @@
 'use client';
-/* The radar list exactly as the owner sees it (bot 2026.12.25.2): one shared feed (radarStore) + shared live Binance Futures
- * prices (liveTicks + btcDay), with identical cooldown, held flags, P12S Body H4 (bodyAtr/br4), and sort order applied ONCE.
+/* The radar list exactly as the owner sees it (bot 2026.12.26.1): one shared feed (radarStore) + shared live Binance Futures
+ * prices (liveTicks + btcDay), with identical cooldown, held flags, P12S fall of the last 2 hours (bodyAtr/br2h), and sort order applied ONCE.
  * Used by BOTH the Trade page Radar AND the Kantor (OfficeDock/Office) wall board so they can NEVER disagree. */
 import { useEffect, useMemo, useState } from 'react';
-import { PAIR, compareRadar, radarDist, radarShow, xbHeld, xsHeld, type PairMarket } from '@/lib/core/radar-gauge';
+import { PAIR, compareRadar, pauseLeft, radarDist, radarShow, xbHeld, xsHeld, xsLive, type PairMarket } from '@/lib/core/radar-gauge';
 import type { JournalTrade } from '@/lib/core/journal';
 import { coinOf } from './TradeMeta';
-import { useLivePrices } from './liveTicks';
+import { getLiveRange, useLivePrices } from './liveTicks';
 import { useBtcDay } from './btcDay';
 import { useRadar, type RadarItemView, type RadarView } from './radarStore';
 
@@ -56,17 +56,15 @@ export function useRadarItems(trades?: readonly JournalTrade[]): { view: RadarVi
     return () => { off = true; };
   }, [view]);
 
-  // coin cooldowns from journal entries (4 h for both parts; identical on both Kantor and Trade)
+  // coin cooldowns from journal entries (4 h for both parts) and the 2 hours between two SELL entries (key 'xs'), counted like the bot: from the candle of the entry
   const cdMap = useMemo(() => {
     const out: Record<string, number> = {};
+    const put = (k: string, ms: number) => { if (ms > (out[k] ?? 0)) out[k] = ms; };
     for (const t of trades ?? []) {
       if (t.strategy !== 'xs' && t.strategy !== 'xb') continue;
       const c = coinOf(t); if (!c || !t.openedAt) continue;
-      const rem = t.openedAt + PAIR.cdH[t.strategy] * 3_600_000 - nowMs;
-      if (rem > 0) {
-        const k = `${t.strategy}:${c}USDT`;
-        if (!out[k] || rem > out[k]) out[k] = rem;
-      }
+      put(`${t.strategy}:${c}USDT`, pauseLeft(t.openedAt, PAIR.cdH[t.strategy], nowMs));
+      if (t.strategy === 'xs') put('xs', pauseLeft(t.openedAt, PAIR.gapH, nowMs));
     }
     return out;
   }, [trades, nowMs]);
@@ -97,16 +95,15 @@ export function useRadarItems(trades?: readonly JournalTrade[]): { view: RadarVi
       const p = live[x.sym];
       const price = p ?? x.price;
       const dist = p == null ? (ob ? radarDist(x, x.price) : x.dist) : radarDist(x, p);
-      const cdMs = cdMap[`${x.strat}:${x.sym}`];
+      const cdMs = Math.max(cdMap[`${x.strat}:${x.sym}`] ?? 0, x.pause ? pauseLeft(x.pause - PAIR.cdH.xs * 3_600_000, PAIR.cdH.xs, nowMs) : 0) || undefined;
       const cdHeld = cdMs ? `Cooldown aktif (sisa ${fmtCd(cdMs)})` : undefined;
       if (x.strat === 'xs') {
-        const held = cdHeld ?? xsHeld(m, x.fundOk, x.big ?? null);
-        const h4o = x.h4Open ?? null;
-        const bodyAtr = h4o != null && price != null && x.atr > 0 ? (h4o - price) / x.atr : (x.bodyAtr ?? null);
-        const hi4 = x.h4Hi3 != null && price != null ? Math.max(x.h4Hi3, price) : null;
-        const lo4 = x.h4Lo3 != null && price != null ? Math.min(x.h4Lo3, price) : null;
-        const br4 = h4o != null && price != null && hi4 != null && lo4 != null && hi4 > lo4 ? (h4o - price) / (hi4 - lo4) : (x.br4 ?? null);
-        return { ...x, price, dist, bodyAtr, br4, cdMs, held, conf: !held && x.fundOk === true };
+        // the running 15-minute candle so far: as the server read it, widened by the trades seen here; only the candle these levels were built for
+        const seen = [x.bar, getLiveRange(x.sym)].filter((b) => b != null && b.t === view?.bar) as Array<{ hi: number; lo: number }>;
+        const bar = view && seen.length ? { t: view.bar, hi: Math.max(...seen.map((b) => b.hi)), lo: Math.min(...seen.map((b) => b.lo)) } : null;
+        const gapMs = cdMap.xs, now = xsLive(x, price, bar);
+        const held = cdHeld ?? (gapMs ? `Ditahan: jeda 2 jam antar SELL (sisa ${fmtCd(gapMs)})` : xsHeld(m, x.fundOk, x.big ?? null, now.sd));
+        return { ...x, ...now, bar, price, dist, cdMs, gapMs, held, conf: !held && x.fundOk === true };
       }
       if (x.strat === 'xb') {
         const held = cdHeld ?? xbHeld(m, x, price, x.fundOk);
@@ -114,6 +111,6 @@ export function useRadarItems(trades?: readonly JournalTrade[]): { view: RadarVi
       }
       return { ...x, price, dist, cdMs };
     }).filter(radarShow).sort(compareRadar);
-  }, [view, liveView, live, obTick, cdMap]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [view, liveView, live, obTick, cdMap, nowMs]);   // eslint-disable-line react-hooks/exhaustive-deps
   return { view: liveView, err, items };
 }

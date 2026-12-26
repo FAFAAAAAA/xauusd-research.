@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import random
 import sys
 import tempfile
 import threading
@@ -51,20 +52,19 @@ class ClosedKlinesPagedTest(unittest.TestCase):
         rows, now_s = make_h1_rows(4600, include_open=True)
         api = FakeBinance(rows)
 
-        bars = snr_bot.closed_klines_paged(api, 'ICPUSDT', '1h', snr_bot.X1S_H1_LONG, now_s)
+        bars = snr_bot.closed_klines_paged(api, 'ICPUSDT', '1h', 4500, now_s)
 
-        self.assertEqual(len(bars), snr_bot.X1S_H1_LONG)
+        self.assertEqual(len(bars), 4500)
         self.assertEqual([b[0] for b in bars], sorted(b[0] for b in bars))
-        self.assertEqual(len({b[0] for b in bars}), snr_bot.X1S_H1_LONG)
+        self.assertEqual(len({b[0] for b in bars}), 4500)
         # Latest returned bar must be the last CLOSED bar (index 4599), never the open bar (index 4600)
         self.assertEqual(bars[-1][0], rows[4599][0] // 1000)
-        self.assertGreaterEqual(len(snr_bot.roll_h4_from_h1(bars)), 420)
 
     def test_stops_cleanly_when_coin_has_shorter_history(self):
         rows, now_s = make_h1_rows(2000, include_open=True)
         api = FakeBinance(rows)
 
-        bars = snr_bot.closed_klines_paged(api, 'NEWUSDT', '1h', snr_bot.X1S_H1_LONG, now_s)
+        bars = snr_bot.closed_klines_paged(api, 'NEWUSDT', '1h', 4500, now_s)
 
         self.assertEqual(len(bars), 2000)
         self.assertEqual(len(api.calls), 2)
@@ -79,45 +79,62 @@ class ClosedKlinesPagedTest(unittest.TestCase):
         self.assertEqual(len(api.calls), 1)
         self.assertEqual(bars[-1][0], rows[499][0] // 1000)
 
-    def test_p12s_signal_detects_breakdown_from_paged_h1_history(self):
-        # 450 rolling H4 bars = 1800 closed H1 bars (> 1500 single-call Binance limit) + 1 live open H1 bar
-        start_s = 1_700_000_000
-        rows = []
-        n_h4 = 450
-        for h4_i in range(n_h4):
-            base = 200.0 - h4_i * 0.25 if h4_i < 200 else 150.0 - (h4_i - 200) * 0.2
-            o, c = base, base - 0.1
-            hi, lo = max(o, c) + 0.75, min(o, c) - 0.75
-            if h4_i == 435:
-                lo = 99.0
-            elif 435 < h4_i < 449:
-                o, hi, lo, c = 100.5, 101.7, 100.2, 100.4
-            elif h4_i == 449:
-                # Strong bearish close below the 10-candle low (100.2): body = 4.4 >= 1.2 * ATR (~1.8), body/range >= 0.45
-                o, hi, lo, c = 100.4, 100.5, 95.8, 96.0
-            for sub in range(4):
-                open_s = start_s + (h4_i * 4 + sub) * 3600
-                close_ms = (open_s + 3600) * 1000 - 1
-                so = o if sub == 0 else (o + (c - o) * (sub / 4))
-                sc = c if sub == 3 else (o + (c - o) * ((sub + 1) / 4))
-                shi = hi if sub == 0 else max(so, sc)
-                slo = lo if sub == 3 else min(so, sc)
-                rows.append([open_s * 1000, f'{so:.4f}', f'{shi:.4f}', f'{slo:.4f}', f'{sc:.4f}', '10', close_ms, '1000.0'])
-        # Append currently open H1 bar
-        open_s = start_s + n_h4 * 4 * 3600
-        rows.append([open_s * 1000, '96.0', '96.2', '95.9', '96.1', '1', (open_s + 3600) * 1000 - 1, '100.0'])
-        now_s = open_s + 20
+    def test_p12s_signal_two_hours_as_one_candle_under_the_24h_low(self):
+        end = 1_700_611_200 + 900                                 # xx:15: the last 2 hours started at xx-2:15
+        m = sell_rows(end)
+        atr4, body_atr, lvl = snr_bot.x1s_signal(m)
+        self.assertAlmostEqual(lvl, 99.4, places=9)               # lowest low of the 24 hours before the 2 hours, the deeper one of 26 hours ago does not count
+        self.assertAlmostEqual(body_atr * atr4, 2.8, places=9)    # open of the first candle - close of the last one
+        h4 = [[0, 100.0, 100.6, 99.4, 100.0]] * 92                # by hand: 4-hour candles that end NOW, not at 00/04/08...
+        lows = [min(r[3] for r in m[len(m) - 16 * (k + 1):len(m) - 16 * k]) for k in range(92)][::-1]
+        h4 = [[0, 100.0, 100.6, lo, 100.0] for lo in lows[:-1]] + [[0, 100.0, 100.6, 97.0, 97.2]]
+        self.assertAlmostEqual(atr4, snr_bot.wilder(h4, 14)[-1], places=3)
+        # each part of the rule on its own
+        def edit(k, **c):
+            x = [list(r) for r in m]
+            for name, v in c.items(): x[k][{'o': 1, 'h': 2, 'l': 3, 'c': 4}[name]] = v
+            return snr_bot.x1s_signal(x)
+        self.assertIsNotNone(edit(-9, l=99.4)); self.assertIsNone(edit(-9, l=97.1))            # a lower low inside the 24 hours: not a break
+        self.assertIsNone(edit(-104, l=97.1)); self.assertIsNotNone(edit(-105, l=97.1))        # the 24 hours end exactly 96 candles back
+        self.assertIsNone(edit(-8, h=104.0))                      # long wick: body/range < 0.45
+        self.assertIsNone(edit(-8, o=97.1))                       # green
+        self.assertIsNone(edit(-1, c=99.41)); self.assertIsNone(snr_bot.x1s_signal(sell_rows(end, drop=1.0)))      # not under the low / body < 0.9 ATR
+        self.assertIsNone(edit(-5, h=104.0)); self.assertIsNone(edit(-5, l=93.0))              # high and low of all 8 candles count, not only of the first and the last
+        x = [list(r) for r in m]; x[-8][1] = x[-8][2] = 103.0
+        for c, want in ((lvl, False), (lvl - 0.01, True)): x[-1][4] = c; self.assertEqual(snr_bot.x1s_break(x) is not None, want)      # exactly on the low is not under it
+        seen = []
+        for k in range(100, 180, 2):                              # the body limit itself: 0.9 ATR
+            x = sell_rows(end, drop=k / 100); r = (x[-8][1] - x[-1][4]) / snr_bot.wilder(snr_bot.roll_m15(x, 16), 14)[-1]
+            seen.append(r); self.assertEqual(snr_bot.x1s_signal(x) is not None, r >= 0.9, r)
+        self.assertTrue(any(0.87 < r < 0.9 for r in seen) and any(0.9 <= r < 0.93 for r in seen))
+        self.assertIsNone(snr_bot.x1s_signal(m[-16 * 30 + 1:])); self.assertIsNotNone(snr_bot.x1s_signal(m[-16 * 30:]))      # at least 30 four-hour candles
+        self.assertIsNone(snr_bot.x1s_signal(m[:-60] + m[-59:]))  # a missing candle: only the unbroken run at the end counts, too short here
 
-        api = FakeBinance(rows)
-        h1_full = snr_bot.closed_klines_paged(api, 'ICPUSDT', '1h', snr_bot.X1S_H1_LONG, now_s)
-        sig = snr_bot.x1s_h4_signal(snr_bot.roll_h4_from_h1(h1_full))
+    def test_p12s_quick_check_never_loses_a_signal(self):
+        rnd = random.Random(7); hits = 0
+        for _ in range(400):
+            px, m = 100.0, []
+            for i in range(700):
+                o = px; px *= 1 + rnd.gauss(-0.0012 if i >= 692 else 0, 0.0035); hi, lo = max(o, px) * (1 + abs(rnd.gauss(0, 0.001))), min(o, px) * (1 - abs(rnd.gauss(0, 0.001)))
+                m.append([1_700_000_100 + i * 900, o, hi, lo, px, 1e6, 5e5])
+            sig = snr_bot.x1s_signal(m)
+            if sig:
+                hits += 1; quick = snr_bot.x1s_break(m[-(snr_bot.X1S_M15_QUICK - 1):])
+                self.assertIsNotNone(quick); self.assertAlmostEqual(quick[0], sig[0] * sig[1], places=9); self.assertGreaterEqual(quick[1], sig[2])
+        self.assertGreater(hits, 20)
+        self.assertLess(snr_bot.X1S_M15_QUICK, 100)               # request weight 1 at Binance
+        self.assertIsNone(snr_bot.x1s_break([])); self.assertIsNone(snr_bot.x1s_break(m[-8:]))
 
-        self.assertIsNotNone(sig)
-        atr4, body_atr, piv_lvl = sig
-        # bot 2026.12.12.1: the level is the lowest low of the previous 10 rolling-H4 candles (bars 439..448 = 100.2), no pivot
-        self.assertAlmostEqual(piv_lvl, 100.2, places=4)
-        self.assertGreaterEqual(body_atr, snr_bot.X1S_BODY)
-        self.assertGreater(atr4, 0)
+
+def sell_rows(end, n=1499, drop=2.8, half=0.6):
+    """n closed 15m candles [ts, o, h, l, c, qv, tbq] that end at `end`: flat around 100 (each 100 +- half), then 8 candles that fall `drop` in equal steps;
+    one low of 97.1 lies 26 hours back, just outside the 24 hours the level is taken from"""
+    out = []
+    for i in range(n - 8): out.append([end - (n - i) * 900, 100.0, 100.0 + half, 100.0 - half if i != n - 112 else 97.1, 100.0, 1e6, 5e5])
+    for i in range(8):
+        a, z = 100.0 - drop * i / 8, 100.0 - drop * (i + 1) / 8
+        out.append([end - (8 - i) * 900, a, a + 0.05, z - 0.2 if i == 7 else z, z, 1e6, 4e5])
+    return out
 
 
 def ob_rows():
@@ -269,9 +286,10 @@ class ObSwitchOffTest(unittest.TestCase):
 
 class V20261214UpgradeTest(unittest.TestCase):
     def test_defaults_and_remote_bounds_for_direct_p12s_and_sqza(self):
-        self.assertEqual(snr_bot.BOT_VERSION, '2026.12.25.2')
+        self.assertEqual(snr_bot.BOT_VERSION, '2026.12.26.1')
         self.assertEqual(snr_bot.D1_LIMIT, 300)
-        self.assertEqual(snr_bot.X1S_DON, 6)
+        self.assertEqual((snr_bot.X1S_WIN, snr_bot.X1S_LOW, snr_bot.X1S_BODY, snr_bot.X1S_BR, snr_bot.X1S_RR), (8, 96, 0.9, 0.45, 2.0))      # 2 hours under the low of 24 hours
+        self.assertEqual((snr_bot.X1S_GAP, snr_bot.X1S_CD_H, snr_bot.XS_TOP_MIN, snr_bot.XS_CALM), (7200, 4, 2.5, 0.045))
         self.assertEqual(snr_bot.X1S_MIN_VOL, 20_000_000)
         self.assertEqual(snr_bot.BTC_H1_EMA_SELL, 50)
         self.assertEqual(snr_bot.BTC_H1_EMA_BUY, 20)
@@ -400,8 +418,7 @@ class V20261214UpgradeTest(unittest.TestCase):
         hb = 1_700_003_600
         b.st = {'xs_cd': {'COOLDOWNUSDT': hb - 3600}}
         b.api = None
-        b.btc_24h = lambda now_s: 0.0
-        b.btc_h1_ema = lambda now_s, h1_close_ts: (99.0, 100.0, 101.0)
+        b.btc_now = lambda now_s, q_close_ts: (99.0, 100.0, 101.0, 0.0)
         b.liq = {
             'day': (hb + 20) // 86400,
             'syms': ['LOWVOLUSDT', 'COOLDOWNUSDT', 'MIDVOLUSDT', 'HIGHVOLUSDT'],
@@ -427,75 +444,96 @@ class V20261214UpgradeTest(unittest.TestCase):
     def test_scan_x1s_starts_cooldown_even_when_dual_funding_rejects(self):
         # 2-Lab audit (2026.12.15.1): shape-valid P12S breakdowns start the 4h cooldown even if rejected by funding,
         # preventing late chase re-entries 1-3h later.
-        hb = 1_700_611_200
-        start_s = hb - 160 * 3600
-        # Build 160 closed H1 bars (40 rolling H4 bars): flat ~100, then final 4 H1 bars drop strongly below 10-bar low
-        good_bars = []
-        for h4_i in range(40):
-            o, hi, lo, c = 100.5, 101.2, 100.0, 100.4
-            if h4_i == 39:
-                # Strong red H4 close below 100.0: body = 3.2 (>= 1.2 * ATR ~1.3), SL = 1.2 * ATR (~1.8%) within 1.5%..4.29%
-                o, hi, lo, c = 100.4, 100.5, 97.0, 97.2
-            for sub in range(4):
-                ts = start_s + (h4_i * 4 + sub) * 3600
-                so = o if sub == 0 else (o + (c - o) * (sub / 4))
-                sc = c if sub == 3 else (o + (c - o) * ((sub + 1) / 4))
-                shi = hi if sub == 0 else max(so, sc)
-                slo = lo if sub == 3 else min(so, sc)
-                good_bars.append([ts, so, shi, slo, sc, 1_000_000.0, 400_000.0])
-        flat_bars = [[start_s + i * 3600, 100.0, 100.5, 99.5, 100.1, 1_000_000.0, 500_000.0] for i in range(160)]
+        hb = 1_700_611_200; q = hb + 900                          # xx:15: funding and market are read at the last full hour, the ratio at the signal
+        good_bars = sell_rows(q)                                  # body 2.8 = 2 ATR, SL = 1.2 * ATR (~1.7%) within 1.5%..4.29%
+        flat_bars = sell_rows(q, drop=0.4); wide_bars = [[r[0], r[1], r[2] + 2, r[3] - 0.0, r[4], r[5], r[6]] for r in sell_rows(q, drop=9.0, half=3.0)]
 
         b = object.__new__(snr_bot.Bot)
         b.cfg = {'xs_enabled': True, 'max_xs_positions': 6}
         b.st = {'xs_cd': {}}
         b.api = None
-        b.btc_24h = lambda now_s: 0.0
-        b.btc_h1_ema = lambda now_s, h1_close_ts: (99.0, 100.0, 101.0)
+        b.btc_now = lambda now_s, ts: (99.0, 100.0, 101.0, -0.0499) if ts == q else None
         b.liq = {
             'day': (hb + 20) // 86400,
-            'syms': ['PASSUSDT', 'NEGFUNDUSDT', 'NOSIGUSDT', 'THINUSDT', 'NODATAUSDT'],
-            'd1_dn': {x: True for x in ('PASSUSDT', 'NEGFUNDUSDT', 'NOSIGUSDT', 'THINUSDT', 'NODATAUSDT')},
-            'vol30': {x: 80_000_000.0 for x in ('PASSUSDT', 'NEGFUNDUSDT', 'NOSIGUSDT', 'THINUSDT', 'NODATAUSDT')},
+            'syms': ['PASSUSDT', 'NEGFUNDUSDT', 'NOSIGUSDT', 'THINUSDT', 'NODATAUSDT', 'WIDEUSDT', 'TIGHTUSDT', 'UPUSDT', 'ZSTRONGUSDT'],
+            'd1_dn': {x: True for x in ('PASSUSDT', 'NEGFUNDUSDT', 'NOSIGUSDT', 'THINUSDT', 'NODATAUSDT', 'WIDEUSDT', 'TIGHTUSDT', 'ZSTRONGUSDT')},
+            'vol30': {x: 80_000_000.0 for x in ('PASSUSDT', 'NEGFUNDUSDT', 'NOSIGUSDT', 'THINUSDT', 'NODATAUSDT', 'WIDEUSDT', 'TIGHTUSDT', 'UPUSDT', 'ZSTRONGUSDT')},
             'iv_map': {},
         }
         b.liquid_coins = lambda now_s: b.liq['syms']
         saved = []
-        b.market_state = lambda now_s, h: (0.01, 0.08, 90)
+        b.market_state = lambda now_s, h: (0.01, 0.08, 90) if h == hb else self.fail('market state must be read at the last full hour')
+        rows = {'NOSIGUSDT': flat_bars, 'WIDEUSDT': wide_bars, 'TIGHTUSDT': sell_rows(q, drop=1.9, half=0.45), 'ZSTRONGUSDT': sell_rows(q, drop=3.4)}; asked_bars = []
         orig_ck = snr_bot.closed_klines
         orig_df = snr_bot.dual_funding_check
         orig_save = snr_bot.save_state
         orig_ls = snr_bot.account_ratio
         try:
-            snr_bot.closed_klines = lambda api, sym, iv, lim, now_s: flat_bars if sym == 'NOSIGUSDT' else good_bars
-            snr_bot.dual_funding_check = lambda sym, ms, iv_map=None: (-0.0002, -0.0001) if sym == 'NEGFUNDUSDT' else (0.0001, 0.0001)
+            snr_bot.closed_klines = lambda api, sym, iv, lim, now_s: (asked_bars.append((sym, iv, lim)), rows.get(sym, good_bars)[-(lim - 1):])[1]
+            fund_ms = set(); snr_bot.dual_funding_check = lambda sym, ms, iv_map=None: (fund_ms.add(ms), (-0.0002, -0.0001) if sym == 'NEGFUNDUSDT' else (0.0001, 0.0001))[1]
             asked = []
-            snr_bot.account_ratio = lambda sym, ms, top=False: (asked.append((sym, ms, top)), {'PASSUSDT': 2.5, 'THINUSDT': 2.49}.get(sym))[1]
+            snr_bot.account_ratio = lambda sym, ms, top=False: (asked.append((sym, ms, top)), {'PASSUSDT': 2.5, 'THINUSDT': 2.49, 'ZSTRONGUSDT': 3.0}.get(sym))[1]
             snr_bot.save_state = lambda st: saved.append(dict(st['xs_cd']))
-            sigs = b.scan_x1s(hb + 20, hb)
+            sigs = b.scan_x1s(q + 20, q)
+            loads = {x: [lim for sym, iv, lim in asked_bars if sym == x] for x in rows}; self.assertEqual({iv for _, iv, _ in asked_bars}, {'15m'})
+            self.assertEqual((loads['NOSIGUSDT'], loads['WIDEUSDT']), ([99], [99, 1500]))            # the long history only after the shape check
+            self.assertNotIn('UPUSDT', {x[0] for x in asked_bars})                                   # D1 above EMA50: not even looked at
             # sleepy market (72h spread < 4.5%) or unreadable market: no SELL, but the cooldown still starts (as in the backtest)
             for mkt in ((0.01, 0.044, 90), None):
                 b.st['xs_cd'] = {}
                 b.market_state = lambda now_s, h, m=mkt: m
-                self.assertEqual(b.scan_x1s(hb + 20, hb), [])
-                self.assertEqual(b.st['xs_cd'].get('PASSUSDT'), hb)
+                self.assertEqual(b.scan_x1s(q + 20, q), [])
+                self.assertEqual(b.st['xs_cd'].get('PASSUSDT'), q)
             del saved[1:]
+            b.market_state = lambda now_s, h: (0.01, 0.045, 90); n = len(asked_bars)
+            for q2 in range(q + 900, q + 4 * 3600, 900): b.btc_now = lambda now_s, ts: (99.0, 100.0, 101.0, 0.0); b.scan_x1s(q2 + 20, q2)
+            self.assertEqual({x[0] for x in asked_bars[n:]}, {'NOSIGUSDT', 'WIDEUSDT'})              # 4 hours of rest for every coin with a valid shape, also a rejected one
+            n = len(asked_bars); b.scan_x1s(q + 4 * 3600 + 20, q + 4 * 3600); self.assertEqual({x[0] for x in asked_bars[n:]}, set(b.liq['d1_dn']))      # exactly 4 hours later they are looked at again
+            # BTC down more than 5% in 24 hours, above its EMA50, or unreadable: no SELL and no candles read
+            n = len(asked_bars); b.data_ok = lambda part, ok: None
+            for btc in ((99.0, 100.0, 101.0, -0.0501), (101.0, 100.0, 101.0, 0.0), None):
+                b.st['xs_cd'] = {}; b.btc_now = lambda now_s, ts, v=btc: v; self.assertEqual(b.scan_x1s(q + 20, q), [])
+            self.assertEqual((len(asked_bars), b.st['xs_cd']), (n, {}))
+            # stale candles: the last closed one is not the one that just closed
+            b.btc_now = lambda now_s, ts: (99.0, 100.0, 101.0, 0.0); self.assertEqual((b.scan_x1s(q + 920, q + 900), b.st['xs_cd']), ([], {}))
+            b.scan_x1s(q + 20, q); del saved[1:]
         finally:
             snr_bot.closed_klines = orig_ck
             snr_bot.dual_funding_check = orig_df
             snr_bot.save_state = orig_save
             snr_bot.account_ratio = orig_ls
 
-        self.assertEqual([s[0] for s in sigs], ['PASSUSDT'])
-        self.assertEqual(sigs[0][6]['big'], 2.5)
-        # big accounts of the coin below 2.5 long/short, or unreadable: no SELL, but the cooldown starts; read at the H1 close, and only after funding passed
-        self.assertEqual(sorted(set(asked)), [(x, hb * 1000, True) for x in ('NODATAUSDT', 'PASSUSDT', 'THINUSDT')])
-        self.assertEqual([b.st['xs_cd'].get(x) for x in ('THINUSDT', 'NODATAUSDT')], [hb, hb])
-        self.assertAlmostEqual(sigs[0][2] - sigs[0][3], 1.2 * snr_bot.x1s_h4_signal(snr_bot.roll_h4_from_h1(good_bars))[0], places=9)
+        self.assertEqual([s[0] for s in sigs], ['ZSTRONGUSDT', 'PASSUSDT'])                       # strongest fall first: only one SELL opens in 2 hours
+        sigs = sigs[1:]; self.assertEqual(sigs[0][6]['big'], 2.5)
+        # big accounts of the coin below 2.5 long/short, or unreadable: no SELL, but the cooldown starts; read at the signal, and only after funding passed
+        self.assertEqual(sorted(set(asked)), [(x, q * 1000, True) for x in ('NODATAUSDT', 'PASSUSDT', 'THINUSDT', 'ZSTRONGUSDT')]); self.assertEqual(fund_ms, {hb * 1000})
+        self.assertEqual([b.st['xs_cd'].get(x) for x in ('THINUSDT', 'NODATAUSDT', 'TIGHTUSDT')], [q, q, q])      # a stop under 1.5% starts the cooldown too
+        self.assertAlmostEqual(sigs[0][2] - sigs[0][3], 1.2 * snr_bot.x1s_signal(good_bars)[0], places=9); self.assertAlmostEqual(sigs[0][4], 99.4, places=9)
         # Both PASSUSDT and funding-rejected NEGFUNDUSDT entered the 4h cooldown; NOSIGUSDT did not
-        self.assertEqual(b.st['xs_cd'].get('PASSUSDT'), hb)
-        self.assertEqual(b.st['xs_cd'].get('NEGFUNDUSDT'), hb)
-        self.assertNotIn('NOSIGUSDT', b.st['xs_cd'])
+        self.assertEqual(b.st['xs_cd'].get('PASSUSDT'), q)
+        self.assertEqual(b.st['xs_cd'].get('NEGFUNDUSDT'), q)
+        self.assertNotIn('NOSIGUSDT', b.st['xs_cd']); self.assertNotIn('WIDEUSDT', b.st['xs_cd'])                # a stop above 4.29%: skipped without cooldown, as in the test on old data
         self.assertEqual(len(saved), 1)
+
+    def test_first_checks_of_a_new_day_use_the_day_that_just_ended(self):
+        day = 1_700_611_200 // 86400 + 1; q = day * 86400 + 900      # 00:15 UTC: the coin list is still yesterday's
+        def d1(vol=30e6, up=False, n=70, late=0): return [[(day - n + i - late) * 86400, 1, 1, 1, 100.0 + (i if up else -i) * 0.1, vol, 1] for i in range(n)]
+        days = {'DOWNUSDT': d1(), 'UPUSDT': d1(up=True), 'THINDOWNUSDT': d1(vol=19.9e6), 'THINUPUSDT': d1(vol=19.9e6, up=True), 'LATEDOWNUSDT': d1(late=1), 'LATEUPUSDT': d1(late=1, up=True),
+                'NEWDOWNUSDT': d1(n=59), 'NEWUPUSDT': d1(n=30, up=True)}
+        b = object.__new__(snr_bot.Bot); b.api = None; b.st = {'xs_cd': {}, 'xb_cd': {}}; b.cfg = {'xs_enabled': True, 'max_xs_positions': 3, 'xb_enabled': True, 'max_xb_positions': 3, 'min_volume_usdt': 20_000_000}
+        b.liq = {'day': day - 1, 'syms': sorted(days), 'd1_dn': {}, 'd1_up20': {}, 'vol30': {x: 30e6 for x in days}, 'iv_map': {}}; b.liquid_coins = lambda now_s: b.liq['syms']
+        b.market_state = lambda now_s, h: (0.02, 0.06, 90); rows = {'xs': sell_rows(q), 'xb': self._m15(q)}; asked = []
+        orig = (snr_bot.closed_klines, snr_bot.closed_klines_paged, snr_bot.dual_funding_check, snr_bot.save_state, snr_bot.account_ratio)
+        try:
+            snr_bot.save_state = lambda st: None; snr_bot.account_ratio = lambda sym, ms, top=False: 3.0
+            for part, scan, fund, btc, want in (('xs', b.scan_x1s, 0.0001, (99.0, 100.0, 101.0, 0.0), 'DOWNUSDT'), ('xb', b.scan_x1b, -0.0001, (102.0, 100.0, 90.0, 0.0), 'UPUSDT')):
+                b.btc_now = lambda now_s, ts, v=btc: v; snr_bot.dual_funding_check = lambda sym, ms, iv_map=None, v=fund: (v, v); asked.clear()
+                snr_bot.closed_klines = lambda api, sym, iv, lim, now_s, k=part: (asked.append((sym, iv, lim)), days[sym] if iv == '1d' else rows[k][-(lim - 1):])[1]
+                snr_bot.closed_klines_paged = lambda api, sym, iv, tot, now_s, k=part: rows[k][-tot:]
+                self.assertEqual([s[0] for s in scan(q + 20, q)], [want]); self.assertEqual(list(b.st[part + '_cd']), [want])      # trend, volume, age and the newest day itself, all from the day that ended 15 minutes ago
+                if part == 'xs': self.assertEqual([x[0] for x in asked if x[2] == 1500], [want])                              # the expensive history only for what is left
+            b.cfg['min_volume_usdt'] = 31e6; b.liq['vol30'] = {x: 32e6 for x in days}; b.st['xb_cd'] = {}; self.assertEqual(b.scan_x1b(q + 20, q), [])      # the owner's own, higher volume limit counts as well
+        finally: snr_bot.closed_klines, snr_bot.closed_klines_paged, snr_bot.dual_funding_check, snr_bot.save_state, snr_bot.account_ratio = orig
 
     @staticmethod
     def _m15(close_ts, hours=482, last=(100.5, 102.5, 100.4, 102.2, 2_500_000.0, 1_500_000.0), hi20=101.0):
@@ -519,7 +557,7 @@ class V20261214UpgradeTest(unittest.TestCase):
         b.liq = {'day': (q + 20) // 86400, 'syms': syms, 'd1_up20': {x: x != 'DOWNUSDT' for x in syms}, 'vol30': {x: 40_000_000.0 for x in syms}, 'iv_map': {}}
         b.liquid_coins = lambda now_s: b.liq['syms']
         b.market_state = lambda now_s, h: (0.02, 0.0799, 90) if h == full else self.fail('market state must be read at the last full hour')
-        b.btc_m15_ema = lambda now_s, ts: (102.0, 100.0) if ts == q else None
+        b.btc_now = lambda now_s, ts: (102.0, 100.0, 90.0, 0.0) if ts == q else None
         near, far = self._m15(q), self._m15(q, hi20=120.0)       # FAR: 15% under the 20-day high
         orig = (snr_bot.closed_klines, snr_bot.closed_klines_paged, snr_bot.dual_funding_check, snr_bot.save_state, snr_bot.account_ratio)
         fund_ms = []
@@ -543,17 +581,17 @@ class V20261214UpgradeTest(unittest.TestCase):
                 self.assertEqual(b.scan_x1b(q + 20, q), [])
             b.market_state = lambda now_s, h: (0.02, 0.05, 90)
             # BTC <= EMA20 or unreadable -> blocked
-            for e in ((99.5, 100.0), None):
-                b.st['xb_cd'] = {}; b.btc_m15_ema = lambda now_s, ts, v=e: v
+            for e in ((99.5, 100.0, 90.0, 0.0), None):
+                b.st['xb_cd'] = {}; b.btc_now = lambda now_s, ts, v=e: v
                 self.assertEqual(b.scan_x1b(q + 20, q), [])
-            b.btc_m15_ema = lambda now_s, ts: (102.0, 100.0)
+            b.btc_now = lambda now_s, ts: (102.0, 100.0, 90.0, 0.0)
             # funding unreadable, account ratio unreadable -> fail closed
             b.st['xb_cd'] = {}; snr_bot.dual_funding_check = lambda sym, ms, iv_map=None: (None, None)
             self.assertEqual(b.scan_x1b(q + 20, q), [])
             b.st['xb_cd'] = {}; snr_bot.dual_funding_check = lambda sym, ms, iv_map=None: (-0.0001, -0.0002); snr_bot.account_ratio = lambda sym, ms, top=False: None
             self.assertEqual([s[0] for s in b.scan_x1b(q + 20, q) if s[0].startswith('FAR')], [])
             # stale candles (last closed 15m candle is not the one that just closed) -> nothing
-            b.st['xb_cd'] = {}; b.btc_m15_ema = lambda now_s, ts: (102.0, 100.0)
+            b.st['xb_cd'] = {}; b.btc_now = lambda now_s, ts: (102.0, 100.0, 90.0, 0.0)
             self.assertEqual(b.scan_x1b(q + 920, q + 900), [])
         finally:
             snr_bot.closed_klines, snr_bot.closed_klines_paged, snr_bot.dual_funding_check, snr_bot.save_state, snr_bot.account_ratio = orig
@@ -660,7 +698,7 @@ class V20261214UpgradeTest(unittest.TestCase):
         finally: snr_bot.notify = orig
 
     def test_liquid_list_of_yesterday_stays_when_many_reads_fail(self):
-        names = [f'C{i}USDT' for i in range(40)]; day = 1_700_611_200 // 86400; now = day * 86400 + 31 * 60; dead = set(names[:15])
+        names = [f'C{i}USDT' for i in range(40)]; day = 1_700_611_200 // 86400; now = day * 86400 + 35 * 60; dead = set(names[:15])
         b = object.__new__(snr_bot.Bot); b.cfg = {'min_volume_usdt': 20_000_000}; b.all_coins = names; b.st = {}
         full = lambda *a, **k: [{'symbol': x, 'quoteVolume': '9e7'} for x in names]; asked = []
         b.api = types.SimpleNamespace(get=full); b.liq = {'day': day - 1, 'syms': ['OLDUSDT']}
@@ -672,7 +710,8 @@ class V20261214UpgradeTest(unittest.TestCase):
         def offline(*a, **k): raise snr_bot.requests.RequestException('offline')
         try:
             snr_bot.closed_klines = d1; snr_bot.requests.get = offline
-            self.assertEqual(b.liquid_coins(now), ['OLDUSDT']); self.assertEqual(b.liq['day'], day - 1)
+            self.assertEqual(b.liquid_coins(now - 1), ['OLDUSDT']); self.assertEqual(asked, [])              # the scans at 00:00, 00:15 and 00:30 do not wait for the new list
+            self.assertEqual(b.liquid_coins(now), ['OLDUSDT']); self.assertEqual(b.liq['day'], day - 1); self.assertTrue(asked)
             dead.clear(); n = len(asked)
             for _ in range(40): self.assertEqual(b.liquid_coins(now, force=True), ['OLDUSDT'])               # the main loop comes by every 30 seconds: no new requests for 5 minutes
             self.assertEqual(len(asked), n)
@@ -716,6 +755,35 @@ class V20261214UpgradeTest(unittest.TestCase):
             self.assertEqual(len(sent), 1)                                                     # banned: nothing more is sent until the ban is over
             clock[0] += 181; clock[1] += 181; self.assertEqual(api.get('/fapi/v1/klines'), {'ok': 1})
         finally: snr_bot.time.time, snr_bot.time.sleep, snr_bot.time.monotonic, snr_bot.random.random = orig
+
+    def test_public_reads_share_the_request_limit_of_the_bot(self):
+        clock = [1_700_611_200.0, 50.0]; slept = []; sent = []; answers = []; ms = 1_700_611_200_000
+        class R:
+            def __init__(s, status, headers, rows): s.status_code, s.headers, s.rows = status, headers, rows
+            def raise_for_status(s):
+                if s.status_code >= 400: raise snr_bot.requests.RequestException(s.status_code)
+            def json(s): return s.rows
+        def get(url, params=None, timeout=0): sent.append(url.split('.com')[1]); return R(*(answers.pop(0) if answers else (200, {}, [])))
+        def nap(x): slept.append(round(x, 1)); clock[0] += x; clock[1] += x
+        api = snr_bot.Binance({'testnet': False, 'api_key': 'k', 'api_secret': 's'}); lost = (snr_bot.dual_funding_check, snr_bot.account_ratio)
+        orig = snr_bot.requests.get, snr_bot.time.time, snr_bot.time.sleep, snr_bot.time.monotonic, snr_bot.random.random, snr_bot.LIMIT_API
+        try:
+            snr_bot.requests.get = get; snr_bot.time.time = lambda: clock[0]; snr_bot.time.sleep = nap; snr_bot.time.monotonic = lambda: clock[1]; snr_bot.random.random = lambda: 0.0; snr_bot.LIMIT_API = api
+            answers[:] = [(500, {}, []), (200, {}, [7])]; self.assertEqual(snr_bot.pub_get('/fapi/v1/premiumIndexKlines', {}), [7]); self.assertEqual((len(sent), slept), (2, [0.6]))      # a normal failure is tried again
+            for f in lost:
+                sent.clear(); answers[:] = [(429, {'Retry-After': '7'}, [])]; got = f('SOLUSDT', ms); self.assertIn(got, (None, (None, None)))
+                self.assertEqual(len(sent), 1); self.assertAlmostEqual(api._wait_s('/fapi/v1/order'), 7.5, places=6)      # refused: not repeated, and the bot's own requests wait as well
+                slept.clear(); snr_bot.pub_get('/futures/data/x', {}); self.assertEqual(slept, [7.5])                     # the next read waits for the end of the pause
+            clock[0] = 1_700_611_440.0 + 20; api.used = (int(clock[0] // 60), 0); slept.clear()
+            answers[:] = [(200, {'X-MBX-USED-WEIGHT-1M': '1850'}, [])]; snr_bot.pub_get('/fapi/v1/fundingRate', {}); self.assertEqual((api.used[1], slept), (1850, []))      # their weight is counted
+            snr_bot.pub_get('/fapi/v1/klines', {}, urgent=True); self.assertEqual(slept, [])                              # the BTC read right before an order does not wait for the next minute
+            snr_bot.pub_get('/fapi/v1/fundingRate', {}); self.assertEqual(slept, [41.5])                                  # a scan read does
+            sent.clear(); answers[:] = [(418, {'Retry-After': '180'}, [])]
+            with self.assertRaises(snr_bot.LimitHit): snr_bot.pub_get('/fapi/v1/fundingRate', {})
+            self.assertEqual([f('SOLUSDT', ms) for f in lost], [(None, None), None]); self.assertIsNone(snr_bot.confirm_snapshot('SOLUSDT', 'SELL', ms + 1, include_shadow=False)['top'])
+            self.assertEqual(len(sent), 1)                                                                                # banned: nothing more is sent
+            clock[0] += 181; clock[1] += 181; self.assertEqual(snr_bot.pub_get('/fapi/v1/fundingRate', {}), [])
+        finally: snr_bot.requests.get, snr_bot.time.time, snr_bot.time.sleep, snr_bot.time.monotonic, snr_bot.random.random, snr_bot.LIMIT_API = orig
 
     def test_used_weight_belongs_to_the_minute_of_the_request(self):
         api = snr_bot.Binance({'testnet': False, 'api_key': 'k', 'api_secret': 's'})
@@ -774,26 +842,26 @@ class V20261214UpgradeTest(unittest.TestCase):
             self.assertEqual((b.paused, b.st['ctl']['paused'], b.cfg['risk_percent']), (True, True, 0.3))     # website gone later: the last answer stays
         finally: snr_bot.fetch_control, snr_bot.save_state, snr_bot.notify = orig
 
-    def test_due_sell_hourly_buy_every_quarter_and_no_chasing_after_restart(self):
-        b = object.__new__(snr_bot.Bot); hb = 1_700_611_200
-        names = lambda now: [j[0] for j in b.due(now)[3]]
+    def test_due_both_every_quarter_and_no_chasing_after_restart(self):
+        b = object.__new__(snr_bot.Bot); hb = 1_700_611_200; both = ['P12S', 'SQZ-A']
+        def names(now):
+            h, q, new_h, jobs = b.due(now); self.assertEqual((h, q), (now // 3600 * 3600, now // 900 * 900)); self.assertTrue(all(j[2] == q for j in jobs)); return [j[0] for j in jobs]
         b.st = {'last_x1': hb - 3600, 'last_q': hb - 900}
         self.assertEqual(names(hb + 10), [])                      # candle just closed: wait 20 s
-        self.assertEqual(names(hb + 21), ['P12S', 'SQZ-A'])
+        self.assertEqual(names(hb + 21), both)
         self.assertEqual(names(hb + 60), [])                      # each candle once
-        self.assertEqual(names(hb + 900 + 25), ['SQZ-A'])
-        self.assertEqual(names(hb + 1800 + 500), [])              # 8 minutes after :30: too late for BUY
-        self.assertEqual(names(hb + 2700 + 30), ['SQZ-A'])
+        self.assertEqual(names(hb + 900 + 25), both)
+        self.assertEqual(names(hb + 1800 + 500), [])              # 8 minutes after :30: too late, the price has moved on
+        self.assertEqual(names(hb + 2700 + 30), both)
         b.st = {'last_x1': hb - 7200}                             # update / restart 40 minutes after the full hour
         self.assertEqual(names(hb + 2400), [])
-        b.st = {'last_x1': hb - 7200, 'last_q': 0}
-        self.assertEqual(names(hb + 300), ['P12S', 'SQZ-A'])
-        b.st = {'last_x1': hb - 7200, 'last_q': hb}
-        self.assertEqual(names(hb + 590), ['P12S'])               # P12S: up to 10 minutes late, as long as the BTC reading is fresh
-        b.st = {'last_x1': hb - 7200, 'last_q': hb}
-        self.assertEqual(names(hb + 1000), ['SQZ-A'])
-        b.st = {'last_x1': hb}                                    # state of the hourly version: the BUY of this full hour was already scanned
-        self.assertEqual(names(hb + 60), []); self.assertEqual(names(hb + 925), ['SQZ-A'])
+        for s, want in ((420, both), (421, [])):                  # the limit itself: 7 minutes
+            b.st = {'last_x1': hb, 'last_q': hb}; self.assertEqual(names(hb + 900 + s), want)
+        b.st = {'last_x1': hb}                                    # state of the hourly version: this full hour was already scanned
+        self.assertEqual(names(hb + 60), []); self.assertEqual(names(hb + 925), both)
+        b.st = {'last_x1': hb + 86400, 'last_q': hb + 86400, 'xs_last': hb + 86400}      # the VPS clock was a day ahead for a moment: the scans go on at the next candle, not tomorrow, and SELL waits 2 hours, not a day
+        self.assertEqual(names(hb + 930), []); self.assertEqual(names(hb + 1800 + 25), both); self.assertEqual(b.st['xs_last'], hb + 900); self.assertTrue(b.due(hb + 3625)[2])
+        b.st = {'last_x1': hb - 3600, 'last_q': hb - 900}; self.assertTrue(b.due(hb + 25)[2]); self.assertFalse(b.due(hb + 925)[2])      # the hourly log line only at full hours
 
     def test_nap_wakes_up_20_seconds_after_the_close_on_the_binance_clock(self):
         b = object.__new__(snr_bot.Bot); b.api = types.SimpleNamespace(offset=0); q = 1_700_611_200; orig = snr_bot.time.time
@@ -864,39 +932,30 @@ class V20261214UpgradeTest(unittest.TestCase):
             self.assertIsNone(snr_bot.account_ratio('SOLUSDT', ms))
         finally: snr_bot.requests.get, snr_bot.time.sleep = orig, sl
 
-    def test_btc_h1_ema_shield_gates_sell_fail_closed_and_caches(self):
-        hb = 1_700_611_200
-        start_s = hb - 80 * 3600
-        # Rising BTC -> close > ema20 and close > ema50
-        rising = [[start_s + i * 3600, 100.0 + i, 101.0 + i, 99.0 + i, 100.5 + i, 1e6, 5e5] for i in range(80)]
-        b = object.__new__(snr_bot.Bot)
-        b.cfg = {'xs_enabled': True, 'max_xs_positions': 8}
-        b.st = {'xs_cd': {}}
-        b.api = None
-        b.btc_24h = lambda now_s: 0.0
-        b.liq = {'day': (hb + 20) // 86400, 'syms': ['SOLUSDT'], 'd1_dn': {'SOLUSDT': True}, 'vol30': {'SOLUSDT': 50_000_000.0}, 'iv_map': {}}
-        b.liquid_coins = lambda now_s: ['SOLUSDT']
-        calls = []
-        orig_ck = snr_bot.closed_klines
+    def test_btc_is_read_once_per_check_and_gates_both_sides(self):
+        q = 1_700_611_200 + 900; calls = []
+        rows = lambda end, up: [[end - (999 - i) * 900, 0, 0, 0, 100.0 + (i if up else -i) * 0.01, 1e6, 5e5] for i in range(999)]
+        b = object.__new__(snr_bot.Bot); b.api = None; b.data_ok = lambda part, ok: None
+        b.cfg = {'xs_enabled': True, 'max_xs_positions': 3, 'xb_enabled': True, 'max_xb_positions': 3}; b.st = {}
+        b.liquid_coins = lambda now_s: self.fail('no coin may be read when BTC says no')
+        orig = snr_bot.closed_klines
         try:
-            def fake_ck(api, sym, iv, lim, now_s):
-                calls.append((sym, iv, lim))
-                return rising if sym == 'BTCUSDT' else []
-            snr_bot.closed_klines = fake_ck
-            # BTC H1 > EMA50 -> SELL blocked BEFORE coin scan, and btc_h1_ema caches for the same h1_close_ts
-            self.assertEqual(b.scan_x1s(hb + 20, hb), [])
-            self.assertEqual(b.scan_x1s(hb + 25, hb), [])
-            self.assertEqual(calls, [('BTCUSDT', '1h', snr_bot.BTC_H1_EMA_LIMIT)])
-            cl, e20, e50 = b.btc_h1_ema(hb + 25, hb)
-            self.assertGreater(cl, e20)
-            self.assertGreater(cl, e50)
-
-            # Fail-closed if BTCUSDT klines unavailable on a new hour
-            snr_bot.closed_klines = lambda api, sym, iv, lim, now_s: []
-            self.assertIsNone(b.btc_h1_ema(hb + 3620, hb + 3600))
-            self.assertEqual(b.scan_x1s(hb + 3620, hb + 3600), [])
-        finally:
-            snr_bot.closed_klines = orig_ck
+            up = [True]
+            snr_bot.closed_klines = lambda api, sym, iv, lim, now_s: (calls.append((sym, iv, lim)), rows(q, up[0]))[1]
+            self.assertEqual(b.scan_x1s(q + 20, q), [])           # BTC rises: above EMA50, no SELL
+            cl, e20, e50, r24 = b.btc_now(q + 25, q)
+            self.assertEqual(calls, [('BTCUSDT', '15m', 1000)])   # the second caller gets the answer of the first
+            hours = [100.0 + i * 0.01 for i in range(998, -1, -4)][::-1][-249:]                          # closes of the 60-minute candles that end at xx:15
+            self.assertEqual(cl, hours[-1]); self.assertAlmostEqual(e20, snr_bot.ema_last(hours, 20), places=9); self.assertAlmostEqual(e50, snr_bot.ema_last(hours, 50), places=9)
+            self.assertAlmostEqual(r24, hours[-1] / hours[-25] - 1, places=12)
+            self.assertTrue(cl > e20 > e50)
+            up[0] = False; b._btc_cache = None; self.assertEqual(b.scan_x1b(q + 20, q), []); self.assertTrue(b.btc_now(q + 20, q)[0] < b.btc_now(q + 20, q)[1])      # BTC falls: no BUY
+            # the next quarter is not in yet (still the old candle), or nothing readable: both sides stay closed
+            self.assertIsNone(b.btc_now(q + 920, q + 900)); self.assertEqual((b.scan_x1s(q + 920, q + 900), b.scan_x1b(q + 920, q + 900)), ([], []))
+            snr_bot.closed_klines = lambda *a: []; self.assertIsNone(b.btc_now(q + 920, q + 900))
+            def boom(*a): raise RuntimeError('x')
+            snr_bot.closed_klines = boom; self.assertIsNone(b.btc_now(q + 920, q + 900))
+        finally: snr_bot.closed_klines = orig
 
     def test_shadow_write_logs_spot_perp_div_4h(self):
         import tempfile
@@ -952,6 +1011,7 @@ class ExecutionSafety20261218Test(unittest.TestCase):
     def test_open_pos_recovers_filled_position_after_post_timeout(self):
         calls = []
         class RecoverApi:
+            offset = 0
             def post(self, path, params=None):
                 calls.append(('POST', path, params))
                 if path == '/fapi/v1/order':
@@ -1001,7 +1061,7 @@ class ExecutionSafety20261218Test(unittest.TestCase):
         try:
             snr_bot.save_state = lambda st: json.dumps(st); snr_bot.report = lambda cfg, p: told.append(p['event']) or True; snr_bot.notify = lambda *a, **k: True
             snr_bot.confirm_shadow_enrich = snr_bot.shadow_write = lambda *a, **k: None; snr_bot.time.time = lambda: now[0]
-            snr_bot.confirm_snapshot = lambda *a, **k: {'top': 1.5, 'top_ok': True, 'score': 1, 'max': 2, 'text': 'ok'}
+            snr_bot.confirm_snapshot = lambda *a, **k: {'top': 1.5, 'top_ok': True, 'score': 1, 'max': 2, 'text': 'ok'}; gap, snr_bot.X1S_GAP = snr_bot.X1S_GAP, 0      # the 2 hours between SELL entries have their own test
             b = fresh(); b.open_signals(sell(0, 1, 2, 3)); self.assertEqual((did, list(b.st['lost']), b.st['positions']), (['S0USDT'], ['S0USDT'], {}))      # no other orders until it is clear
             b.find_lost(); self.assertIn('S0USDT', b.st['lost'])                                                                                             # still no connection: asked again later
             net['post'] = None; did.clear(); b.open_signals(sell(0, 1, 2, 3)); self.assertEqual([x for x in did if x[0] == 'S' and x != 'STOP_MARKET'], ['S1USDT', 'S2USDT'])      # it holds one of the three slots
@@ -1017,7 +1077,7 @@ class ExecutionSafety20261218Test(unittest.TestCase):
             now[0] += 31; b.find_lost(); self.assertEqual((b.st['lost'], b.st['positions'], did), ({}, {}, []))
             net['post'] = 'Binance POST /fapi/v1/order: -4164 Order notional too small'; b = fresh(); b.open_signals(sell(0, 1, 2)); self.assertEqual((did, b.st['lost']), (['S0USDT', 'S1USDT', 'S2USDT'], {}))      # refused for sure: the next coin may go
         finally:
-            snr_bot.time.time = clock
+            snr_bot.time.time = clock; snr_bot.X1S_GAP = gap
             for n, g in zip(names, orig): setattr(snr_bot, n, g)
 
     def test_sync_takes_over_a_buy_as_sqza_and_a_sell_as_p12s(self):
@@ -1036,6 +1096,10 @@ class ExecutionSafety20261218Test(unittest.TestCase):
             snr_bot.report = lambda cfg, p: sent.append((p['symbol'], p['strategy'])) or True
             with contextlib.redirect_stdout(io.StringIO()): snr_bot.sync_command([])
             self.assertEqual({k: v['strat'] for k, v in saved['positions'].items()}, {'AAAUSDT': 'xb', 'BBBUSDT': 'xs'}); self.assertEqual(sent, [('AAAUSDT', 'xb'), ('BBBUSDT', 'xs')])
+            p = saved['positions']['BBBUSDT']; self.assertEqual((p['sig_t'], saved['xs_last']), (p['opened'] // 900 * 900,) * 2)      # the 2 hours between SELL entries count from it
+            snr_bot.load_state = lambda: {'xs_last': 9e9}; saved.clear()
+            with contextlib.redirect_stdout(io.StringIO()): snr_bot.sync_command([])
+            self.assertEqual(saved['xs_last'], 9e9)               # never moved back
         finally:
             for n, g in zip(names, orig): setattr(snr_bot, n, g)
 
@@ -1096,6 +1160,7 @@ class ExecutionSafety20261218Test(unittest.TestCase):
     def test_fill_beyond_the_stop_is_closed_or_stays_known(self):
         shut = [False]
         class Api:
+            offset = 0
             def post(self, path, params=None):
                 if path == '/fapi/v1/order' and params.get('reduceOnly') != 'true': return {'orderId': 1, 'avgPrice': '106.0', 'executedQty': '2.0'}
                 if path in ('/fapi/v1/order', '/fapi/v1/algoOrder') and not shut[0]: raise RuntimeError('down')
@@ -1307,6 +1372,110 @@ class ExecutionSafety20261218Test(unittest.TestCase):
             b, got = fresh([('S9USDT', 'SELL', 'xs')]); b.positions = lambda: {'S9USDT': -1.0}; b.st['pending_limits'] = {'S9USDT': {'strat': 'xs'}}; b.open_signals(sell(4)); self.assertEqual(len(got), 2)      # one coin counts once
         finally:
             snr_bot.confirm_snapshot, snr_bot.shadow_write, snr_bot.confirm_shadow_enrich = orig
+
+    def test_two_hours_between_sell_entries(self):
+        q = 1_700_611_200 + 900; shadow = []; did = []; fail = set(); clock = [0.0]; slow = [0]; real_time = snr_bot.time.time
+        class Api:
+            offset = 0
+            def post(self, path, params=None):
+                if path == '/fapi/v1/order':
+                    clock[0] += slow[0]
+                    if params['symbol'] in fail: raise RuntimeError('Binance POST /fapi/v1/order: -4164 Order notional too small')
+                    did.append(params['symbol']); return {'orderId': len(did), 'avgPrice': '100.0', 'executedQty': params['quantity']}
+                return {'algoId': 5}
+            def get(self, path, params=None, signed=False):
+                if path == '/fapi/v1/order': raise RuntimeError('Binance GET /fapi/v1/order: -2013 Order does not exist.')
+                return []
+        names = ('save_state', 'report', 'notify', 'confirm_shadow_enrich', 'shadow_write', 'confirm_snapshot'); orig = [getattr(snr_bot, n) for n in names]; top = [1.5]
+        f = {'step': 0.1, 'tick': 0.01, 'minQty': 0.1, 'maxQty': 10000.0, 'minNotional': 5.0}
+        sell = lambda *n: [(f'S{i}USDT', 'SELL', 105.0, 100.0, 101.0, 'xs', {'big': 2.5}) for i in n]; buy = lambda *n: [(f'B{i}USDT', 'BUY', 95.0, 100.0, 99.0, 'xb', {}) for i in n]
+        def bot(st):
+            b = self._make_bot(Api()); b.paused = False; b.guard_at = 9e9; b.balance = lambda: 1000.0; b.st = st; b.positions = lambda: {k: -1.0 if v['side'] == 'SELL' else 1.0 for k, v in b.st['positions'].items()}
+            b.cfg.update({'stop_balance_usdt': 0, 'equity_stop_pct': 0, 'risk_mode': 'percent', 'risk_percent': 1.0}); b.filters = {f'{x}{i}USDT': f for x in 'SB' for i in range(9)}; return b
+        def run(b, sigs, at, after=30): clock[0] = at + after; did.clear(); shadow.clear(); b.open_signals(sigs, at); return list(did)
+        try:
+            snr_bot.time.time = lambda: clock[0]
+            snr_bot.save_state = lambda st: json.dumps(st); snr_bot.report = snr_bot.notify = lambda *a, **k: True; snr_bot.confirm_shadow_enrich = lambda *a, **k: None
+            snr_bot.shadow_write = lambda at, sym, side, strat, status, c: shadow.append((sym, status, c.get('sig_px'), c.get('sl_px')))
+            snr_bot.confirm_snapshot = lambda *a, **k: {'top': top[0], 'top_ok': top[0] >= 1.15, 'score': 1, 'max': 2, 'text': 'ok'}
+            b = bot({'positions': {}})
+            self.assertEqual(run(b, sell(0, 1, 2) + buy(0, 1), q), ['S0USDT', 'B0USDT', 'B1USDT'])      # the strongest SELL only; BUY is not held back
+            self.assertEqual([x for x in shadow if x[1] == 'lewat_jarak'], [('S1USDT', 'lewat_jarak', 100.0, 105.0), ('S2USDT', 'lewat_jarak', 100.0, 105.0)])
+            self.assertEqual(b.st['xs_last'], q)
+            b = bot(json.loads(json.dumps(b.st)))                 # a restart in between does not forget it
+            for k in range(1, 8): self.assertEqual(run(b, sell(3), q + k * 900), [])
+            self.assertEqual(run(b, sell(3, 4), q + 7200), ['S3USDT']); self.assertEqual(b.st['xs_last'], q + 7200)      # exactly two hours later is allowed
+            self.assertEqual(run(b, buy(2), q + 7200 + 900), ['B2USDT']); self.assertEqual(b.st['xs_last'], q + 7200)    # a BUY does not move the clock
+            # a SELL that was not opened does not start the two hours: refused by the BTC big-account ratio, or by Binance
+            b = bot({'positions': {}}); top[0] = 1.0; self.assertEqual(run(b, sell(0, 1), q), []); top[0] = 1.5; fail.add('S0USDT')
+            self.assertEqual(run(b, sell(0, 1, 2), q + 900), ['S1USDT']); fail.clear()
+            # an order found back later counts from its own candle, and never moves the clock back behind a newer SELL
+            b = bot({'positions': {}}); b.book_pos('S5USDT', 'SELL', 'xs', {'orderId': 9, 'avgPrice': '100', 'executedQty': '1'}, 105.0, 100.0, 1.0, 2.0, None, q, 10.0, 2.0); self.assertEqual(b.st['xs_last'], q)
+            b.book_pos('S6USDT', 'SELL', 'xs', {'orderId': 10, 'avgPrice': '100', 'executedQty': '1'}, 105.0, 100.0, 1.0, 2.0, None, q - 900, 10.0, 2.0); self.assertEqual(b.st['xs_last'], q)
+            # an order whose answer got lost may be open: it holds the two hours too (a lost BUY does not)
+            lost = lambda strat: {'positions': {}, 'lost': {'S7USDT': {'cid': 'x', 'strat': strat, 'side': 'SELL', 't': 0, 'args': [105.0, 100.0, 1.0, 2.0, None, q, 10.0, 2.0]}}}
+            b = bot(lost('xs')); self.assertEqual(run(b, sell(0) + buy(0), q + 900), ['B0USDT']); self.assertEqual(run(b, sell(0), q + 7200), ['S0USDT'])
+            b = bot(lost('xb')); self.assertEqual(run(b, sell(0), q + 900), ['S0USDT'])
+            # BTC data is read once per check: a read that fails for the strongest coin does not give its place to the next one
+            reads = []; good = snr_bot.confirm_snapshot
+            snr_bot.confirm_snapshot = lambda *a, **k: (reads.append(a[2]), {'top': None if len(reads) == 1 else 1.5, 'top_ok': len(reads) > 1, 'score': 0, 'max': 2, 'text': ''})[1]
+            b = bot({'positions': {}}); self.assertEqual(run(b, sell(0, 1, 2) + buy(0), q), ['B0USDT']); self.assertEqual(reads, [q * 1000])
+            self.assertEqual(run(b, sell(0, 1), q + 900), ['S0USDT']); self.assertEqual(reads, [q * 1000, (q + 900) * 1000]); snr_bot.confirm_snapshot = good
+            # Binance made the bot wait between the scan and an order (request limit): more than 9 minutes after the close the price has moved on
+            b = bot({'positions': {}}); self.assertEqual(run(b, sell(0) + buy(0), q, after=541), []); self.assertEqual(run(b, sell(0) + buy(0), q, after=540), ['S0USDT', 'B0USDT'])
+            b = bot({'positions': {}}); slow[0] = 600; self.assertEqual(run(b, sell(0) + buy(0, 1), q), ['S0USDT']); slow[0] = 0
+            b = bot({'positions': {}}); b.api.offset = 600_000; self.assertEqual(run(b, sell(0), q), []); b.api.offset = 0                # on the Binance clock
+            # time of the fill: from Binance, else from the VPS clock corrected to Binance time
+            b = bot({'positions': {}}); b.api.offset = 3_600_000; book = lambda i, **o: b.book_pos(f'S{i}USDT', 'SELL', 'xs', {'orderId': 9, 'avgPrice': '100', 'executedQty': '1', **o}, 105.0, 100.0, 1.0, 2.0, None, q, 10.0, 2.0, defer_report=True)[1]['time']
+            self.assertEqual((book(5, updateTime=q * 1000 + 21_400), b.st['positions']['S5USDT']['opened'], b.st['positions']['S5USDT']['fill_delay_s']), (q + 21, q + 21, 21))
+            self.assertAlmostEqual(book(6), time.time() + 3600, delta=5)
+            # update from the older version: the newest open SELL counts, a BUY or an old part does not
+            class Fake(snr_bot.Binance):
+                def __init__(self, cfg): pass
+            real, snr_bot.Binance = snr_bot.Binance, Fake; load = snr_bot.load_state
+            try:
+                snr_bot.load_state = lambda: {'positions': {'AUSDT': {'side': 'SELL', 'strat': 'xs', 'sig_t': q - 3600, 'opened': q - 3560}, 'BUSDT': {'side': 'SELL', 'strat': 'xs', 'opened': q - 9000},
+                                                            'CUSDT': {'side': 'BUY', 'strat': 'xb', 'sig_t': q}, 'DUSDT': {'side': 'SELL', 'strat': 'l8', 'opened': q}}}
+                self.assertEqual(snr_bot.Bot(dict(snr_bot.DEFAULT_CONFIG)).st['xs_last'], q - 3600)
+                snr_bot.load_state = lambda: {'positions': {'BUSDT': {'side': 'SELL', 'strat': 'xs', 'opened': q + 35}}}      # taken over by --sync: only the time of the fill is known
+                self.assertEqual(snr_bot.Bot(dict(snr_bot.DEFAULT_CONFIG)).st['xs_last'], q)
+                snr_bot.load_state = lambda: {}; self.assertEqual(snr_bot.Bot(dict(snr_bot.DEFAULT_CONFIG)).st['xs_last'], 0)
+                snr_bot.load_state = lambda: {'xs_last': q, 'positions': {}}; self.assertEqual(snr_bot.Bot(dict(snr_bot.DEFAULT_CONFIG)).st['xs_last'], q)
+                snr_bot.load_state = lambda: {'xs_last': q - 7200, 'positions': {'AUSDT': {'side': 'SELL', 'strat': 'xs', 'sig_t': q}}}      # --sync wrote an older SELL down before the first start: the newer one still counts
+                self.assertEqual(snr_bot.Bot(dict(snr_bot.DEFAULT_CONFIG)).st['xs_last'], q)
+            finally: snr_bot.Binance, snr_bot.load_state = real, load
+        finally:
+            snr_bot.time.time = real_time
+            for n, g in zip(names, orig): setattr(snr_bot, n, g)
+
+    def test_main_loop_lost_order_first_and_no_signals_that_took_too_long(self):
+        q = 1_700_611_200 + 900; clock = [0.0]; did = []; tmp = tempfile.mkdtemp()
+        class Done(Exception): pass
+        def loop(at, took=30, lost=False, scanned=False, naked=False):
+            b = self._make_bot(types.SimpleNamespace(offset=0, sync_time=lambda: None)); b.cfg['api_key'] = ''; b.paused = False; b.ctl_at = 0; b.liq = {'day': at // 86400 - 1}
+            b.st = {'positions': {'S8USDT': {}} if naked else {}, 'loss_streak': 0, 'last_x1': at // 3600 * 3600, 'last_q': at // 900 * 900 if scanned else q - 900, 'lost': {'S7USDT': {}} if lost else {}}
+            b.load_symbols = b.load_brackets = b.summary = lambda: None; b.start_text = lambda: ''; b.control = lambda quiet=False: setattr(b, 'ctl_at', clock[0]); b.push_balance = lambda: setattr(b, 'bal_pushed', clock[0])
+            def rescue():
+                if naked and not did: b.guard_at = 0              # the check at the start could not place the stop
+                did.append('rescue')
+            b.check_unprotected_positions = rescue; b.manage = lambda: did.append('manage'); b.liquid_coins = lambda now_s, force=False: did.append(('coins', force))
+            def find_lost(): did.append('lost'); b.st['positions']['S7USDT'] = {}; b.guard_at = 0
+            def scan(now_s, t): clock[0] = q + took; return [('S0USDT', 'SELL', 105.0, 100.0, 101.0, 'xs', {})]
+            def nap(): raise Done
+            b.find_lost = find_lost; b.scan_x1s = scan; b.scan_x1b = lambda now_s, t: []; b.open_signals = lambda sigs, ts: did.append(('open', len(sigs), ts)); b.nap = nap; clock[0] = float(at); did.clear()
+            with self.assertRaises(Done): b.run()
+            self.assertIs(snr_bot.LIMIT_API, b.api); return did[1:]                       # the first entry is the check at the start
+        names = ('save_state', 'notify', 'STOP_FILE', 'RESET_FILE', 'LIMIT_API'); orig = [getattr(snr_bot, n) for n in names]; real = snr_bot.time.time
+        try:
+            snr_bot.save_state = lambda st: None; snr_bot.notify = lambda *a, **k: True; snr_bot.STOP_FILE = snr_bot.RESET_FILE = os.path.join(tmp, 'x'); snr_bot.time.time = lambda: clock[0]
+            self.assertEqual(loop(q + 20), [('open', 1, q), 'manage'])
+            self.assertEqual(loop(q + 20, took=540), [('open', 1, q), 'manage']); self.assertEqual(loop(q + 20, took=541), ['manage'])                 # 9 minutes after the close the price has moved on
+            self.assertEqual(loop(q + 20, lost=True), ['lost', 'rescue', ('open', 1, q), 'manage'])                                                     # its position gets a stop before new orders go out
+            self.assertEqual(loop(q + 20, naked=True), ['rescue', ('open', 1, q), 'manage'])                                                            # so does any position that is still without one: before the scan, not after it
+            self.assertEqual([loop(q - 900 + s, scanned=True) for s in (2099, 2100, 3000, 3001)], [['manage'], [('coins', True), 'manage'], [('coins', True), 'manage'], ['manage']])      # new coin list between two scans
+        finally:
+            os.rmdir(tmp); snr_bot.time.time = real
+            for n, g in zip(names, orig): setattr(snr_bot, n, g)
 
     def test_gross_r_max_counts_positions_not_weight_sum(self):
         b = self._make_bot(api=None)

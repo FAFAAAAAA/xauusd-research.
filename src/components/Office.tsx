@@ -27,7 +27,7 @@ export interface OfficeData {
   btc?: number | null;                                       // Bitcoin % change today (from the 00:00 UTC daily open), realtime
   btc24?: number | null;                                     // Bitcoin rolling 24h % change (exact match to P12S -5% gate), realtime
   cashflow?: { crypto?: CashMove[]; forex?: CashMove[] };    // deposits / withdrawals / transfers reported by the bot and the EA
-  radar?: Array<{ sym: string; strat: string; side: string; dist: number | null; stage?: 'near' | 'sqz' | 'wait_green' | 'rtx' | 'l8_gate' | 'l8_ready' | 'ob_limit' | 'ob_held'; at?: number; zt?: number; zb?: number; atr?: number; fundOk?: boolean; held?: string; bodyAtr?: number | null; br4?: number | null }>;   // coins close to a bot signal (the Trade page radar)
+  radar?: Array<{ sym: string; strat: string; side: string; dist: number | null; stage?: 'near' | 'sqz' | 'wait_green' | 'rtx' | 'l8_gate' | 'l8_ready' | 'ob_limit' | 'ob_held'; at?: number; zt?: number; zb?: number; atr?: number; fundOk?: boolean; held?: string; bodyAtr?: number | null; br2h?: number | null }>;   // coins close to a bot signal (the Trade page radar)
 }
 export type ScreenLine = { k: string; v: string; color?: string; sub?: string; subColor?: string };
 
@@ -250,7 +250,7 @@ function sfx(kind: 'clap' | 'whip' | 'ding' | 'fanfare' | 'chirp') {
 /** Radar (bot 2026.12.16.1): coins close to a signal, from the Trade page radar. ALT watches P12S (SELL), BIG watches SQZ-A (BUY).
  *  A coin held by its dual funding gate (fundOk false) stays red ('far') in radarGauge, so it never raises an alert here. */
 let RADAR: NonNullable<OfficeData['radar']> = [];
-const radarGaugeOf = (x: NonNullable<OfficeData['radar']>[number]) => radarGauge({ strat: x.strat === 'xb' || x.strat === 'l8' || x.strat === 'ob' ? x.strat : 'xs', stage: x.stage, dist: x.dist, zt: x.zt, zb: x.zb, atr: x.atr, fundOk: x.fundOk, held: x.held, bodyAtr: x.bodyAtr, br4: x.br4 });
+const radarGaugeOf = (x: NonNullable<OfficeData['radar']>[number]) => radarGauge({ strat: x.strat === 'xb' || x.strat === 'l8' || x.strat === 'ob' ? x.strat : 'xs', stage: x.stage, dist: x.dist, zt: x.zt, zb: x.zb, atr: x.atr, fundOk: x.fundOk, held: x.held, bodyAtr: x.bodyAtr, br2h: x.br2h });
 const radarFor = (id: string) => RADAR.filter((x) => (id === 'big' ? x.strat === 'xb' || (x.strat === 'ob' && x.side === 'BUY') : id === 'alt' ? x.strat === 'xs' || (x.strat === 'ob' && x.side === 'SELL') : false) && radarGaugeOf(x).tone !== 'far')
   .sort((a, b) => radarGaugeOf(b).fill - radarGaugeOf(a).fill || (a.dist ?? 9) - (b.dist ?? 9) || (a.at ?? 0) - (b.at ?? 0));
 const REKOR = { at: 0 };
@@ -2661,7 +2661,7 @@ function choose(p: Person, S: Record<string, Status>, a: Agent, taken: Set<strin
   if (hot && (a.radarSeen !== `${hot.sym}:${hotGo}` || r < 0.45)) {
     a.radarSeen = `${hot.sym}:${hotGo}`;
     const c0 = hot.sym.replace(/USDT$/, ''), passed = hotGo;
-    const line = passed ? any1([`${c0} sudah tembus! Tunggu H1 tutup…`, `${c0} lewat level! Deg-degan!`, `Ayo ${c0}, tutup di situ!`]) : any1([`${c0} hampir sinyal!`, `${c0} mendekati level…`, `Pantau ${c0}, dikit lagi!`]);
+    const line = passed ? any1([`${c0} sudah tembus! Tunggu candle tutup…`, `${c0} lewat level! Deg-degan!`, `Ayo ${c0}, tutup di situ!`]) : any1([`${c0} hampir sinyal!`, `${c0} mendekati level…`, `Pantau ${c0}, dikit lagi!`]);
     if (r < 0.7 || a.act.id !== p.seat.id) return { act: { ...p.seat, label: passed ? 'SIAGA SINYAL' : 'PANTAU RADAR', say: [line, passed ? GR : BK] }, dwell: rnd(14, 24) };
     return { act: { ...SPOTS.find((q) => q.id === 'tv')!, id: `radar-tv-${p.id}`, label: 'LIHAT CHART', alt: undefined, say: [line, BK] }, dwell: rnd(6, 10) };
   }

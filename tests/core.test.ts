@@ -305,11 +305,11 @@ test('bot control: values are clamped, missing means "use the VPS config"', asyn
 test('radar server: SELL list follows the coin ratio of the top traders, market numbers survive a missing candle (mocked Binance)', async () => {
   const { buildRadar, radarView } = await import('../src/lib/server/radar');
   const M15 = 900_000, H = 3_600_000, D = 24 * H;
-  let hour = Math.ceil(Date.now() / H) * H; if (new Date(hour).getUTCHours() === 0) hour += H;      // buildRadar stops 45 s after `now`, and its coin list changes at 00:30 UTC
+  let hour = Math.ceil(Date.now() / H) * H; if (new Date(hour).getUTCHours() === 0) hour += H;      // buildRadar stops 45 s after `now`, and its coin list changes at 00:35 UTC
   const now = hour + 16 * 60_000, coins = Array.from({ length: 40 }, (_, i) => `C${i}USDT`);
   const row = (t: number, iv: number, o: number, h: number, l: number, c: number, qv: number) => [t, o, h, l, c, 1, t + iv - 1, qv, 1, 1, qv / 2, 0];
   const big: Record<string, [ratio: string, age: number]> = { C0USDT: ['3.0', 0], C1USDT: ['2.3', 0], C2USDT: ['2.19', 0], C3USDT: ['3.0', 3 * H] };
-  let clock = now, h1Calls = 0; const real = globalThis.fetch;
+  let clock = now, h1Calls = 0, m15Limit = 0, broken = 0, btcMiss = -1; const real = globalThis.fetch;                               // btcMiss = which BTC candle is missing, counted back from the running one
   globalThis.fetch = (async (u: string | URL) => {
     const url = new URL(String(u)), q = url.searchParams, sym = q.get('symbol') ?? '', path = url.pathname.split('/').pop()!, iv = q.get('interval');
     const answer = () => {
@@ -320,8 +320,10 @@ test('radar server: SELL list follows the coin ratio of the top traders, market 
       if (path === 'price') return [...coins.map((symbol) => ({ symbol, price: '99.5' })), { symbol: 'BTCUSDT', price: '49000' }];
       if (path === 'topLongShortPositionRatio') return [{ timestamp: clock, longShortRatio: '1.5' }];
       if (path === 'topLongShortAccountRatio') { const [r, age] = big[sym] ?? ['1.0', 0]; if (r === 'x') throw new Error('down'); return [{ timestamp: clock - age, longShortRatio: r }]; }
+      if (iv === '15m' && sym !== 'BTCUSDT') { const n = Number(q.get('limit')), end = Math.floor(clock / M15) * M15; if (n > 1) m15Limit = n; return Array.from({ length: n }, (_, i) => row(end - (n - 1 - i) * M15, M15, 100, 101, 99, 100, 5e5)); }      // the last one is still open
       if (path === 'globalLongShortAccountRatio') return [{ timestamp: clock, longShortRatio: '9.9' }];                                  // the SELL list must never look at this one
-      if (sym === 'BTCUSDT') return Array.from({ length: 1000 }, (_, i) => row(hour + M15 - (1000 - i) * M15, M15, 50000 - i, 50001 - i, 49999 - i, 50000 - i, 1e9));
+      if (sym === 'BTCUSDT') return Array.from({ length: 1000 }, (_, i) => row(Math.floor(clock / M15) * M15 - (999 - i) * M15, M15, 50000 - i, 50001 - i, 49999 - i, 50000 - i, 1e9)).filter((_, i) => i !== 999 - btcMiss);
+      if (iv === '1d' && coins.indexOf(sym) < broken) throw new Error('down');
       if (iv === '1d') return Array.from({ length: 100 }, (_, i) => row(Math.floor(now / D) * D - (100 - i) * D, D, 200 - i, 201 - i, 199 - i, 200 - i, 5e7));
       h1Calls++;
       const f = 1 + (coins.indexOf(sym) / 39 - 0.5) * 0.12;                                                                            // price level until 72 hours ago: 72h returns from about -6% to +6%
@@ -337,45 +339,118 @@ test('radar server: SELL list follows the coin ratio of the top traders, market 
     const by = Object.fromEntries((await radarView(d, now)).items.map((i) => [i.sym, i]));
     assert.equal(by.C0USDT.held, undefined); assert.equal(by.C0USDT.conf, true);
     assert.match(by.C1USDT.held!, /2,30 \(perlu ≥ 2,5\)/); assert.match(by.C3USDT.held!, /trader besar koin ini belum terbaca/, 'a row of 3 hours ago does not count');
-    // 15 minutes later, same hour: the levels stay, only the ratio is read again; an unreadable answer keeps the last one
+    assert.deepEqual([d.items[0].level, d.items[0].w2, m15Limit], [99, { o: 100, hi: 101, lo: 99 }, 1500], 'level and window from 15-minute candles, with the history the bot reads');
+    // 15 minutes later, same hour: the short list stays, level and ratio are read again; an unreadable ratio holds the coin, as in the bot
     const calls = h1Calls; clock = now + M15; big.C0USDT = ['2.4', 0]; big.C1USDT = ['x', 0];
-    const e = await buildRadar(clock, on, d); assert.equal(h1Calls, calls);
-    assert.deepEqual(e.items.map((i) => [i.sym, i.big]).sort(), [['C0USDT', 2.4], ['C1USDT', 2.3], ['C3USDT', null]]);
+    const e = await buildRadar(clock, on, d); assert.equal(h1Calls, calls); assert.equal(e.bar, d.bar + M15);
+    assert.deepEqual(e.items.map((i) => [i.sym, i.big]).sort(), [['C0USDT', 2.4], ['C1USDT', null], ['C3USDT', null]]);
     assert.ok((await buildRadar(clock, on, { ...d, market: null })).market, 'unreadable market numbers are not kept for the hour');
+    // BTC without its newest closed candle, or with a hole less than 100 hours back, is unreadable: everything is held, and `failed` tells the route to keep the last good radar
+    for (btcMiss of [1, 80 * 4, 397, 399]) { const x = await buildRadar(clock, on, d); assert.deepEqual([x.btcDrop, x.btcRef24, x.btcEma50, x.btcEma20, x.failed! > x.tried!], [null, null, null, null, true], `BTC candle ${btcMiss} missing`); }
+    for (btcMiss of [400, 120 * 4]) { const x = await buildRadar(clock, on, d); assert.ok(x.btcEma50! > 0 && x.btcDrop! < 0 && x.failed === 0, 'an older hole does no harm'); } btcMiss = -1;      // 400 = the bot has exactly 100 whole hours at its next check
+    // a coin list with too many holes is never kept for the day: yesterday's serves, or this one when there is none
+    const list = async (n: number, prev: typeof d | null) => { broken = n; const x = (await buildRadar(clock, on, prev)).daily!; return [x.day, Object.keys(x.coins).length]; };
+    const day = d.daily!.day, last = { ...d, daily: { ...d.daily!, day: day - 1 } };
+    assert.deepEqual([await list(8, last), await list(9, last), await list(9, null), await list(40, last), await list(40, null)], [[day, 32], [day - 1, 40], [-1, 31], [day - 1, 40], [-1, 0]]);
+    // the new day starts at 00:35 UTC, when the bot makes its list
+    broken = 0; const night = async (min: number) => (await buildRadar(clock = (day + 2) * D + min * 60_000, { xs: false, xb: false })).daily!.day;
+    assert.deepEqual([await night(34), await night(35)], [day + 1, day + 2]);
   } finally { globalThis.fetch = real; }
 });
 
-test('radar P12S Direct + SQZ-A helpers (bot 2026.12.25.2): radarBar, xsCandidate (SL 1.2 ATR, Direct 6-bar), sqzBase / sqzCandidate (6h high every 15 minutes, vs1, tbr1, br1)', async () => {
-  const { radarBar, donLevel, xsCandidate, xsRecentBreakdown, sqzBase, sqzCandidate, quantile, supertrendPlus, RADAR_VERSION } = await import('../src/lib/server/radar');
+test('radar list: a coin that may be traded never loses its place to a held or paused one, the strongest breaks stay listed, wicks of the running candle count', async () => {
+  const { radarView, RADAR_VERSION } = await import('../src/lib/server/radar');
+  const { radarGauge } = await import('../src/lib/core/radar-gauge');
+  type Data = Parameters<typeof radarView>[0]; type Base = Data['items'][number];
+  const Q = 900_000, H = 3_600_000, bar = Date.UTC(2031, 0, 7, 10, 15), px: Record<string, number> = { BTCUSDT: 49000 };
+  let now = bar + 60_000, running = bar, asked: string[] = []; const real = globalThis.fetch;
+  globalThis.fetch = (async (u: string | URL) => {
+    const url = new URL(String(u)), path = url.pathname.split('/').pop()!, sym = url.searchParams.get('symbol')!;
+    if (path === 'klines') asked.push(sym);
+    return new Response(JSON.stringify(path === 'price' ? Object.entries(px).map(([symbol, p]) => ({ symbol, price: String(p) })) : path === 'premiumIndex' ? Object.keys(px).map((symbol) => ({ symbol, lastFundingRate: symbol.startsWith('B') ? '-0.0001' : '0.0001' }))
+      : path === 'klines' ? [[running, '99.6', '100', '94', '99.6']] : [{ longShortRatio: '1.5' }]));
+  }) as typeof fetch;
+  // level 100, ATR 2: the last 2 hours fell from 102 to the live price
+  const sell = (sym: string, dist: number, more: Partial<Base> = {}): Base => { px[sym] = 100 + 2 * dist; return { sym, strat: 'xs', side: 'SELL', stage: 'near', level: 100, trigger: 100, sl: 102.4, tp: 95.2, atr: 2, note: '', w2: { o: 102, hi: 102.2, lo: 99.9 }, h4: { a: 2, pc: 102, hi: 103, lo: 99.9 }, fundSet: 0.0001, big: 3, ...more }; };
+  const buy = (sym: string, dist: number, more: Partial<Base> = {}): Base => { px[sym] = 100 - 2 * dist; return { sym, strat: 'xb', side: 'BUY', stage: 'sqz', level: 100, trigger: 100, sl: 96, tp: 108, atr: 2, note: '', fundSet: -0.0001, hh20: 101, ls: null, ...more }; };
+  const many = (n: number, f: (i: number) => Base) => Array.from({ length: n }, (_, i) => f(i));
+  const view = async (items: Base[], more: Partial<Data> = {}) => { now += 16_000; asked = []; const v = await radarView({ v: RADAR_VERSION, bar, builtAt: now, btcDrop: 0, btcRef24: 49000, btcClose: 49000, btcEma20: 50000, btcEma50: 50000, cf: true, market: { median: 0, spread: 0.06, n: 50 }, items, ...more }, now); return Object.fromEntries(v.items.map((x) => [x.sym, x])); };
+  try {
+    const all = [...many(14, (i) => sell(`P${i}`, -1, { pause: bar + 3 * H })), ...many(5, (i) => sell(`H${i}`, -2, { big: 2.3 })), sell('NEAR', 0.3), sell('ZERO', 0), sell('DEEP', -3), sell('GONE', -4.1), sell('OVER', 0.2, { pause: bar + Q })];
+    let v = await view(all); const names = Object.keys(v).sort();
+    assert.equal(names.length, 12); assert.deepEqual(names.filter((x) => !/^[PH]\d/.test(x)), ['DEEP', 'NEAR', 'OVER', 'ZERO'], 'free coins first');
+    assert.equal(names.filter((x) => x[0] === 'H').length, 5, 'then the held ones'); assert.deepEqual([v.P0.held, v.P0.conf, v.OVER.held, v.DEEP.conf], ['Cooldown aktif', false, undefined, true]);
+    assert.deepEqual(asked.sort(), ['DEEP', 'NEAR', 'OVER', 'ZERO'], 'the running candle is only read for coins that may be sold');
+    assert.match(v.ZERO.status, /^Menuju low 24 jam/, 'exactly on the low is not under it'); assert.match(v.DEEP.status, /^Tembus low 24 jam/);
+    // the same price with and without the wick of the running candle: too much of the fall came back, or the stop becomes too wide
+    const wick = [sell('WICK', -0.2), sell('WIDE', -0.2, { h4: { a: 3.5, pc: 102, hi: 103, lo: 99.9 } })];
+    v = await view(wick); assert.ok(Math.abs(v.WICK.br2h! - 2.4 / 8.2) < 1e-9 && v.WICK.bar!.lo === 94); assert.equal(radarGauge(v.WICK).tone, 'near');
+    assert.match(v.WIDE.held!, /jarak SL 4,70%/); assert.deepEqual([v.WIDE.status, v.WIDE.conf], [v.WIDE.held, false]);
+    // a stop that is too tight at the live price: the wick can widen it, so the running candle is read before the coin is held or dropped for another one
+    const quiet = (sym: string, a: number, more: Partial<Base> = {}) => sell(sym, -0.2, { w2: { o: 100.6, hi: 100.6, lo: 99.9 }, h4: { a, pc: 100.2, hi: 100.6, lo: 99.9 }, ...more });
+    v = await view([...many(13, (i) => sell(`H${i}`, -2, { big: 2.3 })), quiet('QUIET', 1.2), quiet('CALM', 0.4), quiet('SMALL', 1.2, { big: 2.3 })]);
+    assert.deepEqual([v.QUIET.held, v.QUIET.conf, v.QUIET.bar!.lo, asked.sort()], [undefined, true, 94, ['CALM', 'QUIET']]); assert.match(v.QUIET.status, /^Tembus low 24 jam/);
+    assert.match(v.CALM.held!, /jarak SL 1,01%/); assert.deepEqual([v.CALM.status, v.CALM.conf, v.SMALL], [v.CALM.held, false, undefined]);
+    // a stop that is too wide only gets wider: such a coin waits behind the ones that may be sold. The running candle is read for coins on the screen only
+    v = await view([...many(13, (i) => sell(`W${i}`, -2, { h4: { a: 3.5, pc: 102, hi: 103, lo: 99.9 } })), sell('NEAR', 0.3), sell('FAR', 0.4)]);
+    assert.deepEqual([v.NEAR?.conf, v.FAR?.conf, v.W0.conf, Object.keys(v).length, asked], [true, true, false, 12, ['NEAR']]);
+    running = bar + Q; v = await view(wick); assert.deepEqual([v.WICK.bar, radarGauge(v.WICK).tone, v.WIDE.held], [undefined, 'go', undefined], 'a candle the levels were not built for is left out');
+    // BUY: the same order, and a break of 6 ATR(H1) is still listed
+    v = await view([...many(10, (i) => buy(`BH${i}`, -1, { hh20: 120, ls: 1.2 })), buy('BNEAR', 0.9), buy('BDEEP', -6), buy('BZERO', 0)], { btcEma20: 48000 });
+    assert.equal(Object.keys(v).length, 10); assert.ok(v.BNEAR && !v.BNEAR.held && v.BDEEP.conf); assert.match(v.BZERO.status, /^Mendekati high 6 jam/);
+    const blind = buy('BNONE', -1, { fundCur: -0.0001 }); delete px.BNONE; v = await view([blind], { btcEma20: 48000 }); assert.deepEqual([v.BNONE.price, v.BNONE.conf], [null, false], 'no price, no signal');
+  } finally { globalThis.fetch = real; }
+});
+
+test('radar P12S + SQZ-A helpers (bot 2026.12.26.1): 24h low, last 2 hours and 4-hour ATR as in the bot, sqzBase / sqzCandidate (6h high every 15 minutes, vs1, tbr1, br1)', async () => {
+  const { radarBar, rollK, xsNext, xsSignal, xsPause, sqzBase, sqzCandidate, quantile, supertrendPlus, RADAR_VERSION } = await import('../src/lib/server/radar');
+  const { xsLive, xsHeld, PAIR } = await import('../src/lib/core/radar-gauge');
   type K = [number, number, number, number, number, number];
   type K7 = [number, number, number, number, number, number, number];
-  const H = 3_600_000, H4 = 4 * H;
-  assert.equal(RADAR_VERSION, 16);
+  const H = 3_600_000, H4 = 4 * H, Q = 900_000;
+  assert.equal(RADAR_VERSION, 17);
   assert.equal(radarBar(Date.UTC(2026, 11, 8, 4, 5)), Date.UTC(2026, 11, 8, 4, 0));
   assert.equal(radarBar(Date.UTC(2026, 11, 8, 5, 59)), Date.UTC(2026, 11, 8, 5, 45));
-  // 150 H4 candles drifting sideways around 100 (range ~1.0), lowest low of the last 6 candles = 99.0 at bar 145
-  const mk = (rng: number, breakLast: boolean, low = 100 - rng): K[] => {
-    const out: K[] = [];
-    for (let i = 0; i < 150; i++) {
-      const base = 100 + (i % 2 ? 0.1 : -0.1);
-      let lo = base - rng * 0.5, hi = base + rng * 0.5;
-      if (i === 145) lo = low;
-      if (i === 149 && breakLast) { out.push([i * H4, 100.0, 100.1, 96.5, 96.6, 10]); continue; }   // strong red close below 98.0
-      out.push([i * H4, base + 0.05, hi, lo, base - 0.05, 10]);
-    }
-    return out;
-  };
-  const h4 = mk(2.0, false);
-  assert.equal(donLevel(h4, h4.length), 98.0, 'level = lowest low of the previous 6 candles');
-  const near = xsCandidate(h4);
-  assert.ok(near && near.stage === 'near' && near.level === 98.0, 'near the 6-candle low (Direct, no retest)');
-  assert.ok(Math.abs((near!.sl - near!.level) - 1.2 * near!.atr) < 1e-6, 'SL = 1.2 ATR(H4)');
-  assert.ok(Math.abs((near!.level - near!.tp) - 2 * (near!.sl - near!.level)) < 1e-6, 'Pure 1:2 TP/SL');
-  assert.equal(xsCandidate(mk(10.0, false)), null, 'SL > 4.29% is rejected');
-  assert.equal(xsCandidate(mk(1.0, false)), null, 'SL < 1.5% is rejected');
-  const h4Brk = mk(2.0, true);
-  const brk = xsRecentBreakdown(h4Brk);
-  assert.ok(brk && brk.level === 98.0, 'strong red candle closing below the 6-candle low is a direct signal');
+  // the same candles as sell_rows in tests/test_snr_bot.py: flat around 100, then 2 hours down by `drop`; one low of 97.1 lies 26 hours back
+  const T1 = 1_700_612_100_000, rows = (drop: number, half = 0.6, n = 1499): K[] => Array.from({ length: n }, (_, i) => {
+    const k = i - (n - 8), a = 100 - (drop * k) / 8, z = 100 - (drop * (k + 1)) / 8, t = T1 - (n - i) * Q;
+    return k < 0 ? [t, 100, 100 + half, i === n - 112 ? 97.1 : 100 - half, 100, 1e6] : [t, a, a + 0.05, k === 7 ? z - 0.2 : z, z, 1e6];
+  });
+  const m = rows(2.8), s = xsSignal(m)!;
+  assert.ok(s && s.level === 99.4 && Math.abs(s.atr - 1.4767439274193834) < 1e-9 && Math.abs(s.body * s.atr - 2.8) < 1e-9, 'level, ATR and body are the numbers of the bot');
+  assert.equal(xsSignal(rows(1)), null, 'body under 0.9 ATR');
+  assert.equal(xsSignal(m.map((r, i) => (i === m.length - 9 ? [r[0], r[1], r[2], 97.1, r[4], r[5]] : r) as K)), null, 'a lower low inside the 24 hours');
+  assert.equal(xsSignal([...m.slice(0, -60), ...m.slice(-59)]), null, 'a missing candle in the last 5 days');
+  assert.deepEqual(rollK(m, 16, Q).at(-1), [T1 - 16 * Q, 100, 100.6, 97, m.at(-1)![4], 16e6]);
+  // whatever happens in the forming candle: the live numbers are the ones the bot gets when it closes there
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, g = () => rnd() + rnd() + rnd() + rnd() - 2; let hits = 0, left = 0;
+  for (let j = 0; j < 600; j++) {
+    const vol = 0.002 + 0.000015 * j;      // from coins whose stop is too tight to coins whose stop is too wide
+    let p = 100; const k: K[] = Array.from({ length: 700 }, (_, i) => { const o = p; p *= 1 + g() * vol - (i >= 692 ? vol / 4 : 0); return [T1 + i * Q, o, Math.max(o, p) * (1 + 0.002 * rnd()), Math.min(o, p) * (1 - 0.002 * rnd()), p, 1]; });
+    const x = k[699], w = xsNext(k.slice(0, -1)), sig = xsSignal(k);
+    if (!w) { if (sig) { const sd = (PAIR.slk * sig.atr) / x[4]; left++; assert.ok(sd < PAIR.slMin || sd > PAIR.slMax, 'a coin the bot could sell is never left out'); } continue; }
+    const live = xsLive(w, x[4], { hi: x[2], lo: x[3] }), ready = x[4] < w.level && live.bodyAtr! >= PAIR.body2h && live.br2h! >= PAIR.br2h;
+    assert.equal(ready, !!sig); if (sig) { hits++; assert.ok(Math.abs(live.bodyAtr! - sig.body) < 1e-9 && Math.abs(live.sd! * x[4] - 1.2 * sig.atr) < 1e-9 && w.level === sig.level); }
+  }
+  assert.ok(hits > 40 && left > 4, `${hits} signals seen, ${left} left out`);
+  const wicks = xsLive({ w2: { o: 100, hi: 100, lo: 99 }, h4: { a: 1, pc: 100, hi: 100, lo: 99 } }, 98, { hi: 103, lo: 97 });
+  assert.ok(Math.abs(wicks.br2h! - 2 / 6) < 1e-9 && Math.abs(wicks.sd! - (1.2 * (1 + 5 / 14)) / 98) < 1e-9, 'both wicks of the running candle count');
+  const short = rows(2.8, 0.6, 480); assert.ok(xsSignal(short) && xsNext(short.slice(0, -1)), '30 four-hour candles are enough, as in the bot'); assert.ok(!xsSignal(short.slice(1)) && !xsNext(short.slice(1, -1)), '29 are not');
+  // the next check: level and window move up by one candle
+  const near = xsNext(rows(0.5))!;
+  assert.deepEqual([near.stage, near.level, near.w2!.o], ['near', 99.4, 99.9375]);
+  assert.ok(Math.abs(near.sl - near.level - 1.2 * near.atr) < 1e-9 && Math.abs(near.level - near.tp - 2 * (near.sl - near.level)) < 1e-9, 'SL = 1.2 ATR(H4), Pure 1:2 TP/SL');
+  assert.equal(xsNext(rows(0.5, 3)), null, 'SL > 4.29% is not listed'); assert.equal(xsNext(rows(0.2, 0.4)), null, 'SL < 1.5% is not listed');
+  assert.match(xsHeld({ btcDrop: 0, btcDistEma50: -0.01, btcDistEma20: 0, topOn: false, top: null, median: 0, spread: 0.05 }, true, 3, 0.0149)!, /jarak SL 1,49%/);
+  assert.equal(xsHeld({ btcDrop: 0, btcDistEma50: -0.01, btcDistEma20: 0, topOn: false, top: null, median: 0, spread: 0.05 }, true, 3, 0.0428), undefined);
+  // 4-hour pause: starts at the first valid break, also when the coin is not sold; not while BTC forbids SELL, not for a stop that is too wide
+  const first = [7, 6, 5, 4, 3, 2, 1, 0].map((n) => m.slice(0, m.length - n)).find((k) => xsSignal(k))!.at(-1)![0] + Q, free = first + 4 * H;
+  assert.ok(first < T1); assert.equal(xsPause(m, () => true), free, 'counted from the first check with a valid break');
+  assert.equal(xsPause([], () => true), null); assert.equal(xsPause(m, () => false), null); assert.equal(xsPause(m, (end) => end === T1), T1 + 4 * H);
+  const later = (n: number): K[] => [...m, ...Array.from({ length: n }, (_, i) => [T1 + i * Q, 97.2, 97.3, 97.1, 97.2, 1e6] as K)];
+  const at = (end: number) => xsPause(later(Math.round((end - T1) / Q)), () => true);
+  assert.equal(at(free - 2 * Q), free); assert.equal(at(free - Q), null, 'the next check is the first one that is allowed again');
+  assert.equal(xsPause(rows(9, 3).map((r) => [r[0], r[1], r[2] + 2, r[3], r[4], r[5]] as K), () => true), null, 'stop above 4.29%: no pause');
   // SQZ-A: 20-day high, ATR and average volume from H1, the breakout level from 15-minute candles
   const h1Sqz: K7[] = Array.from({ length: 490 }, (_, i) => [i * H, 100.0, i === 100 ? 104.0 : i === 2 ? 120.0 : 100.6, 99.4, 100.5, 1_000_000, 580_000] as K7);
   const base = sqzBase('SOLUSDT', h1Sqz)!;
@@ -383,7 +458,7 @@ test('radar P12S Direct + SQZ-A helpers (bot 2026.12.25.2): radarBar, xsCandidat
   assert.equal(base.qv168, 1_000_000);
   assert.equal(sqzBase('NEWUSDT', h1Sqz.slice(-400))!.hh20, null, 'a coin younger than 20 days has no 20-day high');
   assert.equal(sqzBase('NEWUSDT', h1Sqz.slice(-100)), null);
-  const Q = 900_000;   // 30 candles: the high of the 6 hours before the next window is 101.0, an older 103.0 is out of range, 102.0 is inside the window
+  // 30 candles: the high of the 6 hours before the next window is 101.0, an older 103.0 is out of range, 102.0 is inside the window
   const m15: K7[] = Array.from({ length: 30 }, (_, i) => [i * Q, 100.0, i === 10 ? 101.0 : i === 1 ? 103.0 : i === 28 ? 102.0 : 100.6, 99.4, 100.5, 500_000, 290_000] as K7);
   const sqz = sqzCandidate(m15, base);
   assert.ok(sqz && sqz.stage === 'sqz' && sqz.level === 101.0, 'level = high of the 6 hours before the window');
@@ -431,9 +506,12 @@ test('radar gauge: P12S Direct & SQZ-A respect level breakout and dual funding f
   // P12S Direct: approaching -> yellow (0.55), broken + funding ok -> green (1.0), funding fail -> red (0.25)
   assert.equal(radarGauge({ strat: 'xs', stage: 'near', dist: 0.7, fundOk: true }).tone, 'far');
   assert.equal(radarGauge({ strat: 'xs', stage: 'near', dist: 0.2, fundOk: true }).tone, 'near');
-  assert.equal(radarGauge({ strat: 'xs', stage: 'near', dist: -0.05, fundOk: true }).tone, 'go');
-  assert.equal(radarGauge({ strat: 'xs', stage: 'near', dist: -0.05, fundOk: true }).fill, 1);
-  assert.equal(radarGauge({ strat: 'xs', stage: 'near', dist: -0.05, fundOk: false }).tone, 'far');
+  const broke = { strat: 'xs' as const, stage: 'near' as const, dist: -0.05, fundOk: true, bodyAtr: 1.1, br2h: 0.7 };
+  assert.deepEqual([radarGauge(broke).tone, radarGauge(broke).fill], ['go', 1]);
+  assert.equal(radarGauge({ ...broke, fundOk: false }).tone, 'far');
+  // exactly on the level is not through it (the bot wants a close beyond it), and a fall that cannot be read is never green
+  for (const x of [{ dist: 0 }, { bodyAtr: null }, { br2h: null }, { bodyAtr: undefined }]) assert.equal(radarGauge({ ...broke, ...x }).tone, 'near', JSON.stringify(x));
+  assert.equal(radarGauge({ strat: 'xb', stage: 'sqz', dist: 0, fundOk: true }).tone, 'near');
 
   // SQZ-A Direct BUY: broken 24h high + funding <= 0 -> green (1.0), funding positive -> red (0.25)
   assert.equal(radarGauge({ strat: 'xb', stage: 'sqz', dist: -0.1, fundOk: true }).tone, 'go');
@@ -489,6 +567,15 @@ test('radar visibility: P12S Direct within 0.35 ATR, SQZ-A within 1.2 ATR', asyn
   assert.equal(radarShow({ strat: 'xb', stage: 'sqz', dist: 1.5 }), false);
 });
 
+test('radar pauses end at the check the bot allows again: 4 hours per coin, 2 hours between SELL entries, counted from the candle of the entry', async () => {
+  const { pauseLeft } = await import('../src/lib/core/radar-gauge');
+  const M = 60_000, q = Date.UTC(2026, 11, 26, 10, 15), fill = q + 31_000;                       // signal at the 10:15 close, filled 31 seconds later
+  assert.equal(pauseLeft(fill, 2, fill), 120 * M - 31_000);
+  assert.equal(pauseLeft(fill, 2, q + 104 * M), 16 * M, '11:59: the next check is 12:00, still blocked');
+  assert.equal(pauseLeft(fill, 2, q + 105 * M), 0, '12:00: the next check is 12:15, exactly two hours later is allowed');
+  assert.equal(pauseLeft(fill, 4, q + 224 * M), 16 * M); assert.equal(pauseLeft(fill, 4, q + 225 * M), 0);
+});
+
 test('journal: contractOf uses 1 for crypto & NAS and 100 for gold (fixes 100x R & fallback PnL bug)', async () => {
   const { cleanTrade, contractOf, journalStats } = await import('../src/lib/core/journal');
   assert.equal(contractOf('xs'), 1);
@@ -520,8 +607,8 @@ test('journal: contractOf uses 1 for crypto & NAS and 100 for gold (fixes 100x R
   }
 });
 
-test('radar gates: one copy of every hold rule of the pair (bot 2026.12.25.2), closed when a number is missing', async () => {
-  const { xsHeld, xbHeld, sqzRoom } = await import('../src/lib/core/radar-gauge');
+test('radar gates: one copy of every hold rule of the pair (bot 2026.12.26.1), closed when a number is missing', async () => {
+  const { xsHeld, xbHeld, sqzRoom, slId, PAIR } = await import('../src/lib/core/radar-gauge');
   const m = { btcDrop: -0.049, btcDistEma50: -0.001, btcDistEma20: 0.001, topOn: true, top: 1.15, median: 0.069, spread: 0.045 };
   assert.equal(xsHeld(m, true), undefined);
   assert.match(xsHeld({ ...m, btcDrop: -0.051 }, true)!, /24 jam/);
@@ -536,6 +623,10 @@ test('radar gates: one copy of every hold rule of the pair (bot 2026.12.25.2), c
   assert.match(xsHeld(m, true, null)!, /trader besar koin ini belum terbaca/);
   assert.match(xsHeld(m, true, 2.499)!, /2,49 /);                                     // never rounded up to the limit
   assert.match(xsHeld({ ...m, top: null }, true)!, /top trader BTC belum terbaca/);   // unreadable = the bot does not SELL
+  assert.match(xsHeld(m, true, 3, null)!, /jarak SL belum terbaca/);
+  assert.match(xsHeld(m, true, 3, 0.04287)!, /jarak SL 4,29% \(perlu 1,5% sampai 4,28%\)/);   // the limit is 4,2857%: just outside never reads as inside
+  assert.equal(xsHeld(m, true, 3, 0.04285), undefined); assert.equal(slId(0.04285), '4,28%'); assert.equal(slId(PAIR.slMax), '4,28%');
+  assert.match(xsHeld(m, true, 3, 0.01499)!, /jarak SL 1,49%/); assert.equal(slId(PAIR.slMin), '1,50%');
   const near = { level: 98.5, hh20: 100, ls: null }, far = { level: 90, hh20: 100, ls: 0.61 };
   assert.equal(xbHeld(m, near, 97, true), undefined);                                  // entry can only be at or above the level
   assert.match(xbHeld(m, far, 89, true)!, /20 hari/);
@@ -554,18 +645,19 @@ test('radar gates: one copy of every hold rule of the pair (bot 2026.12.25.2), c
 
 test('radar gauge: held regime/shield flag forces red far state even when dist <= 0', async () => {
   const { radarGauge, compareRadar } = await import('../src/lib/core/radar-gauge');
-  const g1 = radarGauge({ strat: 'xs', stage: 'near', dist: -0.2, fundOk: true, held: 'Ditahan: BTC H1 di atas EMA50' });
+  const g1 = radarGauge({ strat: 'xs', stage: 'near', dist: -0.2, fundOk: true, held: 'Ditahan: BTC di atas EMA50' });
   assert.equal(g1.tone, 'far');
-  assert.equal(g1.label, 'Ditahan: BTC H1 di atas EMA50');
+  assert.equal(g1.label, 'Ditahan: BTC di atas EMA50');
   const g2 = radarGauge({ strat: 'xb', stage: 'sqz', dist: -0.1, fundOk: true, held: 'Ditahan: BTC H1 di bawah EMA20' });
   assert.equal(g2.tone, 'far');
   assert.equal(g2.label, 'Ditahan: BTC H1 di bawah EMA20');
 
-  // P12S Body H4 gate + shared compareRadar ordering (identical on Kantor & Trade)
-  const weak = { strat: 'xs' as const, stage: 'near' as const, dist: -0.2, fundOk: true, bodyAtr: 0.44, br4: 0.72 };
-  const strong = { strat: 'xs' as const, stage: 'near' as const, dist: -0.2, fundOk: true, bodyAtr: 1.34, br4: 0.68 };
-  const held = { strat: 'xs' as const, stage: 'near' as const, dist: -0.3, fundOk: true, bodyAtr: 1.5, br4: 0.8, held: 'Cooldown aktif' };
-  assert.equal(radarGauge(weak).tone, 'near');
+  // P12S fall of the last 2 hours + shared compareRadar ordering (identical on Kantor & Trade)
+  const weak = { strat: 'xs' as const, stage: 'near' as const, dist: -0.2, fundOk: true, bodyAtr: 0.89, br2h: 0.72 };
+  const strong = { strat: 'xs' as const, stage: 'near' as const, dist: -0.2, fundOk: true, bodyAtr: 0.9, br2h: 0.45 };
+  const held = { strat: 'xs' as const, stage: 'near' as const, dist: -0.3, fundOk: true, bodyAtr: 1.5, br2h: 0.8, held: 'Cooldown aktif' };
+  assert.equal(radarGauge(weak).tone, 'near'); assert.match(radarGauge(weak).label, /turun 2 jam baru 0,89 ATR \(perlu ≥ 0,9\)/);
+  assert.match(radarGauge({ ...strong, br2h: 0.449 }).label, /body 44%, perlu ≥ 45%/); assert.match(radarGauge({ ...weak, bodyAtr: -0.2 }).label, /baru 0,00 ATR/);
   assert.equal(radarGauge(strong).tone, 'go');
   assert.equal(radarGauge(held).tone, 'far');
   const sorted = [held, weak, strong].sort(compareRadar);

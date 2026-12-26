@@ -10,14 +10,14 @@ import type { ChartLevel } from './CandleChart';
 import type { ChartBox } from './ChartBoxes';
 import { type RadarItemView, type RadarView } from './radarStore';
 import { useRadarItems } from './radarLive';
-import { PAIR, pctId, radarDist, radarGauge, ratioId, sqzRoom } from '@/lib/core/radar-gauge';
+import { PAIR, SL_NEED, pctId, radarDist, radarGauge, ratioId, slId, sqzRoom, xsLive } from '@/lib/core/radar-gauge';
 import { useLiveCoinFlow, useLiveKline } from './liveTicks';
 import RadarGuide from './RadarGuide';
 
 const CandleChart = dynamic(() => import('./CandleChart'), { ssr: false });
 
-/* Radar (bot 2026.12.25.2): coins close to a P12S Direct SELL or SQZ-A BUY signal (bot rules on public Binance data, SELL levels rebuilt
- * every H1 close, BUY levels every 15 minutes, live price each second). Both enter at Market on the close, no retest. The market filters live in Info radar;
+/* Radar (bot 2026.12.26.1): coins close to a P12S Direct SELL or SQZ-A BUY signal (bot rules on public Binance data, levels rebuilt
+ * every 15 minutes, live price each second). Both enter at Market on the close, no retest. The market filters live in Info radar;
  * the coin sheet lists every entry gate of its strategy (funding, BTC, volume) with live numbers. 'l8' / 'ob' and the stages 'wait_green' / 'rtx' are retired and
  * only render if an old cached list still holds them. Read only. */
 type Item = RadarItemView;
@@ -42,7 +42,7 @@ function Gauge({ it }: { it: Item }) {
 }
 
 function RadarChart({ it, live, view, tz, cdMs }: { it: Item; live: Item; view: RadarView | null; tz: string; cdMs?: number }) {
-  const [iv, setIv] = useState<Iv>(it.strat === 'l8' ? '15m' : it.strat === 'xs' && it.stage !== 'rtx' ? '4h' : '1h');
+  const [iv, setIv] = useState<Iv>(it.strat === 'l8' ? '15m' : '1h');
   const [data, setData] = useState<{ iv: Iv; candles: Candle[] } | null>(null);
   const [err, setErr] = useState(false);
   const [showGates, setShowGates] = useState(false);
@@ -166,7 +166,7 @@ function GateIcon({ st }: { st: Gate }) {
   </svg>;
 }
 
-/** a hairline row: icon · label + threshold · live value (+ a 40px meter whose tick is the threshold) */
+/** a hairline row: icon · label + threshold · live value (+ a 40px meter whose tick, in the middle, is the threshold) */
 function GateRow({ c }: { c: Check }) {
   return <li className={`rd-gate ${c.st}`}>
     <GateIcon st={c.st} />
@@ -178,41 +178,43 @@ function GateRow({ c }: { c: Check }) {
   </li>;
 }
 
-/** every real entry gate of the coin's strategy, with the live numbers from the radar (bot 2026.12.25.2) */
+/** every real entry gate of the coin's strategy, with the live numbers from the radar (bot 2026.12.26.1) */
 function coinChecks(it: Item, v: RadarView | null, cdMs?: number): Check[] | null {
   const d = it.dist;
-  const brk = (k: string, sub: string): Check => ({ k, sub, val: d == null ? '–' : d <= 0 ? 'Tembus' : atrs(d), st: d == null ? 'unknown' : d <= 0 ? 'pass' : 'wait' });
+  const brk = (k: string, sub: string): Check => ({ k, sub, val: d == null ? '–' : d < 0 ? 'Tembus' : atrs(d), st: d == null ? 'unknown' : d < 0 ? 'pass' : 'wait' });
   const cdRow = cdMs && cdMs > 0 ? [{ k: 'Cooldown koin', sub: `jeda ${PAIR.cdH[it.strat] ?? 4} jam`, val: `Sisa ${fmtCd(cdMs)}`, st: 'hold' as Gate }] : [];
   if (it.strat === 'xs') {
     const cf = v?.confirm ?? null, top = cf?.top ?? null, r24 = v?.btcDrop ?? null, d50 = v?.btcDistEma50 ?? null;
-    const ba = it.bodyAtr ?? null, br4 = it.br4 ?? null;
-    const bodyOk = ba != null && ba >= PAIR.body4 && (br4 == null || br4 >= PAIR.br4);
+    const ba = it.bodyAtr ?? null, br = it.br2h ?? null, sd = it.sd ?? null, read = ba != null && br != null;
+    const wicks = read && ba >= PAIR.body2h && br < PAIR.br2h;      // the fall is large enough, but too much of it came back
+    const gapRow = it.gapMs && it.gapMs > 0 ? [{ k: 'Jeda antar SELL', sub: '2 jam setelah SELL terakhir', val: `Sisa ${fmtCd(it.gapMs)}`, st: 'hold' as Gate }] : [];
     return [
-      brk('Harga tembus low 6 H4', 'tutup di bawah level'),
-      { k: 'Body candle H4', sub: 'perlu merah ≥ 1,2 ATR · ≥ 45%', val: ba == null ? '–' : `${ba.toFixed(2).replace('.', ',')}× ATR`,
-        st: ba == null ? 'unknown' : bodyOk ? 'pass' : 'wait', meter: ba == null ? undefined : clamp01(ba / PAIR.body4) },
+      brk('Harga tembus low 24 jam', 'tutup 15 menit di bawah level'),
+      { k: 'Turun dalam 2 jam', sub: 'perlu ≥ 0,9 ATR · body ≥ 45%', val: !read ? '–' : wicks ? `body ${Math.floor(br * 100)}%` : `${ba < 0 ? '0,00' : ratioId(ba)} ATR`,
+        st: !read ? 'unknown' : ba >= PAIR.body2h && !wicks ? 'pass' : 'wait', meter: !read ? undefined : wicks ? br / (2 * PAIR.br2h) : ba / (2 * PAIR.body2h) },
       { k: 'Funding settled', sub: 'perlu ≥ 0', val: fund(it.fundSet), st: gate(it.fundSet, (x) => x >= 0) },
       { k: 'Funding berjalan', sub: 'perlu ≥ 0', val: fund(it.fundCur), st: gate(it.fundCur, (x) => x >= 0) },
-      { k: 'BTC H1 vs EMA50', sub: 'perlu < EMA50', val: ret(d50), st: gate(d50, (x) => x < 0) },
+      { k: 'BTC vs EMA50', sub: 'perlu < EMA50', val: ret(d50), st: gate(d50, (x) => x < 0) },
       { k: 'BTC 24 jam', sub: 'perlu ≥ −5%', val: ret(r24), st: gate(r24, (x) => x >= PAIR.btc24) },
       calmRow(v, 'perlu ≥ 4,5%'),
       { k: 'Top trader L/S', sub: cf && !cf.on ? 'saklar mati' : 'perlu ≥ 1,15', val: top == null ? '–' : dec(top),
         st: !cf ? 'unknown' : !cf.on ? 'pass' : gate(top, (x) => x >= PAIR.top) },
       { k: 'Trader besar di koin ini', sub: 'long dibanding short, perlu ≥ 2,5', val: it.big == null ? '–' : ratioId(it.big), st: gate(it.big, (x) => x >= PAIR.big) },
-      ...cdRow,
+      { k: 'Jarak SL', sub: SL_NEED, val: sd == null ? '–' : slId(sd), st: gate(sd, (x) => x >= PAIR.slMin && x <= PAIR.slMax) },
+      ...gapRow, ...cdRow,
     ];
   }
   if (it.strat === 'xb') {
     const d20 = v?.btcDistEma20 ?? null, room = sqzRoom(it, it.price), vs = it.vs1 ?? null, tb = it.tbr1 == null ? null : share(it.tbr1), br = it.br1 ?? null;
     return [
       brk('Harga tembus high 6j', 'tutup 15 menit di atas level'),
-      { k: 'Body 60 menit', sub: 'perlu hijau ≥ 45%', val: br == null ? '–' : `${(br * 100).toFixed(0)}%`,
-        st: gate(br, (x) => x >= PAIR.body1, 'wait'), meter: br == null ? undefined : clamp01(br) },
+      { k: 'Body 60 menit', sub: 'perlu hijau ≥ 45%', val: br == null ? '–' : `${Math.floor(br * 100 + 1e-6)}%`,
+        st: gate(br, (x) => x >= PAIR.body1, 'wait'), meter: br == null ? undefined : br / (2 * PAIR.body1) },
       { k: 'Funding settled', sub: 'perlu ≤ 0', val: fund(it.fundSet), st: gate(it.fundSet, (x) => x <= 0) },
       { k: 'Funding berjalan', sub: 'perlu ≤ 0', val: fund(it.fundCur), st: gate(it.fundCur, (x) => x <= 0) },
-      { k: 'Volume 60 menit (vs 7 hari)', sub: 'perlu ≥ 2×', val: vs == null ? '–' : `${vs.toFixed(2).replace('.', ',')}×`,
-        st: gate(vs, (x) => x >= PAIR.vol, 'wait'), meter: vs == null ? undefined : vs / (1.6 * PAIR.vol) },
-      { k: 'Pembeli agresif', sub: 'perlu ≥ 53%', val: tb == null ? '–' : `${(tb * 100).toFixed(1).replace('.', ',')}%`,
+      { k: 'Volume 60 menit (vs 7 hari)', sub: 'perlu ≥ 2×', val: vs == null ? '–' : `${ratioId(vs)}×`,
+        st: gate(vs, (x) => x >= PAIR.vol, 'wait'), meter: vs == null ? undefined : vs / (2 * PAIR.vol) },
+      { k: 'Pembeli agresif', sub: 'perlu ≥ 53%', val: tb == null ? '–' : `${(Math.floor(tb * 1000 + 1e-6) / 10).toFixed(1).replace('.', ',')}%`,
         st: gate(tb, (x) => x >= PAIR.taker, 'wait'), meter: tb == null ? undefined : (tb - 0.4) / 0.26 },
       { k: 'Dekat puncak 20 hari', sub: it.ls == null ? 'perlu ≤ 2% di bawahnya' : `atau rasio akun ≤ 0,6 (kini ${dec(it.ls)})`, val: room.d20 == null ? 'koin baru' : pctId(room.d20, 1), st: room.ok ? 'pass' : 'hold' },
       { k: 'BTC vs EMA20', sub: 'perlu > EMA20', val: ret(d20), st: gate(d20, (x) => x > 0) },
@@ -233,7 +235,7 @@ function RegimeList({ v }: { v: RadarView }) {
   const r24 = v.btcDrop, d50 = v.btcDistEma50 ?? null, d20 = v.btcDistEma20 ?? null, cf = v.confirm, top = cf?.top ?? null;
   if (r24 == null && d50 == null && d20 == null && top == null) return null;
   const rows: Check[] = [
-    { k: 'BTC H1 vs EMA50', sub: 'P12S · perlu < EMA50', val: ret(d50), st: gate(d50, (x) => x < 0) },
+    { k: 'BTC vs EMA50', sub: 'P12S · perlu < EMA50', val: ret(d50), st: gate(d50, (x) => x < 0) },
     { k: 'BTC 24 jam', sub: 'P12S · perlu ≥ −5%', val: ret(r24), st: gate(r24, (x) => x >= PAIR.btc24) },
     calmRow(v, 'P12S · perlu ≥ 4,5%'),
     { k: 'Top trader L/S', sub: cf && !cf.on ? 'P12S · saklar mati' : 'P12S · perlu ≥ 1,15', val: top == null ? '–' : dec(top),
@@ -263,7 +265,7 @@ export default function Radar({ tz }: { tz: string }) {
     const id = window.setInterval(() => { if (document.visibilityState === 'visible') load(); }, 10_000);
     return () => { off = true; window.clearInterval(id); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  // the exact same live list, cooldown, held flags, bodyAtr/br4 and sort order as Kantor (OfficeDock)
+  // the exact same live list, cooldown, held flags, bodyAtr/br2h and sort order as Kantor (OfficeDock)
   const { view: v, err, items } = useRadarItems(j?.trades);
   const [open, setOpen] = useState<Item | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
@@ -287,12 +289,9 @@ export default function Radar({ tz }: { tz: string }) {
     const vs1 = h1 && base.avgQv168 ? h1.qv / base.avgQv168 : base.vs1;
     const tbr1 = h1 && h1.qv > 0 ? h1.tb / h1.qv : base.tbr1;
     const br1 = h1 && w && b && h1.hi > h1.lo ? (b.c - w.o) / (h1.hi - h1.lo) : base.br1;
-    const h4o = base.h4Open ?? null;
-    const bodyAtr = base.strat === 'xs' && h4o != null && price != null && base.atr > 0 ? (h4o - price) / base.atr : base.bodyAtr;
-    const hi4 = base.h4Hi3 != null && price != null ? Math.max(base.h4Hi3, price) : null;
-    const lo4 = base.h4Lo3 != null && price != null ? Math.min(base.h4Lo3, price) : null;
-    const br4 = base.strat === 'xs' && h4o != null && price != null && hi4 != null && lo4 != null && hi4 > lo4 ? (h4o - price) / (hi4 - lo4) : base.br4;
-    return { ...base, price, dist, fundCur, fundOk, vs1, tbr1, br1, bodyAtr, br4 };
+    // P12S: the same moment, on the last 2 hours and the 4-hour ATR
+    const xs = base.strat === 'xs' && base.w2 && price != null ? xsLive(base, price, b ?? base.bar) : { bodyAtr: base.bodyAtr, br2h: base.br2h, sd: base.sd };
+    return { ...base, price, dist, fundCur, fundOk, vs1, tbr1, br1, ...xs };
   }, [open, items, liveFlow, v?.bar]);
   const checkedAt = v?.builtAt ? new Date(v.builtAt).toLocaleTimeString('id-ID', { timeZone: tz, hour: '2-digit', minute: '2-digit' }) : undefined;
   return <section className="group">

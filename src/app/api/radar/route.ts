@@ -9,7 +9,7 @@ export const maxDuration = 60;
 const H1 = 3_600_000;
 
 /** Coins close to a bot signal (P12S Direct + SQZ-A, public Binance data, bot rules), plus the live orderflow/regime filters.
- *  BUY levels rebuilt every 15 minutes, SELL levels and market numbers every hour; live prices, funding & BTC 24h updated on every call.
+ *  Levels rebuilt every 15 minutes, market numbers every hour; live prices, funding & BTC 24h updated on every call.
  *  The rebuild runs AFTER the response, so the page never waits on it:
  *  callers get the last levels (or an empty "being prepared" answer) and see the new ones on the next poll. */
 export async function GET() {

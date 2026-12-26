@@ -1,19 +1,20 @@
 /**
  * Radar: coins that are CLOSE to a bot signal, read from Binance public market data with the bot's own rules
- * (public/bot/snr_bot.py 2026.12.25.2: 1 SELL P12S + 1 BUY SQZ-A, Pure 1:2 TP/SL). Nothing is traded here.
+ * (public/bot/snr_bot.py 2026.12.26.1: 1 SELL P12S + 1 BUY SQZ-A, Pure 1:2 TP/SL). Nothing is traded here.
  *
- *  Liquid coins (both parts): USDT altcoin perpetuals, 30-day average >= $20M, 24 h volume >= $5M when the list is made (00:30 UTC), >= 31 daily bars.
- *  P12S Direct SELL (xs), every H1 close: D1 < EMA50(D1). A strong red rolling-H4 candle (body >= 1.2 ATR14(H4), body/range >= 0.45)
- *                  closes below the lowest low of the previous 6 rolling-H4 candles. Dual funding >= 0 (fail-closed).
- *                  Market: BTC 24h >= -5%, BTC H1 < EMA50(H1), BTC top-trader L/S >= 1.15 (confirm_live), 72h spread between coins >= 4.5%.
- *                  Coin: long/short ratio of its top-trader accounts >= 2.5 (unreadable = no SELL). SL = 1.2 ATR14(H4) (1.5%..4.29%), TP = 2x SL.
+ *  Liquid coins (both parts): USDT altcoin perpetuals, 30-day average >= $20M, 24 h volume >= $5M when the list is made (00:35 UTC), >= 31 daily bars.
+ *  P12S Direct SELL (xs), every 15 minutes on the last 2 hours: D1 < EMA50(D1). They form one strong red candle (body >= 0.9 ATR14 of the 4-hour candles
+ *                  that end at the same moment, body/range >= 0.45) that closes below the lowest low of the 24 hours before. Dual funding >= 0 (fail-closed).
+ *                  Market: BTC 24h >= -5%, BTC < EMA50 on 60-minute candles, BTC top-trader L/S >= 1.15 (confirm_live), 72h spread between coins >= 4.5%.
+ *                  Coin: long/short ratio of its top-trader accounts >= 2.5 (unreadable = no SELL), 4 h pause from every valid break. SL = 1.2 ATR14(H4) (1.5%..4.29%), TP = 2x SL.
+ *                  At least 2 hours between two SELL entries.
  *  SQZ-A Direct BUY (xb), every 15 minutes on the last 60 minutes: D1 > EMA20(D1). They close above the high of the 6 hours before,
  *                  green body/range >= 45%, volume >= 2x the 168h mean, taker buys >= 53%, dual funding <= 0 (fail-closed),
  *                  and the price is at most 2% under the 20-day high OR the account ratio is <= 0.6 (the crowd is short).
  *                  Market: BTC > EMA20 on the same 60-minute candles, median 72h return of the coins < 7%, 72h spread between coins < 8%.
  *                  SL = 2.0 ATR14(H1) (0.4%..12%), TP = 2x SL.
  */
-import { PAIR, radarDist, xbHeld, xsHeld, type PairMarket } from '../core/radar-gauge';
+import { PAIR, pauseLeft, radarDist, radarShow, xbHeld, xsHeld, xsLive, type PairMarket, type XsWindow } from '../core/radar-gauge';
 
 const FAPI = 'https://fapi.binance.com/fapi/v1';
 const SPOT = 'https://data-api.binance.vision/api/v3';
@@ -22,19 +23,19 @@ const M15 = 900_000, H1 = 3_600_000, H4 = 4 * H1, DAY = 86_400_000;
 const NOT_COINS = new Set(['USDCUSDT', 'BTCDOMUSDT', 'FDUSDUSDT', 'USDPUSDT', 'TUSDUSDT', 'DEFIUSDT']);
 
 const MIN_VOL = 20_000_000;
-const XS_SLK = 1.2, XS_SL_MIN = 0.015, XS_SL_MAX = 0.05 * 1.2 / 1.4, XS_DON = 6;
+const XS_WIN = 8, XS_LOW = 96, XS_M15 = 1500;          // in 15m candles: 2 hours, 24 hours, and as much history for the ATR as the bot reads
 const XB_SLK = 2.0, XB_SL_MIN = 0.004, XB_SL_MAX = 0.12, XB_HIGH = 24;     // 24 candles of 15 minutes = 6 hours
-const NEAR_XS = 1.0, NEAR_XB = 1.5;
+const NEAR_XS = 1.0, NEAR_XB = 1.5, PAST_XS = -4, PAST_XB = -8;      // in ATR: how far before and beyond its level a coin stays on the list (the strongest breaks close far beyond it)
 
-export const RADAR_VERSION = 16;
+export const RADAR_VERSION = 17;
 
 export type K = [number, number, number, number, number, number];   // open ms, o, h, l, c, quote volume
 export type K7 = [number, number, number, number, number, number, number]; // + taker buy quote volume (r[10])
 export type RadarStrat = 'xs' | 'xb' | 'l8' | 'ob';
 export type RadarStage = 'near' | 'sqz' | 'wait_green' | 'rtx' | 'l8_gate' | 'l8_ready' | 'ob_limit' | 'ob_held';
 
-/** per coin, rebuilt once per H1 close */
-export interface RadarBase {
+/** per coin, rebuilt at every 15-minute close */
+export interface RadarBase extends XsWindow {
   sym: string;
   strat: RadarStrat;
   side: 'BUY' | 'SELL';
@@ -55,12 +56,12 @@ export interface RadarBase {
   tbr1?: number | null;
   br1?: number | null;
   avgQv168?: number | null;
-  /** P12S forming rolling-H4 candle (first 3 closed H1 bars) so live ticks compute exact body/ATR & body/range */
-  h4Open?: number | null;
-  h4Hi3?: number | null;
-  h4Lo3?: number | null;
+  /** P12S at the live price: fall of the last 2 hours in ATR14(H4) and as a share of their range, stop distance (see xsLive) */
   bodyAtr?: number | null;
-  br4?: number | null;
+  br2h?: number | null;
+  sd?: number | null;
+  /** P12S: end (ms) of the 4-hour pause after a valid break the bot has already looked at */
+  pause?: number | null;
   /** P12S: long/short ratio of the coin's top-trader accounts (the big ones) */
   big?: number | null;
   /** SQZ-A: long/short ratio of all accounts, only read when the 20-day high is far */
@@ -71,6 +72,8 @@ export interface RadarBase {
 }
 
 export interface RadarItem extends RadarBase {
+  /** P12S: high and low of the running 15-minute candle that starts at `t` */
+  bar?: { t: number; hi: number; lo: number } | null;
   price: number | null;
   dist: number | null;
   status: string;
@@ -89,12 +92,14 @@ export interface SqzBase { sym: string; hh20: number | null; atr: number; qv168:
 
 export interface RadarData {
   v?: number;
-  /** start of the 15 minutes the BUY levels are built for; SELL levels and the market numbers belong to `hour`, the coin list to `daily` */
+  /** start of the 15 minutes the levels are built for; the market numbers and the short lists of coins belong to `hour`, the coin list to `daily` */
   bar: number;
   hour?: number;
   daily?: { day: number; coins: Record<string, { dn: boolean; up: boolean }> };
   market?: RadarMarket | null;
   xbBase?: SqzBase[];
+  /** P12S: coins that could break their 24-hour low within the hour and whose big accounts are long enough */
+  xsBase?: string[];
   builtAt: number;
   btcDrop: number | null;
   btcRef24?: number | null;
@@ -109,8 +114,8 @@ export interface RadarData {
   failed?: number;
 }
 
-async function get(url: string): Promise<any> {
-  const r = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(9000) });
+async function get(url: string, ms = 9000): Promise<any> {
+  const r = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(ms) });
   if (!r.ok) throw new Error(`${r.status}`);
   return r.json();
 }
@@ -160,24 +165,18 @@ export function wilderSeries(k: ReadonlyArray<readonly [number, number, number, 
   return out;
 }
 
-/** Aggregate closed H1 candles into rolling H4 aligned to the latest H1 close (exact match to snr_bot.py roll_h4_from_h1). */
-export function rollH4FromH1(h1: K[]): K[] {
-  const m = h1.length % 4;
-  const out: K[] = [];
-  for (let i = m; i + 3 < h1.length; i += 4) {
-    const g = h1.slice(i, i + 4);
-    if (g[3][0] - g[0][0] !== 3 * H1) continue;
-    out.push([
-      g[0][0],
-      g[0][1],
-      Math.max(g[0][2], g[1][2], g[2][2], g[3][2]),
-      Math.min(g[0][3], g[1][3], g[2][3], g[3][3]),
-      g[3][4],
-      g[0][5] + g[1][5] + g[2][5] + g[3][5],
-    ]);
+/** Closed candles into candles of n that END at the last one (same as the bot's roll_m15). With `step` (ms) only the unbroken run at the end counts. */
+export function rollK(k: K[], n: number, step?: number): K[] {
+  let i = step ? k.length - 1 : 0;
+  while (i > 0 && k[i][0] - k[i - 1][0] === step) i--;
+  const m = k.slice(Math.max(0, i)), out: K[] = [];
+  for (let j = m.length % n; j < m.length; j += n) {
+    const g = m.slice(j, j + n);
+    out.push([g[0][0], g[0][1], hiOf(g), loOf(g), g[n - 1][4], g.reduce((s, r) => s + r[5], 0)]);
   }
   return out;
 }
+const hiOf = (k: K[]) => Math.max(...k.map((r) => r[2])), loOf = (k: K[]) => Math.min(...k.map((r) => r[3]));
 
 /** value at share q of the list, linear between neighbours (same as the bot's quantile) */
 export function quantile(v: number[], q: number): number {
@@ -187,42 +186,48 @@ export function quantile(v: number[], q: number): number {
 
 const vol30 = (d1: K[]) => d1.slice(-30).reduce((s, r) => s + r[5], 0) / Math.min(30, d1.length);
 
-/** SQZ-A is checked at every 15-minute close (P12S at the full hours among them). */
+/** Both parts are checked at every 15-minute close. */
 export const radarBar = (now: number) => Math.floor(now / M15) * M15;
 
-/** Lowest low of the 6 rolling-H4 candles before index k (snr_bot.py X1S_DON) */
-export function donLevel(h4: K[], k: number): number {
-  let m = Infinity;
-  for (let j = Math.max(0, k - XS_DON); j < k; j++) m = Math.min(m, h4[j][3]);
-  return m;
+/** Are the 2 hours that end with the last closed 15m candle a P12S break? Same rule as x1s_signal in snr_bot.py. */
+export function xsSignal(m15: K[]): { level: number; atr: number; body: number } | null {
+  const w = m15.slice(-XS_WIN), past = m15.slice(-XS_WIN - XS_LOW, -XS_WIN);
+  if (w.length < XS_WIN || !past.length) return null;
+  const o = w[0][1], c = w[XS_WIN - 1][4], hi = hiOf(w), lo = loOf(w), level = loOf(past);
+  if (!(o > c && hi > lo && (o - c) / (hi - lo) >= PAIR.br2h && c < level)) return null;
+  const h4 = rollK(m15, 16, M15);
+  if (h4.length < 30) return null;
+  const atr = wilderSeries(h4, 14)[h4.length - 1];
+  return atr > 0 && o - c >= PAIR.body2h * atr ? { level, atr, body: (o - c) / atr } : null;
 }
 
-/** Did bar n-1 just give a P12S Direct breakdown signal? (same rule as snr_bot.py x1s_h4_signal) */
-export function xsRecentBreakdown(h4: K[]): { k: number; breakCloseMs: number; level: number; atr: number; lastClose: number } | null {
-  const n = h4.length;
-  if (n < 30) return null;
-  const a4 = wilderSeries(h4, 14);
-  const k = n - 1;
-  const [, o, h, l, c] = h4[k];
-  const rng = h - l;
-  if (!(c > 0 && rng > 0 && o > c && (o - c) / rng >= PAIR.br4)) return null;
-  if (!(a4[k] > 0 && o - c >= PAIR.body4 * a4[k])) return null;
-  const lv = donLevel(h4, k);
-  if (c < lv) return { k, breakCloseMs: h4[k][0] + H4, level: lv, atr: a4[k], lastClose: c };
-  return null;
+/** End of the coin's 4-hour pause, null when it is free at the next check. The bot starts the pause at every valid break while BTC allows a SELL,
+ *  also when funding, the coin's ratio or a sleepy market then say no (but not when the stop would be too wide). Looks at the checks of the last 24 hours. */
+export function xsPause(m15: K[], btcOk: (end: number) => boolean): number | null {
+  if (!m15.length) return null;
+  const last = m15[m15.length - 1][0] + M15;
+  let until = 0;
+  for (let n = Math.max(XS_WIN, m15.length - 96); n <= m15.length; n++) {
+    const end = m15[n - 1][0] + M15;
+    if (end < until) continue;
+    const s = xsSignal(m15.slice(0, n));
+    if (s && (PAIR.slk * s.atr) / m15[n - 1][4] <= PAIR.slMax && btcOk(end)) until = end + PAIR.cdH.xs * H1;
+  }
+  return until > last + M15 ? until : null;
 }
 
-/** P12S Direct candidate: approaching the 6-candle rolling H4 low (SL = 1.2 ATR, 1.5%..4.29%, Pure 1:2, NO retest). */
-export function xsCandidate(h4: K[]): { stage: RadarStage; level: number; trigger: number; sl: number; tp: number; atr: number } | null {
-  const n = h4.length;
-  if (n < 30) return null;
-  const atr = wilderSeries(h4, 14)[n - 1], close = h4[n - 1][4];
-  if (!(atr > 0) || !(close > 0)) return null;
-  const lv = donLevel(h4, n);
-  if ((close - lv) / atr > 2.5) return null;
-  const sd = XS_SLK * atr, slPct = sd / lv;
-  if (slPct < XS_SL_MIN || slPct > XS_SL_MAX) return null;
-  return { stage: 'near', level: lv, trigger: lv, sl: lv + sd, tp: lv - 2 * sd, atr };
+/** P12S at the next 15-minute check: 7 of the 8 candles of its 2 hours and 15 quarters of its 4-hour candle are closed; ATR, SL and TP as if it closed at the last price. */
+export function xsNext(m15: K[]) {
+  const n = m15.length, past4 = rollK(m15.slice(0, 1 - 16), 16, M15);
+  if (past4.length < 29 || m15[n - 1][0] - m15[n - 16][0] !== 15 * M15) return null;      // with the running one: 30 four-hour candles, as many as the bot asks for
+  const w = m15.slice(1 - XS_WIN), q = m15.slice(1 - 16), prev = past4[past4.length - 1], close = m15[n - 1][4];
+  const level = loOf(m15.slice(1 - XS_WIN - XS_LOW, 1 - XS_WIN));
+  const win: Required<XsWindow> = { w2: { o: w[0][1], hi: hiOf(w), lo: loOf(w) }, h4: { a: wilderSeries(past4, 14)[past4.length - 1], pc: prev[4], hi: hiOf(q), lo: loOf(q) } };
+  const l = xsLive(win, close);
+  if (l.sd == null || !(level > 0)) return null;
+  const atr = (l.sd * close) / PAIR.slk, sd = PAIR.slk * atr;
+  if ((close - level) / atr > 2.5 || sd / level < 0.8 * PAIR.slMin || sd / level > 1.03 * PAIR.slMax) return null;      // the live price decides at the edges (xsHeld); the breaking candle itself makes the ATR larger
+  return { stage: 'near' as RadarStage, level, trigger: level, sl: level + sd, tp: level - 2 * sd, atr, ...win };
 }
 
 /** SQZ-A, once per hour from closed H1 candles: 20-day high (null = younger than 20 days), ATR14, 168 h average volume */
@@ -275,10 +280,10 @@ async function settledFunding(sym: string, now: number): Promise<number | null> 
   }
 }
 
-/** `prev` = the last saved radar: its coin list is kept for the day, its SELL levels and market numbers for the hour. */
+/** `prev` = the last saved radar: its coin list is kept for the day, its short lists and market numbers for the hour. */
 export async function buildRadar(now: number, enabled: { xs: boolean; xb: boolean; cf?: boolean }, prev: RadarData | null = null): Promise<RadarData> {
   DEADLINE = now + 45_000; TRIED = 0; FAILED = 0;
-  const bar = radarBar(now), hour = Math.floor(now / H1) * H1, day = Math.floor((now - 30 * 60_000) / DAY);   // the bot refreshes its coin list at 00:30 UTC
+  const bar = radarBar(now), hour = Math.floor(now / H1) * H1, day = Math.floor((now - 35 * 60_000) / DAY);   // the bot refreshes its coin list at 00:35 UTC
   const old = prev?.v === RADAR_VERSION ? prev : null;
   const [premRaw, btc] = await Promise.all([
     get(`${FAPI}/premiumIndex`).catch(() => [] as any[]),
@@ -291,15 +296,19 @@ export async function buildRadar(now: number, enabled: { xs: boolean; xb: boolea
     return { fundSet, fundCur, fundOk: fundSet != null && fundCur != null && sign * fundSet >= 0 && sign * fundCur >= 0 };
   };
 
-  // BTC: H1 closes at the full hours (P12S), and 60-minute closes in step with the next 15-minute check (SQZ-A)
-  const at = (end: number) => btc.filter((r) => r[0] + M15 <= end && (end - r[0] - M15) % H1 === 0).map((r) => r[4]);
-  const cH = at(hour), cQ = at(bar + M15 - H1), nH = cH.length;
-  const btcDrop = nH >= 25 ? cH[nH - 1] / cH[nH - 25] - 1 : null, btcRef24 = nH >= 24 ? cH[nH - 24] : null;
-  const btcEma50 = nH >= 60 ? emaLast(cH, 50) : null, btcEma20 = cQ.length >= 60 ? emaLast(cQ, 20) : null;
-  if (!btc.length) FAILED += 5;
+  // BTC on 60-minute candles in step with a check that ends at `end` (both parts). As in the bot: only the unbroken run up to the newest candle, at least 100 whole hours, else unreadable
+  let b0 = btc.length - 1;
+  while (b0 > 0 && btc[b0][0] - btc[b0 - 1][0] === M15) b0--;
+  const btcRun = btc.length && btc[btc.length - 1][0] + M15 === bar ? btc.slice(b0) : [];
+  const btcAt = (end: number) => btcRun.filter((r, i) => i >= 3 && r[0] + M15 <= end && (end - r[0] - M15) % H1 === 0).map((r) => r[4]);
+  const btcOk = (end: number) => { const c = btcAt(end), n = c.length; return n >= 100 && c[n - 1] < emaLast(c, 50) && c[n - 1] / c[n - 25] - 1 >= PAIR.btc24; };
+  const cQ = btcAt(bar + M15 - H1), nQ = cQ.length, btcRead = nQ >= 99;      // the next check ends 15 minutes after `bar`; its own 60-minute candle is still open
+  const btcDrop = btcRead ? cQ[nQ - 1] / cQ[nQ - 25] - 1 : null, btcRef24 = btcRead ? cQ[nQ - 24] : null;
+  const btcEma50 = btcRead ? emaLast(cQ, 50) : null, btcEma20 = btcRead ? emaLast(cQ, 20) : null;
 
   let daily = old?.daily?.day === day ? old.daily : null;
   if (!daily) {
+    const failed0 = FAILED;
     const [info, tick] = await Promise.all([get(`${FAPI}/exchangeInfo`).catch(() => null), get(`${FAPI}/ticker/24hr`).catch(() => [] as any[])]);
     const trading = new Set<string>();
     for (const s of info?.symbols ?? []) if (s.contractType === 'PERPETUAL' && s.quoteAsset === 'USDT' && s.status === 'TRADING' && (s.underlyingType ?? 'COIN') === 'COIN'
@@ -314,13 +323,14 @@ export async function buildRadar(now: number, enabled: { xs: boolean; xb: boolea
       const cl = d1.map((r) => r[4]), c = cl[cl.length - 1];
       coins[sym] = { dn: cl.length >= 60 && c < emaLast(cl, 50), up: c > emaLast(cl, 20) };
     });
-    daily = { day, coins };
+    // a list with holes is not kept for the day: yesterday's (or this one, when there is none) serves until the next check
+    const whole = Object.keys(coins).length > 0 && FAILED - failed0 <= 0.2 * cand.length;
+    daily = whole ? { day, coins } : old?.daily && Object.keys(old.daily.coins).length ? old.daily : { day: -1, coins };
   }
 
   const same = old && old.market && old.hour === hour && old.daily?.day === day && old.xs === enabled.xs && old.xb === enabled.xb ? old : null;
-  let market = same?.market ?? null, xbBase = same?.xbBase ?? [];
-  const items: RadarBase[] = same ? same.items.filter((x) => x.strat === 'xs').map((x) => ({ ...x })) : [];
-  await pool([...items], 8, async (x) => { x.big = (await accountRatio(x.sym, now, true)) ?? x.big; });      // levels stay for the hour, the ratio is read again: the bot reads it at the hour
+  let market = same?.market ?? null, xbBase = same?.xbBase ?? [], xsBase = same?.xsBase ?? [];
+  const items: RadarBase[] = [];
   if (!same) {
     const coins = daily.coins, syms = Object.keys(coins), r72: number[] = [];
     await pool(syms, 8, async (sym) => {
@@ -330,21 +340,25 @@ export async function buildRadar(now: number, enabled: { xs: boolean; xb: boolea
       if (back && back[4] > 0) r72.push(last[4] / back[4] - 1);
       if (enabled.xb && coins[sym].up) { const b = sqzBase(sym, h1); if (b) xbBase.push(b); }
       if (!enabled.xs || !coins[sym].dn) return;
-      // Exclude the last 3 closed H1 bars (they form the first 3 hours of the upcoming signal H4 candle),
-      // so donLevel(h4, h4.length) and ATR14 match the exact rolling-H4 phase the bot will evaluate at the next H1 close.
-      const c = xsCandidate(rollH4FromH1(h1.slice(0, -3) as unknown as K[]));
-      if (!c) return;
+      const h4 = rollK(h1 as unknown as K[], 4), a = h4.length >= 30 ? wilderSeries(h4, 14)[h4.length - 1] : 0, sd = (PAIR.slk * a) / last[4];
+      if (!(a > 0) || (last[4] - loOf(h1.slice(-24) as unknown as K[])) / a > 4 || sd < 0.7 * PAIR.slMin || sd > 1.2 * PAIR.slMax) return;      // cannot give a signal within the hour
       const big = await accountRatio(sym, now, true);
-      if (big != null && big < PAIR.bigShow) return;      // most coins: the ratio moves slowly, the bot will not SELL this one within the hour
-      const f = h1.slice(-3);
-      items.push({
-        sym, strat: 'xs', side: 'SELL', level: c.level, trigger: c.trigger, sl: c.sl, tp: c.tp, atr: c.atr,
-        note: 'Direct SELL jebol low 6 candle H4 (body ≥ 1,2 ATR) · SL 1,2 ATR · Pure 1:2',
-        stage: 'near', ...(await funding(sym, 1)), big, h4Open: f[0][1], h4Hi3: Math.max(f[0][2], f[1][2], f[2][2]), h4Lo3: Math.min(f[0][3], f[1][3], f[2][3]),
-      });
+      if (big == null || big >= PAIR.bigShow) xsBase.push(sym);      // most coins stay out here: the ratio moves slowly
     });
     market = r72.length >= 30 && r72.length >= 0.7 * syms.length ? { median: quantile(r72, 0.5), spread: quantile(r72, 0.75) - quantile(r72, 0.25), n: r72.length } : null;
   }
+
+  if (enabled.xs) await pool(xsBase, 8, async (sym) => {
+    const m15 = await klines(sym, '15m', XS_M15, now);
+    if (!m15.length || m15[m15.length - 1][0] + M15 !== bar) return;
+    const c = xsNext(m15);
+    if (!c) return;
+    items.push({
+      sym, strat: 'xs', side: 'SELL', ...c, pause: xsPause(m15, btcOk),
+      note: 'Direct SELL jebol low 24 jam, dicek tiap 15 menit · turun 2 jam ≥ 0,9 ATR · SL 1,2 ATR · Pure 1:2',
+      ...(await funding(sym, 1)), big: await accountRatio(sym, now, true),
+    });
+  });
 
   // only coins whose funding is negative or about to flip
   if (enabled.xb) await pool(xbBase.filter((b) => !prem.size || (prem.get(b.sym) ?? 1) <= 0.00015), 8, async (b) => {
@@ -361,8 +375,9 @@ export async function buildRadar(now: number, enabled: { xs: boolean; xb: boolea
   });
 
   return {
-    v: RADAR_VERSION, bar, hour, daily, market, xbBase, builtAt: Date.now(), btcDrop, btcRef24, btcClose: nH ? cH[nH - 1] : null, btcEma20, btcEma50,
-    xs: enabled.xs, xb: enabled.xb, cf: enabled.cf !== false, items, tried: TRIED, failed: FAILED,
+    v: RADAR_VERSION, bar, hour, daily, market, xbBase, xsBase, builtAt: Date.now(), btcDrop, btcRef24, btcClose: btc.length ? btc[btc.length - 1][4] : null, btcEma20, btcEma50,
+    xs: enabled.xs, xb: enabled.xb, cf: enabled.cf !== false, items, tried: TRIED,
+    failed: btcRead ? FAILED : TRIED + 5,      // without BTC both sides are held: the last good radar stays and the next try comes sooner
   };
 }
 
@@ -400,6 +415,25 @@ async function confirmLive(now: number): Promise<{ top: number | null }> {
   CF = { at: now, top, read };
   return { top };
 }
+
+/** High and low of the running 15-minute candle of a coin (kept 15 s): its wicks count in the fall and in the ATR. null = not readable, then only the live price counts. */
+type Bar = NonNullable<RadarItem['bar']>;
+const BARS = new Map<string, { at: number; bar: Bar | null }>();
+async function runningBar(sym: string, now: number): Promise<Bar | null> {
+  const c = BARS.get(sym);
+  if (c && now - c.at < 15_000) return c.bar;
+  const r = await get(`${FAPI}/klines?symbol=${sym}&interval=15m&limit=1`, 3000).then((x) => x?.[0]).catch(() => null);
+  const bar = Number(r?.[2]) > 0 && Number(r?.[3]) > 0 ? { t: Number(r[0]), hi: Number(r[2]), lo: Number(r[3]) } : null;
+  BARS.set(sym, { at: now, bar });
+  return bar;
+}
+
+const PAUSED = 'Cooldown aktif';
+/** coins the bot may trade first, then the held ones, coins on pause last; inside each group the strongest break first */
+const byChance = (a: RadarItem, b: RadarItem) => {
+  const rank = (x: RadarItem) => (!x.held ? 0 : x.held === PAUSED ? 2 : 1);
+  return rank(a) - rank(b) || (a.dist ?? 5) - (b.dist ?? 5);
+};
 
 let PX: { at: number; px: Record<string, number> } = { at: 0, px: {} };
 let PREM: { at: number; map: Record<string, number> } = { at: 0, map: {} };
@@ -459,34 +493,33 @@ export async function radarView(data: RadarData, now: number, ob?: ObRadar | nul
       : (fundSet != null && liveCur != null && fundSet <= 0 && liveCur <= 0);
 
     if (b.strat === 'xs') {
-      if (dist != null && (dist > NEAR_XS || dist < -1.5)) continue;
-      let status = dist != null && dist <= 0
-        ? 'Tembus low 6 candle H4: Market SELL langsung jika H4 bergulir tutup merah ≥ 1,2 ATR'
-        : 'Menuju low 6 candle H4: Market SELL langsung saat H4 bergulir tutup merah ≥ 1,2 ATR di bawahnya';
-      const held = xsHeld(m, fundOk, b.big ?? null);
-      if (held) status = held;
-      const h4o = b.h4Open ?? null;
-      const bodyAtr = h4o != null && price != null && b.atr > 0 ? (h4o - price) / b.atr : null;
-      const hi4 = b.h4Hi3 != null && price != null ? Math.max(b.h4Hi3, price) : null;
-      const lo4 = b.h4Lo3 != null && price != null ? Math.min(b.h4Lo3, price) : null;
-      const br4 = h4o != null && price != null && hi4 != null && lo4 != null && hi4 > lo4 ? (h4o - price) / (hi4 - lo4) : null;
-      const conf = !held;
-      xsOut.push({ ...b, price, dist, fundSet, fundCur: liveCur, fundOk, bodyAtr, br4, status, held, conf });
+      if (dist != null && (dist > NEAR_XS || dist < PAST_XS)) continue;
+      const paused = !!b.pause && pauseLeft(b.pause - PAIR.cdH.xs * H1, PAIR.cdH.xs, now) > 0;
+      // a stop that is still too tight does not hold a coin here: the wick of the running candle can widen it, that is looked at below
+      const l = xsLive(b, price), held = paused ? PAUSED : xsHeld(m, fundOk, b.big ?? null, l.sd && Math.max(l.sd, PAIR.slMin));
+      xsOut.push({ ...b, ...l, price, dist, fundSet, fundCur: liveCur, fundOk, status: held ?? '', held, conf: false });
     } else {
-      if (dist != null && (dist > NEAR_XB || dist < -1.5)) continue;
-      let status = dist != null && dist <= 0
+      if (dist != null && (dist > NEAR_XB || dist < PAST_XB)) continue;
+      let status = dist != null && dist < 0
         ? 'Tembus high 6 jam: Market BUY langsung jika 60 menit terakhir tutup hijau (body ≥ 45%), volume ≥ 2× & pembeli ≥ 53%'
         : 'Mendekati high 6 jam: Market BUY langsung saat 60 menit terakhir tutup di atasnya + body ≥ 45%, volume ≥ 2× & pembeli ≥ 53%';
       const held = xbHeld(m, b, price, fundOk);
       if (held) status = held;
-      const conf = !held;
-      xbOut.push({ ...b, price, dist, fundSet, fundCur: liveCur, fundOk, status, held, conf });
+      xbOut.push({ ...b, price, dist, fundSet, fundCur: liveCur, fundOk, status, held, conf: !held && price != null });
     }
   }
 
-  xsOut.sort((a, b) => Number(!!a.held) - Number(!!b.held) || (a.dist ?? 5) - (b.dist ?? 5));      // a coin the bot may SELL never loses its place to a held one
-  xbOut.sort((a, b) => (a.dist ?? 5) - (b.dist ?? 5));
-  const out = [...xsOut.slice(0, 12), ...xbOut.slice(0, 10)].sort((a, b) => Math.abs(a.dist ?? 5) - Math.abs(b.dist ?? 5));
+  const xsTop = xsOut.sort(byChance).slice(0, 12), xbTop = xbOut.sort(byChance).slice(0, 10);
+  await Promise.all(xsTop.map(async (x) => {
+    if (x.held) return;
+    const r = radarShow(x) ? await runningBar(x.sym, now) : null, bar = r?.t === data.bar ? r : undefined;      // else the levels belong to another candle
+    const l = xsLive(x, x.price, bar), held = xsHeld(m, x.fundOk, x.big ?? null, l.sd);
+    const status = held ?? (x.dist != null && x.dist < 0
+      ? 'Tembus low 24 jam: Market SELL saat candle 15 menit tutup jika 2 jam terakhir turun ≥ 0,9 ATR'
+      : 'Menuju low 24 jam: Market SELL saat candle 15 menit tutup di bawahnya dan 2 jam terakhir turun ≥ 0,9 ATR');
+    Object.assign(x, l, { bar, held, status, conf: !held });
+  }));
+  const out = [...xsTop, ...xbTop].sort((a, b) => Math.abs(a.dist ?? 5) - Math.abs(b.dist ?? 5));
 
   const confirm: RadarConfirm = { on: cfOn, top: cf.top };
   const obInfo = ob ? { at: ob.at, n: ob.items.length, resting: ob.items.filter((s) => s.st === 'l').length, err: ob.err || undefined } : null;

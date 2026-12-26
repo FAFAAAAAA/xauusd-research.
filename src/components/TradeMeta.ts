@@ -11,7 +11,7 @@ export const coinOf = (t: JournalTrade) => (/Bot Binance ([0-9A-Z]+)/.exec(t.not
 export const RESULT: Record<string, string> = { tp: 'TP', sl: 'SL', be: 'Impas', manual: 'Manual' };
 
 /** Backtest reference per strategy key: what live results are compared with on Trade & Strategy Archive pages.
- *  xs / xb: bot 2026.12.25.2 (at most 3 SELL + 3 BUY), 665 coins, 15-minute candles, Jan 2021 to Dec 2026, real funding, 0.32% round-trip cost, mean of four hour grids, Pure 1:2. */
+ *  xs / xb: bot 2026.12.26.1 (at most 3 SELL + 3 BUY), 665 coins, 15-minute candles, Jan 2021 to Dec 2026, real funding, 0.32% round-trip cost, Pure 1:2. */
 export const BT: Record<string, { win: number; perMonth: number; label: string; pf?: number; trades?: number; dd?: number }> = {
   v2: { win: 0.342, perMonth: 5.0, label: 'v1 XAU' },
   nas: { win: 0.431, perMonth: 5.6, label: 'v1 NAS' },
@@ -24,7 +24,7 @@ export const BT: Record<string, { win: number; perMonth: number; label: string; 
   lst: { win: 0.476, perMonth: 5.4, label: 'LISTING' },
   alt: { win: 0.386, perMonth: 15.2, label: 'v2 ALT (lama)' },
   snr: { win: 0.41, perMonth: 27, label: 'ALT' },
-  xs: { win: 0.476, perMonth: 7.3, label: 'P12S Direct', pf: 1.57, trades: 523, dd: 21.6 },
+  xs: { win: 0.470, perMonth: 7.1, label: 'P12S Direct', pf: 1.53, trades: 506, dd: 21.1 },
   xb: { win: 0.483, perMonth: 10.6, label: 'SQZ-A', pf: 1.74, trades: 758, dd: 15.2 },
   l8: { win: 0.54, perMonth: 6.2, label: 'L8' },
   ob: { win: 0.442, perMonth: 223, label: 'OB' },   // order block H1, 404 coins 5m 2023 – Nov 2026 (no time stop)

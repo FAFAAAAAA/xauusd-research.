@@ -13,23 +13,23 @@ function ago(ms: number) {
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const nf = (x: number) => String(x).replace('.', ',');
 
-/** 12-month projection of the live pair (bot 2026.12.25.2): P12S Direct SELL (every H1 close) + SQZ-A BUY (every 15 minutes), at most 3 SELL + 3 BUY, Pure 1:2.
+/** 12-month projection of the live pair (bot 2026.12.26.1): P12S Direct SELL + SQZ-A BUY, both every 15 minutes, at most 3 SELL + 3 BUY, Pure 1:2.
  *  665 coins Jan 2021 to Dec 2026, 15-minute candles, real funding, 0.32% round-trip cost, minus 0.1R per trade because live results are usually lower than a
- *  backtest that was chosen from many. Compounding, 10,000 paths of 5-day blocks from four hour grids.
+ *  backtest that was chosen from many. Compounding, 10,000 paths of 5-day blocks.
  *  [risk %, median ×, P10 ×, P90 ×, historical max DD %, 12-month 95% max DD %]. The 0 row is the trivial anchor. */
 const EXP: Array<[number, number, number, number, number, number]> = [
   [0, 1, 1, 1, 0, 0],
-  [0.2, 1.12, 1.04, 1.21, 3, 5],
-  [0.25, 1.15, 1.06, 1.27, 4, 6],
-  [0.3, 1.19, 1.07, 1.33, 5, 7],
-  [0.35, 1.22, 1.08, 1.39, 6, 9],
-  [0.4, 1.26, 1.09, 1.45, 7, 10],
-  [0.5, 1.33, 1.11, 1.59, 8, 12],
-  [0.75, 1.52, 1.16, 2, 12, 18],
-  [1.0, 1.73, 1.22, 2.48, 16, 23],
-  [1.5, 2.21, 1.31, 3.8, 23, 33],
-  [2.0, 2.79, 1.39, 5.68, 30, 42],
-  [3.0, 4.2, 1.5, 12.09, 41, 57],
+  [0.2, 1.12, 1.04, 1.2, 3, 5],
+  [0.25, 1.15, 1.05, 1.25, 4, 6],
+  [0.3, 1.18, 1.07, 1.31, 4, 7],
+  [0.35, 1.21, 1.08, 1.37, 5, 9],
+  [0.4, 1.24, 1.09, 1.43, 6, 10],
+  [0.5, 1.31, 1.11, 1.56, 7, 12],
+  [0.75, 1.49, 1.16, 1.94, 11, 18],
+  [1.0, 1.69, 1.21, 2.39, 14, 23],
+  [1.5, 2.15, 1.31, 3.59, 21, 33],
+  [2.0, 2.69, 1.39, 5.3, 27, 41],
+  [3.0, 4.02, 1.51, 10.93, 38, 56],
 ];
 const DEFAULT_RISK_PCT = 0.30;
 const DEFAULT_RISK_USDT = 2;
@@ -219,7 +219,7 @@ export function BotControlCard() {
         <div className="bc-card bx-detail" key={open}>
           <div className="bx-dh"><b>{({ pos: 'Posisi', brake: 'Rem', lev: 'Leverage & margin', sum: 'Ringkasan Telegram', ex: 'Koin dikecualikan', log: 'Riwayat setelan' } as Record<string, string>)[open]}</b><button type="button" aria-label="Tutup" onClick={() => setOpen(null)}>✕</button></div>
           {open === 'pos' ? <>
-            {renderToggle({ k: 'xs_enabled', label: 'P12S · SELL langsung', sub: 'Jebol low 6 H4 · trader besar koin ≥ 2,5 · BTC H1 < EMA50 · funding ≥ 0', dflt: true })}
+            {renderToggle({ k: 'xs_enabled', label: 'P12S · SELL langsung', sub: 'Jebol low 24 jam tiap 15 mnt · trader besar koin ≥ 2,5 · BTC < EMA50 · funding ≥ 0', dflt: true })}
             {v<boolean>('xs_enabled', true) ? renderStep({ k: 'max_xs_positions', label: 'Maks posisi P12S', by: 1, lo: 0, hi: 3, dflt: 3 }) : null}
             {renderToggle({ k: 'xb_enabled', label: 'SQZ-A · BUY squeeze', sub: 'Break 6j tiap 15 mnt · BTC > EMA20 · vol 2× · pasar tidak liar · funding ≤ 0', dflt: true })}
             {v<boolean>('xb_enabled', true) ? renderStep({ k: 'max_xb_positions', label: 'Maks posisi SQZ-A', by: 1, lo: 0, hi: 3, dflt: 3 }) : null}
